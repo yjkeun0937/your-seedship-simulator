@@ -4,7 +4,7 @@
 // - 로그: 디버그 모드, 보기, 내보내기.
 
 import { downloadLog, log } from '../core/log';
-import { applyFontScale, loadSettings, saveSettings, SEGMENT_YEAR_STEPS, type Settings } from '../core/settings';
+import { applyFontScale, CHOICE_HOLD_STEPS, loadSettings, saveSettings, SEGMENT_YEAR_STEPS, type Settings } from '../core/settings';
 import { h } from './dom';
 import { openLogViewer } from './logViewer';
 import { openModal } from './modal';
@@ -57,9 +57,7 @@ export function openSettings(opts: { inGame?: boolean; onChange?: (s: Settings) 
         radio('spd', 2, st.defaultSpeed, '2배', (v) => { st.defaultSpeed = v; save(); }),
         radio('spd', 3, st.defaultSpeed, '3배', (v) => { st.defaultSpeed = v; save(); })),
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, '선택지 표시 시간'),
-        radio('hold', 2, st.choiceHoldSec, '2초', (v) => { st.choiceHoldSec = v; save(); }),
-        radio('hold', 4, st.choiceHoldSec, '4초', (v) => { st.choiceHoldSec = v; save(); }),
-        radio('hold', 8, st.choiceHoldSec, '8초', (v) => { st.choiceHoldSec = v; save(); })),
+        ...CHOICE_HOLD_STEPS.map((sec) => radio('hold', sec, st.choiceHoldSec, `${sec}초`, (v) => { st.choiceHoldSec = v; save(); }))),
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, '글자 크기'),
         radio('font', 1, st.fontScale, '보통', (v) => { st.fontScale = v; save(); }),
         radio('font', 1.15, st.fontScale, '크게', (v) => { st.fontScale = v; save(); }),

@@ -1,21 +1,23 @@
 // 가운데 줄: 항성계를 일직선 위에 그린다.
-// - 거주할 수 있거나 시설이 있는 천체만 보인다(위성은 모천체 밑에 배지로).
-// - 선 아래: 천체 이름, 위성·궤도·소행성 기지 배지 '(기지)(숫자)', 인원·에너지·산업.
-// - 선 위: 이동 경로를 곡선으로 그린다.
+// - 모든 천체를 보여 주되, 시설이 없는 천체는 흐리게 '미개척'으로 표시한다(위성은 모천체 밑 배지).
+// - 천체 이름 아래에 천체 종류를 작게 적는다.
+// - 선 아래: 위성·궤도·소행성 기지 배지, 인원·드론, 에너지와 자원의 생산(▲)·소비(▼), 산업 생산.
+// - 선 위: 이동 경로를 곡선으로 그린다. 한 천체에 닿는 곡선은 끝점을 조금씩 벌려 겹치지 않게 한다.
 
 import type { Body, PlayRecord, Site } from '../core/types';
 import type { Snapshot } from '../core/timeline';
-import { clear, fmtInt, fmtPower, fmtTons, s } from './dom';
-import { FLOW_COLOR, SITE_ICON, starColor } from './icons';
+import { clear, fmtInt, fmtKo, fmtPower, fmtTons, s } from './dom';
+import { FLOW_COLOR, SITE_ICON, STAT_COLOR, STAT_ICON, starColor, type StatKey } from './icons';
 import { attachTip, esc } from './tooltip';
 
 const W = 1200;
-const H = 330;
-const LINE_Y = 150;
+const H = 410;
+const LINE_Y = 130;
 const AU_MIN = 0.18;
 const AU_MAX = 9;
 const X0 = 150;
-const X1 = W - 50;
+const X1 = W - 70;
+const STAT_W = 150;
 
 function auToX(au: number): number {
   const f = (Math.log(au) - Math.log(AU_MIN)) / (Math.log(AU_MAX) - Math.log(AU_MIN));
@@ -43,6 +45,8 @@ function bodyRadius(b: Body): number {
       return 16;
     case '행성':
       return 11;
+    case '소행성대':
+      return 8;
     default:
       return 8;
   }
@@ -54,7 +58,7 @@ function bodyFill(b: Body): string {
     case '가스 행성':
       return 'url(#g-gas)';
     case '얼음 행성':
-      return '#9fd3e6';
+      return 'url(#g-ice)';
     default:
       return '#a89c8e';
   }
@@ -66,37 +70,88 @@ function isBadgeSite(rec: PlayRecord, site: Site): boolean {
   return !!site.orbital || b?.kind === '위성' || b?.kind === '소행성대';
 }
 
+/** SVG 안에 수치 아이콘 하나 */
+function svgIcon(k: StatKey, x: number, y: number, size = 13): SVGPathElement {
+  return s('path', {
+    d: STAT_ICON[k],
+    transform: `translate(${x},${y}) scale(${size / 24})`,
+    class: 'svg-icon',
+    stroke: STAT_COLOR[k],
+  });
+}
+
+export interface SiteTotals {
+  population: number;
+  drones: number;
+  energyProdW: number;
+  energyUseW: number;
+  resProdTpy: number;
+  resUseTpy: number;
+  indOutTpy: number;
+  industryT: number;
+}
+
+export function sumSites(sites: Site[]): SiteTotals {
+  const t: SiteTotals = { population: 0, drones: 0, energyProdW: 0, energyUseW: 0, resProdTpy: 0, resUseTpy: 0, indOutTpy: 0, industryT: 0 };
+  for (const x of sites) for (const k of Object.keys(t) as (keyof SiteTotals)[]) t[k] += x[k];
+  return t;
+}
+
+export function siteDetailHtml(rec: PlayRecord, site: Site): string {
+  const body = rec.system.bodies.find((b) => b.id === site.body);
+  return `<b>${esc(site.name)}</b> · ${esc(site.kind)}${site.orbital ? ' (궤도)' : ''}<br>위치: ${esc(body?.name ?? site.body)}
+  <table class="tip-table">
+    <tr><td>인원</td><td>${site.population > 0 ? fmtInt(site.population) + '명' : '없음'}</td></tr>
+    <tr><td>드론</td><td>${fmtKo(site.drones)}기</td></tr>
+    <tr><td>에너지</td><td><span class="up">▲ ${fmtPower(site.energyProdW)}</span> <span class="down">▼ ${fmtPower(site.energyUseW)}</span></td></tr>
+    <tr><td>자원</td><td><span class="up">▲ ${fmtTons(site.resProdTpy)}</span> <span class="down">▼ ${fmtTons(site.resUseTpy)}</span> /년</td></tr>
+    <tr><td>산업 생산</td><td>${fmtTons(site.indOutTpy)}/년</td></tr>
+    <tr><td>산업 설비</td><td>${fmtTons(site.industryT)}</td></tr>
+  </table>${site.note ? `<div class="tip-desc">${esc(site.note)}</div>` : ''}`;
+}
+
 export class SystemView {
   readonly el: SVGSVGElement;
   private layerFlows: SVGGElement;
   private layerBodies: SVGGElement;
   private lastKey = '';
   private snap: Snapshot | null = null;
+  private lineBodies: Body[];
 
   constructor(private rec: PlayRecord) {
     this.el = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'system-view', role: 'img', 'aria-label': '항성계' });
     const defs = s('defs');
+    const sc = starColor(rec.system.star.type);
     defs.innerHTML = `
-      <radialGradient id="g-star"><stop offset="0" stop-color="#fff"/><stop offset="0.45" stop-color="${starColor(rec.system.star.type)}"/><stop offset="1" stop-color="${starColor(rec.system.star.type)}" stop-opacity="0"/></radialGradient>
+      <radialGradient id="g-star"><stop offset="0" stop-color="#fff"/><stop offset="0.45" stop-color="${sc}"/><stop offset="1" stop-color="${sc}" stop-opacity="0"/></radialGradient>
       <radialGradient id="g-ocean" cx="0.35" cy="0.35"><stop offset="0" stop-color="#9fe3ff"/><stop offset="0.6" stop-color="#2f7fb5"/><stop offset="1" stop-color="#173f63"/></radialGradient>
+      <radialGradient id="g-ice" cx="0.35" cy="0.35"><stop offset="0" stop-color="#e6fbff"/><stop offset="0.6" stop-color="#8fc8dc"/><stop offset="1" stop-color="#3f6f85"/></radialGradient>
       <linearGradient id="g-gas" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e8c79a"/><stop offset="0.35" stop-color="#c9935e"/><stop offset="0.55" stop-color="#e3b886"/><stop offset="1" stop-color="#8f5f3a"/></linearGradient>
-      <marker id="m-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker>`;
+      <marker id="m-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker>`;
     this.el.append(defs);
 
-    // 기준선과 항성
     this.el.append(
       s('line', { x1: 40, y1: LINE_Y, x2: W - 20, y2: LINE_Y, class: 'axis-line' }),
       s('circle', { cx: 60, cy: LINE_Y, r: 46, fill: 'url(#g-star)' }),
-      s('circle', { cx: 60, cy: LINE_Y, r: 16, fill: starColor(rec.system.star.type) }),
+      s('circle', { cx: 60, cy: LINE_Y, r: 16, fill: sc }),
+      s('text', { x: 60, y: LINE_Y + 42, class: 'body-name', 'text-anchor': 'middle' }, rec.system.star.name),
+      s('text', { x: 60, y: LINE_Y + 57, class: 'body-type', 'text-anchor': 'middle' }, `${rec.system.star.type} 항성`),
     );
-    const starLabel = s('text', { x: 60, y: LINE_Y + 42, class: 'body-name', 'text-anchor': 'middle' }, rec.system.star.name);
     const starHit = s('circle', { cx: 60, cy: LINE_Y, r: 30, class: 'hit' });
     attachTip(starHit, () => {
       const st = rec.system.star;
       return `<b>${esc(st.name)}</b> · ${esc(st.type)}<br>질량 ${st.massSun} M☉ · 광도 ${st.lumSun} L☉<div class="tip-desc">${esc(st.desc)}</div>`;
     });
-    this.el.append(starLabel, starHit);
+    this.el.append(starHit);
 
+    // 범례
+    const lg = s('g', { class: 'legend-svg', transform: `translate(${W - 250},${H - 14})` });
+    lg.append(
+      s('text', { x: 0, y: 0 }, s('tspan', { class: 'up' }, '▲ 생산'), '  ', s('tspan', { class: 'down' }, '▼ 소비'), '  · 자원·산업은 연간 t'),
+    );
+    this.el.append(lg);
+
+    this.lineBodies = rec.system.bodies.filter((b) => b.kind !== '위성').sort((a, b) => bodyX(a) - bodyX(b));
     this.layerFlows = s('g', { class: 'flows' });
     this.layerBodies = s('g', { class: 'bodies' });
     this.el.append(this.layerFlows, this.layerBodies);
@@ -112,152 +167,217 @@ export class SystemView {
     this.updateNumbers(snap);
   }
 
-  private visibleBodies(snap: Snapshot): Body[] {
-    const ids = new Set<string>();
-    for (const b of this.rec.system.bodies) if (b.habitable) ids.add(b.id);
-    for (const site of snap.sites) {
-      const lb = lineBodyOf(this.rec, site.body);
-      if (lb) ids.add(lb.id);
-    }
-    return this.rec.system.bodies.filter((b) => ids.has(b.id)).sort((a, b) => bodyX(a) - bodyX(b));
+  private sitesOf(snap: Snapshot, bodyId: string): Site[] {
+    return snap.sites.filter((site) => lineBodyOf(this.rec, site.body)?.id === bodyId);
   }
 
   private rebuild(snap: Snapshot): void {
     clear(this.layerBodies);
     clear(this.layerFlows);
-    const bodies = this.visibleBodies(snap);
 
-    for (const b of bodies) {
+    for (const b of this.lineBodies) {
       const x = bodyX(b);
-      const g = s('g', { class: 'body', 'data-body': b.id });
+      const own = this.sitesOf(snap, b.id);
+      const settled = own.length > 0;
+      const g = s('g', { class: `body${settled ? '' : ' unsettled'}`, 'data-body': b.id });
       if (b.kind === '소행성대' && b.orbitRangeAU) {
         const xa = auToX(b.orbitRangeAU[0]);
         const xb = auToX(b.orbitRangeAU[1]);
         g.append(s('rect', { x: xa, y: LINE_Y - 7, width: xb - xa, height: 14, rx: 7, class: 'belt' }));
         for (let i = 0; i < 18; i++) {
-          const px = xa + ((i * 37) % 100) / 100 * (xb - xa);
+          const px = xa + (((i * 37) % 100) / 100) * (xb - xa);
           const py = LINE_Y - 5 + ((i * 53) % 10);
           g.append(s('circle', { cx: px, cy: py, r: 1.2 + (i % 3) * 0.5, fill: '#b9ab98' }));
         }
       } else {
         g.append(s('circle', { cx: x, cy: LINE_Y, r: bodyRadius(b), fill: bodyFill(b), class: 'planet' }));
       }
-      g.append(s('text', { x, y: LINE_Y + 34, class: 'body-name', 'text-anchor': 'middle' }, b.name));
-
-      // 배지: 위성·궤도·소행성 기지
-      const badges = snap.sites.filter((site) => lineBodyOf(this.rec, site.body)?.id === b.id && isBadgeSite(this.rec, site));
-      badges.forEach((site, i) => {
-        const by = LINE_Y + 46 + i * 20;
-        const badge = s('g', { class: 'badge', 'data-site': site.id });
-        const label = `${site.name}`;
-        const w = 22 + label.length * 12 + 30;
-        badge.append(
-          s('rect', { x: x - w / 2, y: by, width: w, height: 17, rx: 8.5 }),
-          s('path', { d: SITE_ICON[site.kind], transform: `translate(${x - w / 2 + 5},${by + 2.5}) scale(0.5)`, class: 'badge-icon' }),
-          s('text', { x: x - w / 2 + 19, y: by + 12.5, class: 'badge-text' }, label),
-          s('text', { x: x + w / 2 - 6, y: by + 12.5, class: 'badge-num', 'text-anchor': 'end', 'data-num': site.id }, ''),
-        );
-        attachTip(badge, () => this.siteTip(site.id));
-        g.append(badge);
-      });
-
-      // 수치 3줄
-      const sy = LINE_Y + 52 + badges.length * 20;
-      const stats = s('g', { class: 'body-stats', 'data-stats': b.id });
-      stats.append(
-        s('text', { x, y: sy + 4, 'text-anchor': 'middle', 'data-k': 'pop' }),
-        s('text', { x, y: sy + 21, 'text-anchor': 'middle', 'data-k': 'energy' }),
-        s('text', { x, y: sy + 38, 'text-anchor': 'middle', 'data-k': 'ind' }),
+      const moons = this.rec.system.bodies.filter((m) => m.parent === b.id);
+      g.append(
+        s('text', { x, y: LINE_Y + 36, class: 'body-name', 'text-anchor': 'middle' }, b.name),
+        s('text', { x, y: LINE_Y + 51, class: 'body-type', 'text-anchor': 'middle' }, b.typeLabel + (moons.length ? ` · 위성 ${moons.length}` : '')),
       );
-      g.append(stats);
 
-      const hit = b.kind === '소행성대' && b.orbitRangeAU
-        ? s('rect', { x: auToX(b.orbitRangeAU[0]), y: LINE_Y - 16, width: auToX(b.orbitRangeAU[1]) - auToX(b.orbitRangeAU[0]), height: 32, class: 'hit' })
-        : s('circle', { cx: x, cy: LINE_Y, r: Math.max(16, bodyRadius(b) + 6), class: 'hit' });
+      let y = LINE_Y + 62;
+      if (!settled) {
+        g.append(s('text', { x, y: y + 12, class: 'body-unsettled', 'text-anchor': 'middle' }, '미개척'));
+      } else {
+        // 배지: 위성·궤도·소행성 기지
+        const badges = own.filter((site) => isBadgeSite(this.rec, site));
+        badges.forEach((site) => {
+          // 두 줄 배지: 윗줄 시설 이름, 아랫줄 인원·드론
+          const bw = Math.max(122, site.name.length * 11.5 + 30);
+          const bx = x - bw / 2;
+          const badge = s('g', { class: 'badge', 'data-site': site.id });
+          badge.append(
+            s('rect', { x: bx, y, width: bw, height: 33, rx: 8 }),
+            s('path', { d: SITE_ICON[site.kind], transform: `translate(${bx + 6},${y + 3.5}) scale(0.5)`, class: 'badge-icon' }),
+            s('text', { x: bx + 21, y: y + 14, class: 'badge-text' }, site.name),
+            svgIcon('people', bx + 7, y + 18, 12),
+            s('text', { x: bx + 22, y: y + 28.5, class: 'badge-num', 'data-pop': site.id }, ''),
+            svgIcon('drone', bx + bw / 2 + 2, y + 18, 12),
+            s('text', { x: bx + bw / 2 + 17, y: y + 28.5, class: 'badge-num drone', 'data-drone': site.id }, ''),
+          );
+          attachTip(badge, () => {
+            const cur = this.snap?.sites.find((q) => q.id === site.id);
+            return cur ? siteDetailHtml(this.rec, cur) : '';
+          });
+          g.append(badge);
+          y += 37;
+        });
+
+        // 수치 4줄(왼쪽 정렬, 아이콘 + 값)
+        const lx = x - STAT_W / 2;
+        const stats = s('g', { class: 'body-stats', 'data-stats': b.id });
+        const row = (k: StatKey, ry: number, key: string) => {
+          stats.append(svgIcon(k, lx, ry - 10, 13), s('text', { x: lx + 18, y: ry, 'data-k': key }));
+        };
+        y += 16;
+        stats.append(svgIcon('people', lx, y - 10, 13), s('text', { x: lx + 18, y, 'data-k': 'pop' }));
+        stats.append(svgIcon('drone', lx + 78, y - 10, 13), s('text', { x: lx + 96, y, 'data-k': 'drone' }));
+        row('energy', y + 17, 'energy');
+        row('resource', y + 34, 'res');
+        row('industry', y + 51, 'ind');
+        g.append(stats);
+      }
+
+      const hit =
+        b.kind === '소행성대' && b.orbitRangeAU
+          ? s('rect', { x: auToX(b.orbitRangeAU[0]), y: LINE_Y - 16, width: auToX(b.orbitRangeAU[1]) - auToX(b.orbitRangeAU[0]), height: 32, class: 'hit' })
+          : s('circle', { cx: x, cy: LINE_Y, r: Math.max(16, bodyRadius(b) + 6), class: 'hit' });
       attachTip(hit, () => this.bodyTip(b.id));
       g.append(hit);
       this.layerBodies.append(g);
     }
 
-    // 흐름 곡선
+    this.drawFlows(snap);
+  }
+
+  /** 흐름 곡선. 한 천체에 닿는 끝점들을 상대 방향 순으로 정렬해 9px 간격으로 벌린다. */
+  private drawFlows(snap: Snapshot): void {
     const siteById = new Map(snap.sites.map((x) => [x.id, x]));
-    const pairCount = new Map<string, number>();
+    type F = { f: Snapshot['flows'][number]; a: Body; b: Body; from: Site; to: Site };
+    const list: F[] = [];
     for (const f of snap.flows) {
-      const a = siteById.get(f.from);
-      const b = siteById.get(f.to);
-      if (!a || !b) continue;
-      const ba = lineBodyOf(this.rec, a.body);
-      const bb = lineBodyOf(this.rec, b.body);
-      if (!ba || !bb) continue;
-      const xa = bodyX(ba);
-      const xb = bodyX(bb);
-      const k = [ba.id, bb.id].sort().join('-');
-      const n = pairCount.get(k) ?? 0;
-      pairCount.set(k, n + 1);
+      const from = siteById.get(f.from);
+      const to = siteById.get(f.to);
+      if (!from || !to) continue;
+      const a = lineBodyOf(this.rec, from.body);
+      const b = lineBodyOf(this.rec, to.body);
+      if (a && b) list.push({ f, a, b, from, to });
+    }
+    // 천체별 끝점 모으기
+    const ends = new Map<string, { idx: number; side: 'a' | 'b'; dir: number }[]>();
+    list.forEach((it, idx) => {
+      const xa = bodyX(it.a);
+      const xb = bodyX(it.b);
+      const push = (id: string, side: 'a' | 'b', dir: number) => {
+        if (!ends.has(id)) ends.set(id, []);
+        ends.get(id)!.push({ idx, side, dir });
+      };
+      if (it.a.id === it.b.id) return;
+      push(it.a.id, 'a', xb - xa);
+      push(it.b.id, 'b', xa - xb);
+    });
+    const offset = new Map<string, number>(); // `${idx}-${side}` → dx
+    ends.forEach((arr) => {
+      arr.sort((p, q) => p.dir - q.dir || p.idx - q.idx);
+      arr.forEach((e, k) => offset.set(`${e.idx}-${e.side}`, (k - (arr.length - 1) / 2) * 13));
+    });
+
+    const selfCount = new Map<string, number>();
+    list.forEach((it, idx) => {
+      const ra = bodyRadius(it.a);
+      const rb = bodyRadius(it.b);
       let d: string;
-      if (ba.id === bb.id) {
-        // 같은 천체 안(위성 ↔ 궤도): 작은 고리
-        const r = 18 + n * 8;
-        d = `M${xa - 6} ${LINE_Y - 14} C ${xa - r} ${LINE_Y - 30 - r}, ${xa + r} ${LINE_Y - 30 - r}, ${xa + 6} ${LINE_Y - 14}`;
+      if (it.a.id === it.b.id) {
+        // 같은 천체 안(위성 ↔ 궤도): 천체 위의 작은 고리, 여러 개면 겹치지 않게 키운다
+        const n = selfCount.get(it.a.id) ?? 0;
+        selfCount.set(it.a.id, n + 1);
+        const x = bodyX(it.a);
+        const r = 16 + n * 9;
+        const top = LINE_Y - ra - 6;
+        d = `M${x - 5 - n * 3} ${top} C ${x - r} ${top - 12 - r}, ${x + r} ${top - 12 - r}, ${x + 5 + n * 3} ${top}`;
       } else {
-        const lift = 30 + Math.abs(xb - xa) * 0.28 + n * 12;
+        const xa = bodyX(it.a) + (offset.get(`${idx}-a`) ?? 0);
+        const xb = bodyX(it.b) + (offset.get(`${idx}-b`) ?? 0);
+        const ya = LINE_Y - ra - 5;
+        const yb = LINE_Y - rb - 5;
+        const lift = 26 + Math.abs(xb - xa) * 0.26 + (idx % 3) * 8;
         const cx = (xa + xb) / 2;
-        d = `M${xa} ${LINE_Y - 14} Q ${cx} ${LINE_Y - 14 - lift * 2}, ${xb} ${LINE_Y - 14}`;
+        d = `M${xa} ${ya} Q ${cx} ${Math.min(ya, yb) - lift * 2}, ${xb} ${yb}`;
       }
       const path = s('path', {
         d,
-        class: `flow flow-${f.kind}`,
-        stroke: FLOW_COLOR[f.kind] ?? '#ccc',
-        'stroke-width': 1 + f.scale * 0.8,
+        class: 'flow',
+        stroke: FLOW_COLOR[it.f.kind] ?? '#ccc',
+        'stroke-width': 0.8 + it.f.scale * 0.7,
         'marker-end': 'url(#m-arrow)',
       });
       const hit = s('path', { d, class: 'flow-hit' });
-      attachTip(hit, () => `<b>${esc(f.kind)} 흐름</b><br>${esc(a.name)} → ${esc(b.name)}<br>규모 ${f.scale}`);
+      attachTip(hit, () => `<b>${esc(it.f.kind)} 흐름</b><br>${esc(it.from.name)} → ${esc(it.to.name)}<br>규모 ${it.f.scale}`);
       this.layerFlows.append(path, hit);
-    }
+    });
   }
 
   private updateNumbers(snap: Snapshot): void {
-    for (const b of this.visibleBodies(snap)) {
+    for (const b of this.lineBodies) {
       const g = this.layerBodies.querySelector(`[data-stats="${b.id}"]`);
       if (!g) continue;
-      const own = snap.sites.filter((site) => lineBodyOf(this.rec, site.body)?.id === b.id);
-      const pop = own.reduce((a, x) => a + x.population, 0);
-      const e = own.reduce((a, x) => a + x.energyW, 0);
-      const ind = own.reduce((a, x) => a + x.industryT, 0);
+      const t = sumSites(this.sitesOf(snap, b.id));
       const set = (k: string, v: string) => {
-        const t = g.querySelector(`[data-k="${k}"]`);
-        if (t && t.textContent !== v) t.textContent = v;
+        const el = g.querySelector(`[data-k="${k}"]`);
+        if (el && el.textContent !== v) el.textContent = v;
       };
-      set('pop', own.length ? `인원 ${fmtInt(pop)}` : '미개척');
-      set('energy', own.length ? `에너지 ${fmtPower(e)}` : '');
-      set('ind', own.length ? `산업 ${fmtTons(ind)}` : '');
+      set('pop', fmtInt(t.population));
+      set('drone', fmtKo(t.drones));
+      setUpDown(g.querySelector('[data-k="energy"]'), fmtPower(t.energyProdW), fmtPower(t.energyUseW));
+      setUpDown(g.querySelector('[data-k="res"]'), fmtKo(t.resProdTpy), fmtKo(t.resUseTpy));
+      set('ind', `${fmtKo(t.indOutTpy)} t/년`);
     }
     for (const site of snap.sites) {
-      const t = this.layerBodies.querySelector(`[data-num="${site.id}"]`);
-      if (t) {
-        const v = site.population > 0 ? fmtInt(site.population) : '드론';
-        if (t.textContent !== v) t.textContent = v;
+      const p = this.layerBodies.querySelector(`[data-pop="${site.id}"]`);
+      if (p) {
+        const v = fmtInt(site.population);
+        if (p.textContent !== v) p.textContent = v;
+      }
+      const d = this.layerBodies.querySelector(`[data-drone="${site.id}"]`);
+      if (d) {
+        const v = fmtKo(site.drones);
+        if (d.textContent !== v) d.textContent = v;
       }
     }
-  }
-
-  private siteTip(id: string): string {
-    const site = this.snap?.sites.find((x) => x.id === id);
-    if (!site) return '';
-    const body = this.rec.system.bodies.find((b) => b.id === site.body);
-    return `<b>${esc(site.name)}</b> · ${esc(site.kind)}${site.orbital ? ' (궤도)' : ''}<br>위치: ${esc(body?.name ?? site.body)}<br>인원 ${site.population > 0 ? fmtInt(site.population) + '명' : '없음(드론)'}<br>에너지 ${fmtPower(site.energyW)}<br>산업 설비 ${fmtTons(site.industryT)}${site.note ? `<div class="tip-desc">${esc(site.note)}</div>` : ''}`;
   }
 
   private bodyTip(id: string): string {
     const b = this.rec.system.bodies.find((x) => x.id === id);
     if (!b) return '';
     const orbit = b.orbitRangeAU ? `${b.orbitRangeAU[0]}~${b.orbitRangeAU[1]} AU` : `${b.orbitAU} AU`;
-    const sites = (this.snap?.sites ?? []).filter((site) => lineBodyOf(this.rec, site.body)?.id === b.id);
+    const sites = this.snap ? this.sitesOf(this.snap, b.id) : [];
     const moons = this.rec.system.bodies.filter((m) => m.parent === b.id);
-    const list = sites.length
-      ? '<ul class="tip-list">' + sites.map((x) => `<li>${esc(x.name)} <span>${esc(x.kind)}${x.population ? ' · ' + fmtInt(x.population) + '명' : ''}</span></li>`).join('') + '</ul>'
-      : '<div class="tip-desc">아직 시설이 없다.</div>';
-    return `<b>${esc(b.name)}</b> · ${esc(b.kind)} · ${orbit}${moons.length ? `<br>위성: ${moons.map((m) => esc(m.name)).join(', ')}` : ''}<div class="tip-desc">${esc(b.desc)}</div>${list}`;
+    let body = '<div class="tip-desc">아직 시설이 없다(미개척).</div>';
+    if (sites.length) {
+      const t = sumSites(sites);
+      body = `<table class="tip-table">
+        <tr><th>시설</th><th>인원</th><th>에너지 ▲/▼</th><th>자원 ▲/▼ (t/년)</th></tr>
+        ${sites
+          .map(
+            (x) =>
+              `<tr><td>${esc(x.name)}</td><td>${fmtInt(x.population)}</td><td><span class="up">${fmtPower(x.energyProdW)}</span> / <span class="down">${fmtPower(x.energyUseW)}</span></td><td><span class="up">${fmtKo(x.resProdTpy)}</span> / <span class="down">${fmtKo(x.resUseTpy)}</span></td></tr>`,
+          )
+          .join('')}
+        <tr class="sum"><td>합계</td><td>${fmtInt(t.population)}</td><td><span class="up">${fmtPower(t.energyProdW)}</span> / <span class="down">${fmtPower(t.energyUseW)}</span></td><td><span class="up">${fmtKo(t.resProdTpy)}</span> / <span class="down">${fmtKo(t.resUseTpy)}</span></td></tr>
+      </table>`;
+    }
+    return `<b>${esc(b.name)}</b> · ${esc(b.typeLabel)} · ${orbit}${moons.length ? `<br>위성: ${moons.map((m) => `${esc(m.name)}(${esc(m.typeLabel)})`).join(', ')}` : ''}<div class="tip-desc">${esc(b.desc)}</div>${body}`;
   }
+}
+
+function setUpDown(el: Element | null, up: string, down: string): void {
+  if (!el) return;
+  const key = `${up}|${down}`;
+  if ((el as SVGTextElement).dataset.v === key) return;
+  (el as SVGTextElement).dataset.v = key;
+  clear(el);
+  el.append(s('tspan', { class: 'up' }, `▲${up}`), ' ', s('tspan', { class: 'down' }, `▼${down}`));
 }

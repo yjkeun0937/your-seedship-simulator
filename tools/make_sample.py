@@ -26,17 +26,17 @@ SYSTEM = {
         "desc": "태양보다 조금 작고 어두운 주황색 별. 플레어가 잦다. 태양계에서 11.9광년.",
     },
     "bodies": [
-        {"id": "bulssi", "name": "불씨", "kind": "행성", "orbitAU": 0.24,
+        {"id": "bulssi", "name": "불씨", "kind": "행성", "orbitAU": 0.24, "typeLabel": "수성형 행성",
          "desc": "수성형 암석 행성. 햇빛이 새터의 7배라 집광 발전에 좋다."},
-        {"id": "saeter", "name": "새터", "kind": "행성", "orbitAU": 0.638, "habitable": True,
+        {"id": "saeter", "name": "새터", "kind": "행성", "orbitAU": 0.638, "habitable": True, "typeLabel": "지구형 바다 행성",
          "desc": "1G, 대기 1.2 bar(질소 95%, 이산화탄소 4%), 산소 없음, 바다 72%, 평균 21°C. 생명은 없다."},
-        {"id": "didim", "name": "디딤", "kind": "위성", "parent": "saeter",
+        {"id": "didim", "name": "디딤", "kind": "위성", "parent": "saeter", "typeLabel": "암석 위성",
          "desc": "새터의 위성. 중력 0.10G라 궤도로 물자를 올리기 쉽다."},
-        {"id": "gravel", "name": "자갈띠", "kind": "소행성대", "orbitRangeAU": [1.1, 1.7],
+        {"id": "gravel", "name": "자갈띠", "kind": "소행성대", "orbitRangeAU": [1.1, 1.7], "typeLabel": "소행성대",
          "desc": "1.1~1.7 AU의 소행성대. 안쪽은 금속, 바깥쪽은 탄소질."},
-        {"id": "mir", "name": "미르", "kind": "가스 행성", "orbitAU": 3.2,
+        {"id": "mir", "name": "미르", "kind": "가스 행성", "orbitAU": 3.2, "typeLabel": "목성형 가스 행성",
          "desc": "목성 질량의 0.7배인 가스 행성. 휘발성 물질과 헬륨-3."},
-        {"id": "goyo", "name": "고요", "kind": "얼음 행성", "orbitAU": 7.5,
+        {"id": "goyo", "name": "고요", "kind": "얼음 행성", "orbitAU": 7.5, "typeLabel": "해왕성형 얼음 거인",
          "desc": "바깥쪽 얼음 거인. 아직 손대지 않았다."},
     ],
 }
@@ -44,25 +44,25 @@ SYSTEM = {
 # ---------------------------------------------------------------- 거주지·기지
 # id, 이름, 천체, 종류, 궤도시설, 나타나는 해, 에너지 비중(지표/우주), 산업 비중
 SITES = [
-    dict(id="chutter", name="첫터", body="saeter", kind="거주지", orbital=False, year=0.0, zone="surface", ew=5, iw=5,
+    dict(id="chutter", name="첫터", body="saeter", kind="거주지", orbital=False, year=0.0, zone="surface", ew=5, iw=5, rw=1,
          note="첫 거주지. 북반구 해안 대지"),
-    dict(id="mothership", name="씨앗호 모선", body="saeter", kind="정거장", orbital=True, year=0.0, zone="space", ew=0.1, iw=0.1,
+    dict(id="mothership", name="씨앗호 모선", body="saeter", kind="정거장", orbital=True, year=0.0, zone="space", ew=0.1, iw=0.1, rw=0,
          note="개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"),
-    dict(id="seonyeok", name="서녘", body="saeter", kind="광산", orbital=False, year=0.9, zone="surface", ew=2, iw=3,
+    dict(id="seonyeok", name="서녘", body="saeter", kind="광산", orbital=False, year=0.9, zone="surface", ew=2, iw=3, rw=6,
          note="드론 전용 황화물 광산"),
-    dict(id="didim-base", name="디딤 기지", body="didim", kind="기지", orbital=False, year=3.4, zone="space", ew=3, iw=4,
+    dict(id="didim-base", name="디딤 기지", body="didim", kind="기지", orbital=False, year=3.4, zone="space", ew=3, iw=4, rw=2,
          note="질량투사기로 자재를 궤도에 올린다"),
-    dict(id="cheotdol", name="첫돌", body="gravel", kind="광산", orbital=False, year=5.1, zone="space", ew=4, iw=6,
+    dict(id="cheotdol", name="첫돌", body="gravel", kind="광산", orbital=False, year=5.1, zone="space", ew=4, iw=6, rw=10,
          note="자갈띠 안쪽 금속 소행성의 자기복제 광산"),
-    dict(id="mulmaru", name="물마루", body="saeter", kind="거주지", orbital=False, year=10.0, zone="surface", ew=2, iw=1,
+    dict(id="mulmaru", name="물마루", body="saeter", kind="거주지", orbital=False, year=10.0, zone="surface", ew=2, iw=1, rw=0.5,
          note="바닷가 연구 마을"),
-    dict(id="bulssi-solar", name="불씨 집광 기지", body="bulssi", kind="발전소", orbital=False, year=15.2, zone="space", ew=10, iw=1,
+    dict(id="bulssi-solar", name="불씨 집광 기지", body="bulssi", kind="발전소", orbital=False, year=15.2, zone="space", ew=10, iw=1, rw=0.5,
          note="불씨 표면의 집광 발전과 전력 송신"),
-    dict(id="mir-gas", name="미르 채집 기지", body="mir", kind="기지", orbital=True, year=23.5, zone="space", ew=2, iw=2,
+    dict(id="mir-gas", name="미르 채집 기지", body="mir", kind="기지", orbital=True, year=23.5, zone="space", ew=2, iw=2, rw=4,
          note="미르 대기에서 휘발성 물질을 걷는다"),
-    dict(id="sum-plant", name="숨 공장", body="saeter", kind="공장", orbital=False, year=33.5, zone="surface", ew=3, iw=2,
+    dict(id="sum-plant", name="숨 공장", body="saeter", kind="공장", orbital=False, year=33.5, zone="surface", ew=3, iw=2, rw=0,
          note="대기 개조 '숨'의 산소 생성 시설"),
-    dict(id="shipyard", name="디딤 조선소", body="didim", kind="조선소", orbital=True, year=42.0, zone="space", ew=3, iw=5,
+    dict(id="shipyard", name="디딤 조선소", body="didim", kind="조선소", orbital=True, year=42.0, zone="space", ew=3, iw=5, rw=0,
          note="성간 탐사선을 짓는 궤도 조선소"),
 ]
 
@@ -115,19 +115,19 @@ def crew_at(site_id, t):
 
 # ---------------------------------------------------------------- 인구 모형
 class Pop:
-    """원래 개척민은 도착 때 22~48세. 태어난 아이는 18세에 성인, 65세에 노년."""
+    """원래 개척민은 도착 때 22~48세. 태어난 아이는 18세에 성인, 65세에 노년.
+    도착 이후 누적 변동(인공자궁 출생, 자연 출생, 동면 해제, 사망)을 함께 센다."""
 
     def __init__(self):
-        # 원래 개척민 493명: 나이별 인원
         self.colonists = {}
         for i in range(493):
             age = 22 + (i * 26.0 / 492)
             self.colonists[round(age, 3)] = self.colonists.get(round(age, 3), 0) + 1
         self.cohorts = []  # [태어난 해, 인원]
         self.t = 0.0
-        self.births_rate = 0.0  # 인공자궁 출산 목표(명/년)
-        self.natural_rate = 0.0  # 자연 출산(성인 1인당/년)
-        self.extra_deaths = []  # (해, 인원)
+        self.births_rate = 0.0
+        self.natural_rate = 0.0
+        self.vital = {"birthsWomb": 0.0, "birthsNatural": 0.0, "deaths": 0.0}
 
     def dormant(self, t):
         if t < 0.6:
@@ -139,8 +139,7 @@ class Pop:
     def counts(self, t):
         adults = elderly = children = 0
         for age0, n in self.colonists.items():
-            age = age0 + t
-            if age >= 65:
+            if age0 + t >= 65:
                 elderly += n
             else:
                 adults += n
@@ -153,37 +152,48 @@ class Pop:
             else:
                 elderly += n
         dormant = self.dormant(t)
-        # 동면자는 원래 개척민 중 아직 깨지 않은 사람: 성인 수에서 뺀다.
         adults -= dormant
         return adults, children, elderly, dormant
 
     def step(self, dt):
         t = self.t
         adults, children, elderly, _ = self.counts(t)
-        # 사망: 원래 개척민은 나이에 따라
+        died = 0.0
         for age0 in list(self.colonists):
             age = age0 + t
             rate = 0.002 if age < 60 else 0.012 if age < 70 else 0.045 if age < 80 else 0.12
             n = self.colonists[age0]
-            exp = n * rate * dt
-            self.colonists[age0] = max(0.0, n - exp)
+            d = n * rate * dt
+            self.colonists[age0] = max(0.0, n - d)
+            died += d
         for c in self.cohorts:
-            c[1] = max(0.0, c[1] - c[1] * 0.0015 * dt)
-        # 출산: 인공자궁 + 자연 출산, 양육 비율(성인 1명당 아동 2명) 상한
-        want = (self.births_rate + self.natural_rate * adults) * dt
+            d = c[1] * 0.0015 * dt
+            c[1] = max(0.0, c[1] - d)
+            died += d
+        self.vital["deaths"] += died
+        womb = self.births_rate * dt
+        natural = self.natural_rate * adults * dt
         cap = max(0.0, 2 * (adults + elderly) * 0.93 - children)  # 노년도 양육에 참여한다. 사망을 감안해 7% 여유
+        want = womb + natural
         born = min(want, cap)
         if born > 0:
+            f = born / want
+            self.vital["birthsWomb"] += womb * f
+            self.vital["birthsNatural"] += natural * f
             self.cohorts.append([t, born])
         self.t += dt
-
-    def run_to(self, t_end):
-        while self.t < t_end - 1e-9:
-            self.step(min(0.02, t_end - self.t))
 
     def snapshot(self):
         a, c, e, dm = self.counts(self.t)
         return {"adults": int(round(a)), "children": int(round(c)), "dormant": int(dm), "elderly": int(round(e))}
+
+    def vital_snapshot(self):
+        return {
+            "birthsWomb": int(round(self.vital["birthsWomb"])),
+            "birthsNatural": int(round(self.vital["birthsNatural"])),
+            "thawed": 493 - self.dormant(self.t),
+            "deaths": int(round(self.vital["deaths"])),
+        }
 
 
 # ---------------------------------------------------------------- 이야기
@@ -253,7 +263,7 @@ seg(6.5, [
 ], "A", False), society=(0.8, 0.78))
 
 seg(8.4, [
-    (6.9, "탄생·사망", "첫 사고 사망", "서녘에서 드론을 점검하던 기술자 한 명이 사고로 숨졌다. 도착 후 첫 사망이다.", ["seonyeok"],
+    (6.9, "탄생·사망", "첫 사고 사망", "서녘에서 드론을 점검하던 기술자 한 명이 사고로 숨졌다. 도착 후 첫 사고 사망이다.", ["seonyeok"],
      {"category": "희박", "value": 0.14, "result": "성공"}),
     (7.8, "이정표", "열 상한 도달", "새터 지표 발전이 120 TW에서 멈췄다. 이후 늘어나는 에너지는 모두 우주에서 만든다.", ["chutter"], None),
     (8.1, "사건", "궤도 태양광 첫 단", "디딤 궤도에 첫 태양광 단을 펼쳤다. 전력은 마이크로파로 내려보낸다.", ["didim-base"], None),
@@ -490,55 +500,191 @@ seg(64.0, [
 
 
 # ---------------------------------------------------------------- 상태 계산
+DRONES = [(0, 240), (1, 3000), (3, 3e4), (8, 5e5), (20, 5e6), (40, 3e7), (64, 1e8)]
+LOSS_FRACTION = 0.04  # 송전·변환 손실
+
+
+def ramp(t, t0, t1):
+    """t0에서 0, t1에서 1"""
+    if t <= t0:
+        return 0.0
+    if t >= t1:
+        return 1.0
+    return (t - t0) / (t1 - t0)
+
+
+def energy_use_shares(t):
+    life = 0.40 * (1 - ramp(t, 0, 8)) + 0.03
+    w = {
+        "생명유지·생활": life,
+        "제조": 0.35,
+        "채굴·정제": 0.20 + 0.10 * ramp(t, 3, 10),
+        "발사·추진": 0.12 * ramp(t, 3.4, 6) + 0.10 * ramp(t, 42, 46),
+        "연구·연산": 0.05 + 0.04 * ramp(t, 10, 30),
+        "대기 개조": 0.15 * ramp(t, 33.5, 40),
+    }
+    tot = sum(w.values())
+    return {k: v / tot for k, v in w.items() if v > 0}
+
+
+def resource_use_shares(t):
+    w = {
+        "제조 원료": 0.55,
+        "기반시설 건설": 0.30,
+        "생명유지·식량": 0.15 * (1 - ramp(t, 0, 10)) + 0.02,
+        "대기 개조": 0.10 * ramp(t, 33.5, 40),
+        "선박": 0.08 * ramp(t, 42, 45),
+    }
+    tot = sum(w.values())
+    return {k: v / tot for k, v in w.items() if v > 0}
+
+
+def industry_use_shares(t):
+    w = {
+        "설비 복제": 0.45 * (1 - 0.5 * ramp(t, 10, 40)),
+        "기반시설 건설": 0.25,
+        "드론 제작": 0.10,
+        "거주·생활": 0.08 + 0.06 * ramp(t, 10, 40),
+        "대기 개조 설비": 0.10 * ramp(t, 33.5, 40),
+        "선박·탐사선": 0.12 * ramp(t, 42, 46),
+    }
+    tot = sum(w.values())
+    return {k: v / tot for k, v in w.items() if v > 0}
+
+
+# 용도 → 그 용도를 쓰는 거주지(가중치 기준)
+ENERGY_USE_SITES = {
+    "생명유지·생활": "pop",
+    "제조": "iw",
+    "채굴·정제": "rw",
+    "발사·추진": {"didim-base": 3, "shipyard": 2},
+    "연구·연산": {"chutter": 2, "mulmaru": 3},
+    "대기 개조": {"sum-plant": 1},
+}
+RES_USE_SITES = {
+    "제조 원료": "iw",
+    "기반시설 건설": "iw",
+    "생명유지·식량": "pop",
+    "대기 개조": {"sum-plant": 1},
+    "선박": {"shipyard": 1},
+}
+
+
+def g3(x):
+    return float(f"{x:.3g}")
+
+
+def allocate(total, rule, active, pops):
+    """total을 규칙에 따라 거주지에 나눈다. 반환: {site_id: 값}"""
+    if rule == "pop":
+        weights = {sid: p for sid, p in pops.items() if p > 0}
+    elif rule in ("iw", "rw"):
+        weights = {s["id"]: s[rule] for s in active if s[rule] > 0}
+    else:
+        weights = {sid: w for sid, w in rule.items() if any(s["id"] == sid for s in active)}
+    tot = sum(weights.values())
+    if tot <= 0:
+        return {}
+    return {sid: total * w / tot for sid, w in weights.items()}
+
+
 def state_at(t, pop: Pop, society):
     p = pop.snapshot()
     awake = p["adults"] + p["children"] + p["elderly"]
     active = [s for s in SITES if s["year"] <= t + 1e-9]
-    # 인구 배분: 부속 기지 인원을 먼저, 나머지를 첫터와 물마루가 나눈다.
+    ids = [s["id"] for s in active]
     crew = {s["id"]: crew_at(s["id"], t) for s in active if s["id"] in CREW}
     rest = awake - sum(crew.values())
-    mul_share = 0.0
-    if t >= 10.0:
-        mul_share = min(0.35, 0.08 + (t - 10.0) * 0.012)
-    mul = int(round(rest * mul_share)) if any(s["id"] == "mulmaru" for s in active) else 0
-    chut = rest - mul
+    mul_share = min(0.35, 0.08 + (t - 10.0) * 0.012) if t >= 10.0 else 0.0
+    mul = int(round(rest * mul_share)) if "mulmaru" in ids else 0
+    pops = {sid: crew.get(sid, 0) for sid in ids}
+    pops["chutter"] = rest - mul
+    if "mulmaru" in ids:
+        pops["mulmaru"] = mul
 
+    # 생산
     total_e = interp(ENERGY, t, log=True)
     surface_e = min(total_e, SURFACE_CAP)
     space_e = max(0.0, total_e - surface_e)
-    prod = interp(PRODUCTION, t, log=True)
-    industry = prod * 0.8
-
     surf = [s for s in active if s["zone"] == "surface"]
     spc = [s for s in active if s["zone"] == "space"]
     ew_s = sum(s["ew"] for s in surf) or 1
     ew_p = sum(s["ew"] for s in spc) or 1
+    e_prod = {}
+    for s in active:
+        if s["zone"] == "surface":
+            e_prod[s["id"]] = surface_e * s["ew"] / ew_s
+        else:
+            e_prod[s["id"]] = space_e * s["ew"] / ew_p if space_e > 0 else 0.0
+    # 우주 발전이 시작되기 전에는 지표가 모두 만든다
+    if space_e <= 0:
+        e_prod = {k: (v if any(x["id"] == k and x["zone"] == "surface" for x in active) else 0.0) for k, v in e_prod.items()}
+    total_e = sum(e_prod.values())
+
+    res = interp(PRODUCTION, t, log=True)
+    rw = sum(s["rw"] for s in active) or 1
+    r_prod = {s["id"]: res * s["rw"] / rw for s in active}
+
+    ind_out = res * 0.6
     iw = sum(s["iw"] for s in active) or 1
+    i_out = {s["id"]: ind_out * s["iw"] / iw for s in active}
+    industry = interp(PRODUCTION, t, log=True) * 0.8
+
+    drones_total = interp(DRONES, t, log=True)
+    dw = {s["id"]: s["iw"] + s["rw"] * 1.5 for s in active}
+    dws = sum(dw.values()) or 1
+
+    # 소비: 용도별 합 → 거주지에 배분
+    used_e = total_e * (1 - LOSS_FRACTION)
+    e_use_cat = {k: used_e * v for k, v in energy_use_shares(t).items()}
+    e_use_cat = {k: v for k, v in e_use_cat.items() if k not in ("발사·추진", "대기 개조") or allocate(1, ENERGY_USE_SITES[k], active, pops)}
+    # 쓸 곳이 없는 용도의 몫은 제조로 돌린다
+    lost = used_e - sum(e_use_cat.values())
+    e_use_cat["제조"] = e_use_cat.get("제조", 0) + lost
+    e_use = {sid: 0.0 for sid in ids}
+    for cat, v in e_use_cat.items():
+        for sid, x in allocate(v, ENERGY_USE_SITES[cat], active, pops).items():
+            e_use[sid] += x
+    e_use_cat["송전·변환 손실"] = total_e * LOSS_FRACTION
+
+    used_r = res * 0.97  # 3%는 비축
+    r_use_cat = {k: used_r * v for k, v in resource_use_shares(t).items()}
+    r_use_cat = {k: v for k, v in r_use_cat.items() if allocate(1, RES_USE_SITES[k], active, pops)}
+    r_use_cat["제조 원료"] += used_r - sum(r_use_cat.values())
+    r_use = {sid: 0.0 for sid in ids}
+    for cat, v in r_use_cat.items():
+        for sid, x in allocate(v, RES_USE_SITES[cat], active, pops).items():
+            r_use[sid] += x
+    r_use_cat["비축"] = res - used_r
+
+    i_use_cat = {k: ind_out * v for k, v in industry_use_shares(t).items()}
 
     sites = []
     for s in active:
-        if s["zone"] == "surface":
-            e = surface_e * s["ew"] / ew_s
-        else:
-            e = space_e * s["ew"] / ew_p if space_e > 0 else total_e * 0.001 * s["ew"]
-        popn = crew.get(s["id"], 0)
-        if s["id"] == "chutter":
-            popn = chut
-        elif s["id"] == "mulmaru":
-            popn = mul
+        sid = s["id"]
         sites.append({
-            "id": s["id"], "name": s["name"], "body": s["body"], "kind": s["kind"],
+            "id": sid, "name": s["name"], "body": s["body"], "kind": s["kind"],
             **({"orbital": True} if s["orbital"] else {}),
-            "population": popn, "energyW": float(f"{e:.3g}"),
-            "industryT": float(f"{industry * s['iw'] / iw:.3g}"), "note": s["note"],
+            "population": pops.get(sid, 0),
+            "drones": int(round(drones_total * dw[sid] / dws)),
+            "energyProdW": g3(e_prod[sid]), "energyUseW": g3(e_use[sid]),
+            "resProdTpy": g3(r_prod[sid]), "resUseTpy": g3(r_use[sid]),
+            "indOutTpy": g3(i_out[sid]), "industryT": g3(industry * s["iw"] / iw),
+            "note": s["note"],
         })
     flows = [{"from": f["frm"], "to": f["to"], "kind": f["kind"], "scale": f["scale"]}
              for f in FLOWS if f["year"] <= t + 1e-9]
     return {
         "population": p,
-        "energyW": float(f"{total_e:.3g}"),
-        "productionTpy": float(f"{prod:.3g}"),
-        "industryT": float(f"{industry:.3g}"),
+        "vital": pop.vital_snapshot(),
+        "drones": sum(x["drones"] for x in sites),
+        "energyW": g3(sum(x["energyProdW"] for x in sites)),
+        "productionTpy": g3(sum(x["resProdTpy"] for x in sites)),
+        "industryOutTpy": g3(sum(x["indOutTpy"] for x in sites)),
+        "industryT": g3(sum(x["industryT"] for x in sites)),
+        "energyUse": {k: g3(v * 0.999) for k, v in e_use_cat.items() if v > 0},
+        "resourceUse": {k: g3(v * 0.999) for k, v in r_use_cat.items() if v > 0},
+        "industryUse": {k: g3(v * 0.999) for k, v in i_use_cat.items() if v > 0},
         "society": {"cohesion": society[0], "morale": society[1]},
         "sites": sites,
         "flows": flows,
@@ -587,7 +733,7 @@ def main():
 
     rec = {
         "format": "seedship-play",
-        "formatVersion": 1,
+        "formatVersion": 2,
         "id": "sample-keiron-64",
         "title": "케이론 개척: 첫 64년 (샘플)",
         "status": "finished",

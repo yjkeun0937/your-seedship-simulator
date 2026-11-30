@@ -40,6 +40,34 @@ export const FLOW_COLOR: Record<string, string> = {
   정보: 'var(--c-flow-info)',
 };
 
+/** 수치 아이콘: 인구, 드론, 에너지, 자원, 산업 */
+export type StatKey = 'people' | 'drone' | 'energy' | 'resource' | 'industry';
+export const STAT_ICON: Record<StatKey, string> = {
+  people: 'M12 3.5a3.5 3.5 0 1 1 0 7a3.5 3.5 0 1 1 0-7z M5 21c0-4 3-7.5 7-7.5s7 3.5 7 7.5',
+  drone: 'M2.5 6h6 M15.5 6h6 M5.5 6v3 M18.5 6v3 M7 9.5h10v5H7z M9.5 14.5l-2 4 M14.5 14.5l2 4',
+  energy: 'M13 2L5 13.5h6L10 22l8-12h-6z',
+  resource: 'M7 4h10l4 5-9 11L3 9z M3 9h18 M12 9v11 M8 4l4 5 4-5',
+  industry: 'M3 21V11l5 3v-3l5 3V7h8v14z M7 18h2 M12 18h2 M17 18h2',
+};
+export const STAT_NAME: Record<StatKey, string> = {
+  people: '인구',
+  drone: '드론',
+  energy: '에너지',
+  resource: '자원',
+  industry: '산업',
+};
+export const STAT_COLOR: Record<StatKey, string> = {
+  people: '#cfe3ff',
+  drone: '#b9c7dc',
+  energy: '#ffd86b',
+  resource: '#c9a46b',
+  industry: '#9fd3e6',
+};
+
+export function statIcon(k: StatKey, size = 15): string {
+  return iconSvg(STAT_ICON[k], size, STAT_COLOR[k]);
+}
+
 export function iconSvg(path: string, size = 16, color = 'currentColor'): string {
   return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
 }

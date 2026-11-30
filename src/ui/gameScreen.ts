@@ -10,12 +10,13 @@ import { log } from '../core/log';
 import { loadSettings } from '../core/settings';
 import { validateRecord } from '../core/validate';
 import { clear, fmtDelta, fmtInt, fmtKo, fmtPower, h } from './dom';
-import { EVENT_COLOR, EVENT_ICON, iconSvg } from './icons';
+import { EVENT_COLOR, EVENT_ICON, iconSvg, statIcon, STAT_NAME, type StatKey } from './icons';
 import { SystemView } from './systemView';
 import { StatsPanel } from './statsPanel';
 import { openSettings } from './settingsView';
 import { openLogViewer } from './logViewer';
-import { hideTip } from './tooltip';
+import { attachTip, hideTip } from './tooltip';
+import { dateDetail, droneDetail, energyDetail, industryDetail, populationDetail, resourceDetail } from './topDetails';
 import { openModal } from './modal';
 
 export interface GameScreenOptions {
@@ -79,9 +80,18 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
   const sumColony = h('span', { class: 'sum-item' });
   const sumPop = h('span', { class: 'sum-item' });
   const sumEnergy = h('span', { class: 'sum-item' });
-  const sumProd = h('span', { class: 'sum-item' });
+  const sumRes = h('span', { class: 'sum-item' });
+  const sumInd = h('span', { class: 'sum-item' });
+  const sumDrone = h('span', { class: 'sum-item' });
+  const dateBox = h('span', { class: 'sum' }, h('small', {}, 'AD'), sumAd, h('small', {}, '개척력'), sumColony);
+  attachTip(dateBox, () => dateDetail(rec));
   const summary = h('div', { class: 'summary-bar' },
-    labeled('AD', sumAd), labeled('개척력', sumColony), labeled('인구', sumPop), labeled('에너지', sumEnergy), labeled('자원 생산', sumProd));
+    dateBox,
+    iconed('people', sumPop, () => populationDetail(tl, day)),
+    iconed('energy', sumEnergy, () => energyDetail(tl.at(day))),
+    iconed('resource', sumRes, () => resourceDetail(tl.at(day))),
+    iconed('industry', sumInd, () => industryDetail(tl.at(day))),
+    iconed('drone', sumDrone, () => droneDetail(tl.at(day))));
 
   const speedBtns = new Map<Speed, HTMLButtonElement>();
   const timeBox = h('div', { class: 'time-buttons', role: 'group', 'aria-label': '재생 속도' });
@@ -128,8 +138,12 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
   root.append(screen);
 
   // ---------------------------------------------------------------- 동작
-  function labeled(label: string, el: HTMLElement): HTMLElement {
-    return h('span', { class: 'sum' }, h('small', {}, label), el);
+  function iconed(k: StatKey, el: HTMLElement, detail: () => string): HTMLElement {
+    const icon = h('span', { class: 'sum-icon', 'aria-hidden': 'true' });
+    icon.innerHTML = statIcon(k, 16);
+    const box = h('span', { class: 'sum hoverable', 'aria-label': STAT_NAME[k] }, icon, el);
+    attachTip(box, detail);
+    return box;
   }
 
   function setSpeed(sp: Speed) {
@@ -249,6 +263,8 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
         metric('생존 기간', `${(tl.endDay / DAYS_PER_YEAR).toFixed(0)}년`),
         metric('최대 인구', `${fmtInt(maxPop)}명`),
         metric('최대 에너지', fmtPower(last.energyW)),
+        metric('누적 출생 · 사망', `${fmtInt(last.vital.birthsWomb + last.vital.birthsNatural)} · ${fmtInt(last.vital.deaths)}`),
+        metric('드론', `${fmtKo(last.drones)}기`),
         metric('개척한 천체', `${bodies}곳`),
         metric('이정표', `${milestones}개`),
         metric('선택', `${choices.length}번 (자동 ${autos})`)),
@@ -283,7 +299,9 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     const yearAgo = tl.at(Math.max(0, day - DAYS_PER_YEAR));
     sumPop.textContent = `${fmtInt(snap.awake)} (${fmtDelta(snap.awake - yearAgo.awake)})${snap.population.dormant ? ` · 동면 ${fmtInt(snap.population.dormant)}` : ''}`;
     sumEnergy.textContent = fmtPower(snap.energyW);
-    sumProd.textContent = `${fmtKo(snap.productionTpy)} t/년`;
+    sumRes.textContent = `${fmtKo(snap.productionTpy)} t/년`;
+    sumInd.textContent = `${fmtKo(snap.industryOutTpy)} t/년`;
+    sumDrone.textContent = fmtKo(snap.drones);
     sys.update(snap);
     segLabel.textContent = `구간 ${snap.segIndex + 1}/${rec.segments.length}`;
     scrubFill.style.width = `${(day / tl.endDay) * 100}%`;

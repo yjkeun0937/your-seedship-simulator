@@ -13,6 +13,7 @@ export interface Settings {
   fontScale: 1 | 1.15 | 1.3;
 }
 
+export const CHOICE_HOLD_STEPS = [5, 10, 20];
 export const SEGMENT_YEAR_STEPS = [0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -20,7 +21,7 @@ export const DEFAULT_SETTINGS: Settings = {
   segmentMinYears: 1,
   segmentMaxYears: 3,
   defaultSpeed: 2,
-  choiceHoldSec: 4,
+  choiceHoldSec: 10,
   fontScale: 1,
 };
 
@@ -46,6 +47,7 @@ export function normalize(s: Settings): Settings {
   if (out.optionCount !== '2' && out.optionCount !== '2-3') out.optionCount = DEFAULT_SETTINGS.optionCount;
   if (![1, 2, 3].includes(out.defaultSpeed)) out.defaultSpeed = DEFAULT_SETTINGS.defaultSpeed;
   if (![1, 1.15, 1.3].includes(out.fontScale)) out.fontScale = 1;
+  if (!CHOICE_HOLD_STEPS.includes(out.choiceHoldSec)) out.choiceHoldSec = DEFAULT_SETTINGS.choiceHoldSec;
   return out;
 }
 

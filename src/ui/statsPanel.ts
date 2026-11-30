@@ -1,19 +1,37 @@
 // 오른쪽 아래: 탭으로 나뉜 통계 패널(실시간 갱신)
+// - 인구: 성인·아동·노년·동면 + 누적 사망
+// - 출생·사망: 1년 단위 인공자궁 출생, 자연 출생, 동면 해제, 사망
+// - 에너지·자원·산업: '추이'(그래프)와 '흐름'(생키 다이어그램: 생산처 → 합계 → 용도)
+// - 사회: 결속, 사기
 
 import type { Timeline, Snapshot } from '../core/timeline';
 import { DAYS_PER_YEAR } from '../core/time';
 import { clear, fmtInt, fmtKo, fmtPower, h, s } from './dom';
+import { attachTip, esc } from './tooltip';
 
-type Tab = '인구' | '에너지' | '산업' | '사회';
-const TABS: Tab[] = ['인구', '에너지', '산업', '사회'];
+type Tab = '인구' | '출생·사망' | '에너지' | '자원' | '산업' | '사회';
+const TABS: Tab[] = ['인구', '출생·사망', '에너지', '자원', '산업', '사회'];
+type View = '추이' | '흐름';
 
 interface Series {
   name: string;
   color: string;
-  get: (x: Snapshot) => number;
+  dashed?: boolean;
+  get: (x: Snapshot, prev: Snapshot) => number;
 }
 
-const SERIES: Record<Tab, { log: boolean; series: Series[]; fmt: (n: number) => string }> = {
+interface ChartCfg {
+  log: boolean;
+  fmt: (n: number) => string;
+  series: Series[];
+  /** 이 그래프가 '1년 전'과 비교해야 하면 true */
+  rate?: boolean;
+}
+
+const sum = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0);
+const tons = (n: number) => `${fmtKo(n)} t`;
+
+const CHART: Record<Tab, ChartCfg> = {
   인구: {
     log: false,
     fmt: fmtInt,
@@ -22,15 +40,42 @@ const SERIES: Record<Tab, { log: boolean; series: Series[]; fmt: (n: number) => 
       { name: '아동', color: 'var(--c-chart-2)', get: (x) => x.population.children },
       { name: '노년', color: 'var(--c-chart-3)', get: (x) => x.population.elderly },
       { name: '동면', color: 'var(--c-chart-4)', get: (x) => x.population.dormant },
+      { name: '사망(누적)', color: 'var(--c-death)', dashed: true, get: (x) => x.vital.deaths },
     ],
   },
-  에너지: { log: true, fmt: fmtPower, series: [{ name: '총 에너지', color: 'var(--c-chart-energy)', get: (x) => x.energyW }] },
+  '출생·사망': {
+    log: false,
+    rate: true,
+    fmt: (n) => `${fmtInt(n)}/년`,
+    series: [
+      { name: '인공자궁 출생', color: 'var(--c-chart-2)', get: (x, p) => x.vital.birthsWomb - p.vital.birthsWomb },
+      { name: '자연 출생', color: 'var(--c-chart-5)', get: (x, p) => x.vital.birthsNatural - p.vital.birthsNatural },
+      { name: '동면 해제', color: 'var(--c-chart-4)', get: (x, p) => x.vital.thawed - p.vital.thawed },
+      { name: '사망', color: 'var(--c-death)', get: (x, p) => x.vital.deaths - p.vital.deaths },
+    ],
+  },
+  에너지: {
+    log: true,
+    fmt: fmtPower,
+    series: [
+      { name: '생산', color: 'var(--c-up)', get: (x) => x.energyW },
+      { name: '소비', color: 'var(--c-down)', dashed: true, get: (x) => sum(x.energyUse) - (x.energyUse['송전·변환 손실'] ?? 0) },
+    ],
+  },
+  자원: {
+    log: true,
+    fmt: tons,
+    series: [
+      { name: '생산(연)', color: 'var(--c-up)', get: (x) => x.productionTpy },
+      { name: '소비(연)', color: 'var(--c-down)', dashed: true, get: (x) => sum(x.resourceUse) - (x.resourceUse['비축'] ?? 0) },
+    ],
+  },
   산업: {
     log: true,
-    fmt: (n) => fmtKo(n) + ' t',
+    fmt: tons,
     series: [
-      { name: '산업 설비', color: 'var(--c-chart-1)', get: (x) => x.industryT },
-      { name: '자원 생산(연)', color: 'var(--c-chart-2)', get: (x) => x.productionTpy },
+      { name: '산업 생산(연)', color: 'var(--c-chart-1)', get: (x) => x.industryOutTpy },
+      { name: '설비 규모', color: 'var(--c-chart-3)', dashed: true, get: (x) => x.industryT },
     ],
   },
   사회: {
@@ -43,11 +88,17 @@ const SERIES: Record<Tab, { log: boolean; series: Series[]; fmt: (n: number) => 
   },
 };
 
+const FLOW_TABS: Tab[] = ['에너지', '자원', '산업'];
+
 export class StatsPanel {
   readonly el: HTMLElement;
   private tab: Tab = '인구';
+  private view: View = '추이';
   private body: HTMLElement;
+  private viewBar: HTMLElement;
   private tabButtons = new Map<Tab, HTMLButtonElement>();
+  private viewButtons = new Map<View, HTMLButtonElement>();
+  private lastDay = 0;
 
   constructor(private tl: Timeline) {
     const bar = h('div', { class: 'tabs', role: 'tablist' });
@@ -56,47 +107,69 @@ export class StatsPanel {
       this.tabButtons.set(t, b);
       bar.append(b);
     }
+    this.viewBar = h('div', { class: 'view-toggle' });
+    for (const v of ['추이', '흐름'] as View[]) {
+      const b = h('button', { class: 'btn small', onclick: () => this.setView(v) }, v);
+      this.viewButtons.set(v, b);
+      this.viewBar.append(b);
+    }
+    bar.append(this.viewBar);
     this.body = h('div', { class: 'stats-body' });
     this.el = h('section', { class: 'panel stats-panel', 'aria-label': '통계' }, bar, this.body);
     this.select('인구');
+    this.setView('추이');
   }
 
   select(t: Tab): void {
     this.tab = t;
     this.tabButtons.forEach((b, k) => b.setAttribute('aria-selected', String(k === t)));
+    this.viewBar.hidden = !FLOW_TABS.includes(t);
+    this.update(this.lastDay);
+  }
+
+  setView(v: View): void {
+    this.view = v;
+    this.viewButtons.forEach((b, k) => b.setAttribute('aria-pressed', String(k === v)));
+    this.update(this.lastDay);
   }
 
   update(day: number): void {
-    const cfg = SERIES[this.tab];
-    const data = this.tl.series(day, 160);
-    const now = data[data.length - 1];
+    this.lastDay = day;
     clear(this.body);
+    if (FLOW_TABS.includes(this.tab) && this.view === '흐름') {
+      this.body.append(this.flow(this.tl.at(day)));
+      return;
+    }
+    const cfg = CHART[this.tab];
+    const data = this.tl.series(day, 160);
+    const prevOf = (d: Snapshot) => this.tl.at(Math.max(0, d.day - DAYS_PER_YEAR));
+    const prevs = cfg.rate ? data.map(prevOf) : data;
+    const now = data[data.length - 1];
+    const nowPrev = prevs[prevs.length - 1];
 
     const legend = h('div', { class: 'legend' });
     for (const se of cfg.series) {
       legend.append(
-        h('span', { class: 'legend-item' }, h('i', { style: `background:${se.color}` }), `${se.name} `, h('b', {}, cfg.fmt(se.get(now)))),
+        h('span', { class: 'legend-item' }, h('i', { style: `--lc:${se.color};background:${se.color}`, class: se.dashed ? 'dashed' : '' }), `${se.name} `, h('b', {}, cfg.fmt(se.get(now, nowPrev)))),
       );
     }
-    this.body.append(legend, this.chart(data, cfg));
+    this.body.append(legend, this.chart(data, prevs, cfg));
   }
 
-  private chart(data: Snapshot[], cfg: (typeof SERIES)[Tab]): SVGSVGElement {
+  private chart(data: Snapshot[], prevs: Snapshot[], cfg: ChartCfg): SVGSVGElement {
     const W = 420;
     const H = 170;
-    const L = 46;
+    const L = 50;
     const R = 8;
     const T = 8;
     const B = 22;
     const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart', preserveAspectRatio: 'none' });
-    const xs = data.map((d) => d.day);
-    const x0 = 0;
-    const x1 = Math.max(xs[xs.length - 1], 1);
+    const x1 = Math.max(data[data.length - 1].day, 1);
+    const vals = cfg.series.map((se) => data.map((d, i) => Math.max(0, se.get(d, prevs[i]))));
     let lo = Infinity;
     let hi = -Infinity;
-    for (const se of cfg.series)
-      for (const d of data) {
-        const v = se.get(d);
+    for (const arr of vals)
+      for (const v of arr) {
         if (cfg.log && v <= 0) continue;
         lo = Math.min(lo, v);
         hi = Math.max(hi, v);
@@ -112,13 +185,12 @@ export class StatsPanel {
       lo = Math.pow(10, Math.floor(Math.log10(lo)));
       hi = Math.pow(10, Math.ceil(Math.log10(hi * 1.01)));
     }
-    const fx = (v: number) => L + ((v - x0) / (x1 - x0)) * (W - L - R);
+    const fx = (v: number) => L + (v / x1) * (W - L - R);
     const fy = (v: number) => {
       const f = cfg.log ? (Math.log10(Math.max(v, lo)) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo)) : (v - lo) / (hi - lo);
       return H - B - f * (H - T - B);
     };
 
-    // 눈금
     const ticks: number[] = [];
     if (cfg.log) {
       const step = Math.max(1, Math.ceil((Math.log10(hi) - Math.log10(lo)) / 4));
@@ -129,7 +201,7 @@ export class StatsPanel {
     for (const t of ticks) {
       svg.append(
         s('line', { x1: L, x2: W - R, y1: fy(t), y2: fy(t), class: 'grid' }),
-        s('text', { x: L - 4, y: fy(t) + 3, class: 'tick', 'text-anchor': 'end' }, cfg.fmt(t)),
+        s('text', { x: L - 4, y: fy(t) + 3, class: 'tick', 'text-anchor': 'end' }, cfg.fmt(t).replace('/년', '')),
       );
     }
     const yrs = x1 / DAYS_PER_YEAR;
@@ -137,11 +209,137 @@ export class StatsPanel {
     for (let y = 0; y <= yrs + 1e-9; y += ystep) {
       svg.append(s('text', { x: fx(y * DAYS_PER_YEAR), y: H - 6, class: 'tick', 'text-anchor': 'middle' }, `${y}년`));
     }
-
-    for (const se of cfg.series) {
-      const pts = data.map((d) => `${fx(d.day).toFixed(1)},${fy(se.get(d)).toFixed(1)}`).join(' ');
-      svg.append(s('polyline', { points: pts, fill: 'none', stroke: se.color, 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' }));
-    }
+    cfg.series.forEach((se, k) => {
+      const pts = data.map((d, i) => `${fx(d.day).toFixed(1)},${fy(vals[k][i]).toFixed(1)}`).join(' ');
+      svg.append(
+        s('polyline', {
+          points: pts,
+          fill: 'none',
+          stroke: se.color,
+          'stroke-width': 2,
+          'stroke-dasharray': se.dashed ? '5 4' : undefined,
+          'vector-effect': 'non-scaling-stroke',
+        }),
+      );
+    });
     return svg;
   }
+
+  /** 생키 다이어그램: 생산처(거주지) → 합계 → 용도 */
+  private flow(snap: Snapshot): HTMLElement {
+    let left: [string, number][];
+    let right: [string, number][];
+    let fmt: (n: number) => string;
+    let title: string;
+    if (this.tab === '에너지') {
+      left = snap.sites.map((x) => [x.name, x.energyProdW]);
+      right = Object.entries(snap.energyUse);
+      fmt = fmtPower;
+      title = `에너지 ${fmtPower(snap.energyW)}`;
+    } else if (this.tab === '자원') {
+      left = snap.sites.map((x) => [x.name, x.resProdTpy]);
+      right = Object.entries(snap.resourceUse);
+      fmt = tons;
+      title = `자원 ${tons(snap.productionTpy)}/년`;
+    } else {
+      left = snap.sites.map((x) => [x.name, x.indOutTpy]);
+      right = Object.entries(snap.industryUse);
+      fmt = tons;
+      title = `산업 ${tons(snap.industryOutTpy)}/년`;
+    }
+    const wrap = h('div', { class: 'sankey-wrap' });
+    wrap.append(h('div', { class: 'legend' }, h('span', {}, `생산처 → ${title} → 쓰임`)), sankey(group(left), group(right), fmt));
+    return wrap;
+  }
+}
+
+/** 작은 항목(3% 미만)은 '기타'로 묶는다 */
+function group(items: [string, number][], maxItems = 7): [string, number][] {
+  const pos = items.filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const tot = pos.reduce((a, [, v]) => a + v, 0);
+  const out: [string, number][] = [];
+  let rest = 0;
+  for (const [k, v] of pos) {
+    if (out.length < maxItems && v / tot >= 0.03) out.push([k, v]);
+    else rest += v;
+  }
+  if (rest > 0) out.push(['기타', rest]);
+  return out;
+}
+
+const PALETTE = ['#7fb8ff', '#f39ac0', '#ffd86b', '#8fd9a8', '#c9a46b', '#d6a2ff', '#9fd3e6', '#ffb36b', '#8a9bb5'];
+
+function sankey(left: [string, number][], right: [string, number][], fmt: (n: number) => string): SVGSVGElement {
+  const W = 420;
+  const H = 180;
+  const T = 6;
+  const B = 6;
+  const GAP = 4;
+  const NW = 8;
+  const xL = 112;
+  const xM = 206;
+  const xR = 300;
+  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'sankey' });
+  const totL = left.reduce((a, [, v]) => a + v, 0);
+  const totR = right.reduce((a, [, v]) => a + v, 0);
+  const tot = Math.max(totL, totR, 1e-9);
+  const avail = (n: number) => H - T - B - GAP * Math.max(0, n - 1);
+  const scale = Math.min(avail(left.length), avail(right.length)) / tot;
+
+  const layout = (items: [string, number][]) => {
+    let y = T;
+    const out = items.map(([name, v]) => {
+      const hgt = Math.max(1.5, v * scale);
+      const r = { name, v, y, h: hgt };
+      y += hgt + GAP;
+      return r;
+    });
+    // 세로 가운데 정렬
+    const used = y - GAP - T;
+    const shift = (H - T - B - used) / 2;
+    out.forEach((r) => (r.y += shift));
+    return out;
+  };
+  const L = layout(left);
+  const R = layout(right);
+  const midH = tot * scale;
+  const midY = (H - midH) / 2;
+
+  const band = (x0: number, y0: number, h0: number, x1: number, y1: number, color: string, tip: string) => {
+    const c = (x0 + x1) / 2;
+    const d = `M${x0} ${y0} C ${c} ${y0}, ${c} ${y1}, ${x1} ${y1} L ${x1} ${y1 + h0} C ${c} ${y1 + h0}, ${c} ${y0 + h0}, ${x0} ${y0 + h0} Z`;
+    const p = s('path', { d, fill: color, class: 'sankey-band' });
+    attachTip(p, () => tip);
+    svg.append(p);
+  };
+
+  // 왼쪽 → 가운데
+  let my = midY;
+  L.forEach((n, i) => {
+    const col = PALETTE[i % PALETTE.length];
+    band(xL + NW, n.y, n.h, xM, my, col, `<b>${esc(n.name)}</b><br>${fmt(n.v)} (${((n.v / totL) * 100).toFixed(1)}%)`);
+    my += n.h;
+  });
+  // 가운데 → 오른쪽
+  my = midY;
+  R.forEach((n, i) => {
+    const col = PALETTE[(i + 3) % PALETTE.length];
+    band(xM + NW, my, n.h, xR, n.y, col, `<b>${esc(n.name)}</b><br>${fmt(n.v)} (${((n.v / totR) * 100).toFixed(1)}%)`);
+    my += n.h;
+  });
+  // 노드
+  L.forEach((n) => {
+    svg.append(
+      s('rect', { x: xL, y: n.y, width: NW, height: n.h, class: 'sankey-node' }),
+      s('text', { x: xL - 4, y: n.y + n.h / 2 + 3.5, 'text-anchor': 'end', class: 'sankey-label' }, `${n.name} ${fmt(n.v)}`),
+    );
+  });
+  svg.append(s('rect', { x: xM, y: midY, width: NW, height: midH, class: 'sankey-node mid' }));
+  R.forEach((n) => {
+    svg.append(
+      s('rect', { x: xR, y: n.y, width: NW, height: n.h, class: 'sankey-node' }),
+      s('text', { x: xR + NW + 4, y: n.y + n.h / 2 + 3.5, class: 'sankey-label' }, `${n.name} ${fmt(n.v)}`),
+    );
+  });
+  return svg;
 }

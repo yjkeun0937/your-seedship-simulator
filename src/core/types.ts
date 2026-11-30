@@ -1,4 +1,4 @@
-// 플레이 기록 형식 (0.1)
+// 플레이 기록 형식 (v2, 0.1.1)
 // 한 판은 '구간'의 연속이다. 구간마다 사건 목록, 구간 끝 상태, 선택지가 있다.
 // 시간은 모두 '도착 후 경과 일수'(지구일)로 저장하고, 화면에서 AD와 개척력으로 바꾼다.
 
@@ -22,8 +22,10 @@ export interface Body {
   /** 소행성대는 [안쪽, 바깥쪽] */
   orbitRangeAU?: [number, number];
   parent?: string;
-  /** 거주 가능성이 있어 처음부터 선 위에 보이는 천체 */
+  /** 거주 가능성이 있는 천체 */
   habitable?: boolean;
+  /** 화면에 작게 보여 줄 천체 종류(예: '지구형 행성', '수성형 행성') */
+  typeLabel: string;
   desc: string;
 }
 
@@ -45,9 +47,28 @@ export interface Site {
   /** 궤도 시설이면 true */
   orbital?: boolean;
   population: number;
-  energyW: number;
+  drones: number;
+  /** 에너지 생산(W) */
+  energyProdW: number;
+  /** 에너지 소비(W) */
+  energyUseW: number;
+  /** 자원 생산(t/년) */
+  resProdTpy: number;
+  /** 자원 소비(t/년) */
+  resUseTpy: number;
+  /** 산업 생산(t/년, 제조품) */
+  indOutTpy: number;
+  /** 산업 설비 규모(t) */
   industryT: number;
   note?: string;
+}
+
+/** 도착 이후 누적 인구 변동 */
+export interface Vital {
+  birthsWomb: number;
+  birthsNatural: number;
+  thawed: number;
+  deaths: number;
 }
 
 export interface Flow {
@@ -60,9 +81,20 @@ export interface Flow {
 
 export interface State {
   population: { adults: number; children: number; dormant: number; elderly: number };
+  vital: Vital;
+  drones: number;
+  /** 에너지 생산 합(W) */
   energyW: number;
+  /** 자원 생산 합(t/년) */
   productionTpy: number;
+  /** 산업 생산 합(t/년) */
+  industryOutTpy: number;
+  /** 산업 설비 규모 합(t) */
   industryT: number;
+  /** 용도별 소비. 합은 생산을 넘을 수 없다. */
+  energyUse: Record<string, number>;
+  resourceUse: Record<string, number>;
+  industryUse: Record<string, number>;
   society: { cohesion: number; morale: number };
   sites: Site[];
   flows: Flow[];
@@ -112,7 +144,7 @@ export interface Ending {
 
 export interface PlayRecord {
   format: 'seedship-play';
-  formatVersion: 1;
+  formatVersion: 2;
   id: string;
   title: string;
   status: 'finished' | 'in_progress';

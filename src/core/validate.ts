@@ -20,7 +20,7 @@ export function validateRecord(rec: PlayRecord): Issue[] {
   const warn = (path: string, msg: string) => issues.push({ level: 'warn', path, msg });
 
   if (rec.format !== 'seedship-play') err('format', `알 수 없는 형식: ${String(rec.format)}`);
-  if (rec.formatVersion !== 1) err('formatVersion', `지원하지 않는 버전: ${String(rec.formatVersion)}`);
+  if (rec.formatVersion !== 2) err('formatVersion', `지원하지 않는 버전: ${String(rec.formatVersion)}`);
   if (!Array.isArray(rec.segments) || rec.segments.length === 0) {
     err('segments', '구간이 없다');
     return issues;
@@ -39,6 +39,7 @@ export function validateRecord(rec: PlayRecord): Issue[] {
   const maxDays = maxY * DAYS_PER_YEAR + LENGTH_TOLERANCE_DAYS;
 
   let prevEnd = 0;
+  let prevVital = rec.initialState.vital;
   let knownSites = new Set(rec.initialState.sites.map((s) => s.id));
   rec.segments.forEach((seg: Segment, i) => {
     const p = `segments[${i}]`;
@@ -65,6 +66,11 @@ export function validateRecord(rec: PlayRecord): Issue[] {
     });
 
     checkState(seg.endState, `${p}.endState`, bodyIds, issues);
+    const v = seg.endState.vital;
+    for (const k of ['birthsWomb', 'birthsNatural', 'thawed', 'deaths'] as const) {
+      if (v[k] < prevVital[k]) err(`${p}.endState.vital.${k}`, `누적값이 줄었다(${prevVital[k]} → ${v[k]})`);
+    }
+    prevVital = v;
 
     if (seg.choice) {
       const c = seg.choice;
@@ -96,7 +102,23 @@ function checkState(st: State, p: string, bodyIds: Set<string>, issues: Issue[])
   for (const [k, v] of Object.entries(pop)) if (!(v >= 0)) err(`${p}.population.${k}`, `음수거나 숫자가 아니다: ${v}`);
   const carers = pop.adults + pop.elderly; // 노년도 양육에 참여한다
   if (pop.children > 2 * carers + 0.5) warn(`${p}.population`, `아동 ${pop.children}명이 양육 비율(성인 1명당 2명) 상한 ${2 * carers}명을 넘는다`);
-  for (const k of ['energyW', 'productionTpy', 'industryT'] as const) if (!(st[k] >= 0)) err(`${p}.${k}`, `음수거나 숫자가 아니다: ${st[k]}`);
+  for (const k of ['energyW', 'productionTpy', 'industryOutTpy', 'industryT', 'drones'] as const) if (!(st[k] >= 0)) err(`${p}.${k}`, `음수거나 숫자가 아니다: ${st[k]}`);
+  for (const [k, v] of Object.entries(st.vital ?? {})) if (!(v >= 0)) err(`${p}.vital.${k}`, `음수거나 숫자가 아니다: ${v}`);
+  // 용도별 소비의 합은 생산을 넘을 수 없다(반올림 1% 허용)
+  const sum = (o: Record<string, number>) => Object.values(o ?? {}).reduce((a, b) => a + b, 0);
+  const over = (use: number, prod: number) => use > prod * 1.01 + 1e-6;
+  if (over(sum(st.energyUse), st.energyW)) err(`${p}.energyUse`, `에너지 소비 합이 생산(${st.energyW})보다 많다`);
+  if (over(sum(st.resourceUse), st.productionTpy)) err(`${p}.resourceUse`, `자원 소비 합이 생산(${st.productionTpy})보다 많다`);
+  if (over(sum(st.industryUse), st.industryOutTpy)) err(`${p}.industryUse`, `산업 생산 용도 합이 생산(${st.industryOutTpy})보다 많다`);
+  // 거주지 합과 전체 값이 맞아야 한다(2% 허용)
+  const near = (a: number, b: number) => Math.abs(a - b) <= Math.max(1, Math.abs(b) * 0.02);
+  const siteSum = (k: 'energyProdW' | 'resProdTpy' | 'indOutTpy' | 'drones') => st.sites.reduce((a, x) => a + (x[k] ?? 0), 0);
+  if (!near(siteSum('energyProdW'), st.energyW)) warn(`${p}.sites`, '거주지 에너지 생산 합이 전체 생산과 다르다');
+  if (!near(siteSum('resProdTpy'), st.productionTpy)) warn(`${p}.sites`, '거주지 자원 생산 합이 전체 생산과 다르다');
+  if (!near(siteSum('indOutTpy'), st.industryOutTpy)) warn(`${p}.sites`, '거주지 산업 생산 합이 전체 생산과 다르다');
+  if (!near(siteSum('drones'), st.drones)) warn(`${p}.sites`, '거주지 드론 합이 전체 드론 수와 다르다');
+  const eUse = st.sites.reduce((a, x) => a + x.energyUseW, 0);
+  if (over(eUse, st.energyW)) err(`${p}.sites`, '거주지 에너지 소비 합이 생산보다 많다');
   for (const k of ['cohesion', 'morale'] as const) {
     const v = st.society[k];
     if (!(v >= 0 && v <= 1)) err(`${p}.society.${k}`, `0~1 밖이다: ${v}`);

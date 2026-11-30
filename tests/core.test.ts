@@ -10,9 +10,8 @@ const rec = sample as unknown as PlayRecord;
 const clone = (): PlayRecord => JSON.parse(JSON.stringify(rec));
 
 describe('샘플 기록', () => {
-  it('검산 오류가 없다', () => {
-    const errors = validateRecord(rec).filter((i) => i.level === 'error');
-    expect(errors).toEqual([]);
+  it('검산 오류와 경고가 없다', () => {
+    expect(validateRecord(rec)).toEqual([]);
   });
 
   it('33구간, 64년', () => {
@@ -51,6 +50,24 @@ describe('검산이 잡아내는 오류', () => {
     const r = clone();
     r.segments[0].events[3].sites = ['nowhere'];
     expect(validateRecord(r).some((i) => i.level === 'error' && i.msg.includes('nowhere'))).toBe(true);
+  });
+
+  it('에너지 소비가 생산보다 많으면 오류', () => {
+    const r = clone();
+    r.segments[4].endState.energyUse['제조'] = r.segments[4].endState.energyW * 2;
+    expect(validateRecord(r).some((i) => i.level === 'error' && i.path === 'segments[4].endState.energyUse')).toBe(true);
+  });
+
+  it('누적 사망이 줄면 오류', () => {
+    const r = clone();
+    r.segments[10].endState.vital.deaths = 0;
+    expect(validateRecord(r).some((i) => i.level === 'error' && i.path === 'segments[10].endState.vital.deaths')).toBe(true);
+  });
+
+  it('형식 버전이 다르면 오류', () => {
+    const r = clone() as unknown as { formatVersion: number };
+    r.formatVersion = 1;
+    expect(validateRecord(r as unknown as PlayRecord).some((i) => i.path === 'formatVersion')).toBe(true);
   });
 
   it('양육 비율을 넘으면 경고', () => {
