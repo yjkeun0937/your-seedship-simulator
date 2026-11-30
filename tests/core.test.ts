@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import sample from '../src/data/sample-keiron.json';
+import type { PlayRecord } from '../src/core/types';
+import { validateRecord } from '../src/core/validate';
+import { adDate, colonyDate, colonyLabel } from '../src/core/time';
+import { Timeline } from '../src/core/timeline';
+import { maskSecrets } from '../src/core/log';
+
+const rec = sample as unknown as PlayRecord;
+const clone = (): PlayRecord => JSON.parse(JSON.stringify(rec));
+
+describe('샘플 기록', () => {
+  it('검산 오류가 없다', () => {
+    const errors = validateRecord(rec).filter((i) => i.level === 'error');
+    expect(errors).toEqual([]);
+  });
+
+  it('33구간, 64년', () => {
+    expect(rec.segments.length).toBe(33);
+    expect(Math.round(rec.segments[32].endDay / 365.25)).toBe(64);
+  });
+});
+
+describe('검산이 잡아내는 오류', () => {
+  it('구간이 끊기면 오류', () => {
+    const r = clone();
+    r.segments[3].startDay += 10;
+    expect(validateRecord(r).some((i) => i.level === 'error' && i.path === 'segments[3].startDay')).toBe(true);
+  });
+
+  it('사건이 구간 밖이면 오류', () => {
+    const r = clone();
+    r.segments[2].events[0].day = r.segments[2].endDay + 5;
+    expect(validateRecord(r).some((i) => i.level === 'error' && i.path.startsWith('segments[2].events'))).toBe(true);
+  });
+
+  it('선택안 수가 설정과 다르면 오류', () => {
+    const r = clone();
+    r.settings.optionCount = '2';
+    const seg = r.segments.find((s) => s.choice && s.choice.options.length === 3)!;
+    expect(validateRecord(r).some((i) => i.level === 'error' && i.path === `segments[${seg.index}].choice`)).toBe(true);
+  });
+
+  it('고른 선택안이 없으면 오류', () => {
+    const r = clone();
+    r.segments[0].choice!.chosen = 'Z';
+    expect(validateRecord(r).some((i) => i.level === 'error' && i.path === 'segments[0].choice')).toBe(true);
+  });
+
+  it('없는 거주지를 가리키면 오류', () => {
+    const r = clone();
+    r.segments[0].events[3].sites = ['nowhere'];
+    expect(validateRecord(r).some((i) => i.level === 'error' && i.msg.includes('nowhere'))).toBe(true);
+  });
+
+  it('양육 비율을 넘으면 경고', () => {
+    const r = clone();
+    r.segments[10].endState.population.children = 99999;
+    expect(validateRecord(r).some((i) => i.level === 'warn' && i.msg.includes('양육 비율'))).toBe(true);
+  });
+});
+
+describe('날짜', () => {
+  it('개척력은 지구년 + 일', () => {
+    expect(colonyDate(0)).toEqual({ years: 0, days: 0 });
+    expect(colonyDate(400)).toEqual({ years: 1, days: 34 });
+    expect(colonyLabel(365.25 * 10 + 3)).toBe('개척력 10년 3일');
+  });
+
+  it('AD 날짜', () => {
+    expect(adDate('2268-09-14', 0)).toBe('2268-09-14');
+    expect(adDate('2268-09-14', 30)).toBe('2268-10-14');
+    expect(adDate('2268-09-14', 366)).toBe('2269-09-15');
+  });
+});
+
+describe('보간', () => {
+  const tl = new Timeline(rec);
+  it('구간 끝에서는 끝 상태와 같다', () => {
+    const s = rec.segments[5];
+    const snap = tl.at(s.endDay - 0.0001);
+    expect(snap.population.adults).toBe(s.endState.population.adults);
+  });
+  it('에너지는 단조 증가', () => {
+    let prev = 0;
+    for (let d = 0; d < tl.endDay; d += 200) {
+      const e = tl.at(d).energyW;
+      expect(e).toBeGreaterThanOrEqual(prev * 0.999);
+      prev = e;
+    }
+  });
+  it('거주지는 처음 언급한 사건 날에 나타난다', () => {
+    const ev = rec.segments[0].events.find((e) => e.sites?.includes('seonyeok'))!;
+    expect(tl.at(ev.day - 1).sites.some((s) => s.id === 'seonyeok')).toBe(false);
+    expect(tl.at(ev.day + 1).sites.some((s) => s.id === 'seonyeok')).toBe(true);
+  });
+});
+
+describe('로그', () => {
+  it('API 키를 가린다', () => {
+    expect(maskSecrets('key=sk-ant-api03-abcdefghijklmnop')).toBe('key=[키 가림]');
+    expect(maskSecrets('AIzaSyA1234567890abcdefghijklmnopqrstu')).toBe('[키 가림]');
+  });
+});

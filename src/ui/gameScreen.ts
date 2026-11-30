@@ -1,0 +1,364 @@
+// 게임 화면(0.1: 리플레이 전용)
+// 맨 윗줄: 메뉴, 정보 요약 바, 시간 버튼, 전체 화면
+// 가운데: 항성계(일직선) + 재생 위치 막대
+// 맨 아래: 왼쪽 이벤트 패널(최신이 위), 오른쪽 통계 패널
+
+import type { GameEvent, PlayRecord, Segment } from '../core/types';
+import { Timeline } from '../core/timeline';
+import { adDate, colonyLabel, DAYS_PER_YEAR, SPEED_DAYS_PER_SEC } from '../core/time';
+import { log } from '../core/log';
+import { loadSettings } from '../core/settings';
+import { validateRecord } from '../core/validate';
+import { clear, fmtDelta, fmtInt, fmtKo, fmtPower, h } from './dom';
+import { EVENT_COLOR, EVENT_ICON, iconSvg } from './icons';
+import { SystemView } from './systemView';
+import { StatsPanel } from './statsPanel';
+import { openSettings } from './settingsView';
+import { openLogViewer } from './logViewer';
+import { hideTip } from './tooltip';
+import { openModal } from './modal';
+
+export interface GameScreenOptions {
+  record: PlayRecord;
+  onExit: () => void;
+}
+
+type Speed = 0 | 1 | 2 | 3;
+
+export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () => void {
+  const rec = opts.record;
+  const settings = loadSettings();
+  const tl = new Timeline(rec);
+  const issues = validateRecord(rec);
+  log.info('replay', '리플레이 시작', {
+    game: rec.id,
+    segments: rec.segments.length,
+    years: +(tl.endDay / DAYS_PER_YEAR).toFixed(1),
+    issues: { error: issues.filter((i) => i.level === 'error').length, warn: issues.filter((i) => i.level === 'warn').length },
+  });
+
+  let day = 0;
+  let speed: Speed = settings.defaultSpeed;
+  let lastSpeed: Exclude<Speed, 0> = settings.defaultSpeed;
+  let shownItems = 0; // 지금까지 이벤트 패널에 넣은 항목 수(전체 순서 기준)
+  let choiceOpenFor = -1; // 선택지 카드를 띄운 구간 번호
+  let ended = false;
+  let raf = 0;
+  let lastT = performance.now();
+  let lastStatsUpdate = 0;
+  let holdTimer = 0;
+
+  // 모든 사건과 선택 기록을 한 줄로 펼친다(구간 순서 = 날짜 순서). 선택은 구간 끝에 놓인다.
+  const allEvents: { ev: GameEvent; seg: Segment }[] = [];
+  type Item = { day: number; ev?: GameEvent; choiceOf?: Segment };
+  const items: Item[] = [];
+  for (const seg of rec.segments) {
+    for (const ev of seg.events) {
+      allEvents.push({ ev, seg });
+      items.push({ day: ev.day, ev });
+    }
+    if (seg.choice) items.push({ day: seg.endDay, choiceOf: seg });
+  }
+
+  // ---------------------------------------------------------------- 맨 윗줄
+  const menuBtn = h('button', { class: 'btn icon', 'aria-label': '메뉴', title: '메뉴' }, '☰');
+  const menu = h('div', { class: 'dropdown', hidden: true },
+    h('button', { onclick: () => { closeMenu(); exit(); } }, '타이틀로 (리플레이는 저장할 것이 없다)'),
+    h('button', { onclick: () => { closeMenu(); setSpeed(0); openSettings({ inGame: true }); } }, '설정'),
+    h('button', { onclick: () => { closeMenu(); openLogViewer(); } }, '로그 보기'),
+    h('button', { onclick: () => { closeMenu(); showIssues(); } }, `기록 검산 결과 (${issues.length}건)`),
+  );
+  menuBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    menu.hidden = !menu.hidden;
+  });
+  const closeMenu = () => (menu.hidden = true);
+  document.addEventListener('click', closeMenu);
+
+  const sumAd = h('span', { class: 'sum-item' });
+  const sumColony = h('span', { class: 'sum-item' });
+  const sumPop = h('span', { class: 'sum-item' });
+  const sumEnergy = h('span', { class: 'sum-item' });
+  const sumProd = h('span', { class: 'sum-item' });
+  const summary = h('div', { class: 'summary-bar' },
+    labeled('AD', sumAd), labeled('개척력', sumColony), labeled('인구', sumPop), labeled('에너지', sumEnergy), labeled('자원 생산', sumProd));
+
+  const speedBtns = new Map<Speed, HTMLButtonElement>();
+  const timeBox = h('div', { class: 'time-buttons', role: 'group', 'aria-label': '재생 속도' });
+  ([0, 1, 2, 3] as Speed[]).forEach((sp) => {
+    const b = h('button', { class: 'btn small', title: sp === 0 ? '정지 (Space)' : `${sp}배속 (${sp})` }, sp === 0 ? '❚❚' : `${sp}×`);
+    b.addEventListener('click', () => setSpeed(sp));
+    speedBtns.set(sp, b);
+    timeBox.append(b);
+  });
+  const fsBtn = h('button', { class: 'btn icon', title: '전체 화면 (F)', 'aria-label': '전체 화면' }, '⛶');
+  fsBtn.addEventListener('click', toggleFullscreen);
+
+  const top = h('header', { class: 'top-bar' }, h('div', { class: 'menu-wrap' }, menuBtn, menu), summary, timeBox, fsBtn);
+
+  // ---------------------------------------------------------------- 가운데
+  const sys = new SystemView(rec);
+  const segLabel = h('span', { class: 'seg-label' });
+  const scrub = h('div', { class: 'scrub', title: '눌러서 그 시점으로 이동' });
+  const scrubFill = h('div', { class: 'scrub-fill' });
+  scrub.append(scrubFill);
+  for (const seg of rec.segments) {
+    if (!seg.choice) continue;
+    const m = h('i', { class: `scrub-mark${seg.choice.auto ? ' auto' : ''}`, style: `left:${(seg.endDay / tl.endDay) * 100}%` });
+    m.title = `선택지: ${seg.choice.question}`;
+    scrub.append(m);
+  }
+  scrub.addEventListener('click', (e) => {
+    const r = scrub.getBoundingClientRect();
+    seek(((e.clientX - r.left) / r.width) * tl.endDay);
+  });
+  const middle = h('section', { class: 'middle' }, sys.el, h('div', { class: 'scrub-row' }, segLabel, scrub));
+
+  // ---------------------------------------------------------------- 맨 아래
+  const evList = h('div', { class: 'event-list', 'aria-live': 'polite' });
+  const evPanel = h('section', { class: 'panel event-panel', 'aria-label': '이벤트' }, h('h3', { class: 'panel-title' }, '이벤트'), evList);
+  const stats = new StatsPanel(tl);
+  const bottom = h('section', { class: 'bottom' }, evPanel, stats.el);
+
+  const overlay = h('div', { class: 'overlay-layer' });
+  const debugHud = h('div', { class: 'debug-hud', hidden: !log.debugMode });
+
+  const screen = h('div', { class: 'game-screen' }, top, middle, bottom, overlay, debugHud);
+  clear(root);
+  root.append(screen);
+
+  // ---------------------------------------------------------------- 동작
+  function labeled(label: string, el: HTMLElement): HTMLElement {
+    return h('span', { class: 'sum' }, h('small', {}, label), el);
+  }
+
+  function setSpeed(sp: Speed) {
+    if (sp !== speed) log.info('replay', sp === 0 ? '정지' : `${sp}배속`, { day: Math.floor(day) });
+    speed = sp;
+    if (sp !== 0) lastSpeed = sp;
+    speedBtns.forEach((b, k) => b.setAttribute('aria-pressed', String(k === sp)));
+    // 선택지 카드가 떠 있을 때 재생을 누르면 바로 넘어간다.
+    if (sp !== 0 && choiceOpenFor >= 0) closeChoice();
+    if (sp !== 0 && ended) {
+      // 끝난 뒤 재생 = 처음부터
+    }
+  }
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void document.documentElement.requestFullscreen?.().catch((err) => log.warn('app', '전체 화면 실패', { err: String(err) }));
+  }
+
+  function eventEl(ev: GameEvent, fresh: boolean): HTMLElement {
+    const icon = h('span', { class: 'ev-icon' });
+    icon.innerHTML = iconSvg(EVENT_ICON[ev.kind], 16, EVENT_COLOR[ev.kind]);
+    const roll = ev.roll
+      ? h('span', { class: `roll ${ev.roll.result === '성공' ? 'ok' : 'bad'}` }, `${ev.roll.category} · ${ev.roll.value.toFixed(2)} · ${ev.roll.result}`)
+      : null;
+    return h('article', { class: `event${fresh ? ' fresh' : ''}`, style: `--kind:${EVENT_COLOR[ev.kind]}` },
+      h('div', { class: 'ev-head' }, icon, h('span', { class: 'ev-kind' }, ev.kind),
+        h('span', { class: 'ev-date' }, `${adDate(rec.start.arrivalDate, ev.day)} · ${colonyLabel(ev.day)}`)),
+      h('div', { class: 'ev-title' }, ev.title, roll),
+      h('p', { class: 'ev-text' }, ev.text));
+  }
+
+  function choiceEl(seg: Segment): HTMLElement | null {
+    const c = seg.choice;
+    if (!c) return null;
+    return h('article', { class: 'event choice-log' },
+      h('div', { class: 'ev-head' }, h('span', { class: 'ev-kind' }, c.auto ? '선택 (자동 결정)' : '선택'),
+        h('span', { class: 'ev-date' }, `${adDate(rec.start.arrivalDate, seg.endDay)} · ${colonyLabel(seg.endDay)}`)),
+      h('div', { class: 'ev-title' }, c.question),
+      h('p', { class: 'ev-text' }, `→ ${c.options.find((o) => o.id === c.chosen)?.label ?? c.chosen}`));
+  }
+
+  /** day까지의 사건과 선택 기록을 이벤트 패널에 반영한다. rebuild면 처음부터 다시 그린다. */
+  function syncEvents(rebuild: boolean) {
+    if (rebuild) {
+      clear(evList);
+      shownItems = 0;
+    }
+    while (shownItems < items.length && items[shownItems].day <= day) {
+      const it = items[shownItems];
+      if (it.ev) {
+        evList.prepend(eventEl(it.ev, !rebuild));
+        if (!rebuild) log.debug('replay', `사건: ${it.ev.title}`, { day: it.ev.day, kind: it.ev.kind });
+      } else if (it.choiceOf) {
+        const el = choiceEl(it.choiceOf);
+        if (el) evList.prepend(el);
+      }
+      shownItems++;
+    }
+    if (rebuild) evList.scrollTop = 0;
+  }
+
+  function openChoice(seg: Segment) {
+    const c = seg.choice!;
+    choiceOpenFor = seg.index;
+    log.info('replay', '선택지 표시', { segment: seg.index, chosen: c.chosen, auto: c.auto });
+    const card = h('div', { class: 'choice-card', role: 'dialog', 'aria-label': '선택지' },
+      h('div', { class: 'choice-meta' },
+        h('span', { class: `weight w-${c.weight}` }, c.weight),
+        h('span', {}, `구간 ${seg.index + 1} 끝 · ${colonyLabel(seg.endDay)}`)),
+      h('h2', {}, c.question),
+      ...c.options.map((o) => {
+        const chosen = o.id === c.chosen;
+        return h('div', { class: `option${chosen ? ' chosen' : ' not-taken'}` },
+          h('div', { class: 'opt-head' }, h('b', {}, `${o.id}. ${o.label}`),
+            h('span', { class: 'opt-tag' }, chosen ? (c.auto ? '자동 결정' : '선택') : '가지 않은 길')),
+          h('p', {}, o.hint));
+      }),
+      h('div', { class: 'choice-foot' },
+        h('div', { class: 'hold-bar' }, h('i', { style: `animation-duration:${settings.choiceHoldSec}s` })),
+        h('button', { class: 'btn primary', onclick: () => closeChoice() }, '계속')));
+    clear(overlay);
+    overlay.append(card);
+    window.clearTimeout(holdTimer);
+    holdTimer = window.setTimeout(() => {
+      if (choiceOpenFor === seg.index && speed !== 0) closeChoice();
+    }, settings.choiceHoldSec * 1000);
+  }
+
+  function closeChoice() {
+    window.clearTimeout(holdTimer);
+    choiceOpenFor = -1;
+    clear(overlay);
+    if (speed === 0) setSpeed(lastSpeed);
+    // 선택지 경계를 살짝 넘겨 다음 구간으로
+    day += 0.01;
+  }
+
+  function showEnding() {
+    ended = true;
+    const series = tl.series(tl.endDay, 300);
+    const maxPop = Math.max(...series.map((x) => x.awake));
+    const last = tl.at(tl.endDay);
+    const bodies = new Set(last.sites.map((x) => x.body)).size;
+    const choices = rec.segments.filter((x) => x.choice);
+    const autos = choices.filter((x) => x.choice!.auto).length;
+    const milestones = allEvents.filter((x) => x.ev.kind === '이정표').length;
+    log.info('replay', '결말 도달', { day: Math.floor(tl.endDay) });
+    const metric = (k: string, v: string) => h('div', { class: 'metric' }, h('small', {}, k), h('b', {}, v));
+    clear(overlay);
+    overlay.append(h('div', { class: 'ending-card', role: 'dialog' },
+      h('small', { class: 'muted' }, rec.ending?.type ?? '끝'),
+      h('h2', {}, rec.ending?.title ?? '이야기의 끝'),
+      h('p', {}, rec.ending?.text ?? ''),
+      h('h3', {}, '연대기 지표'),
+      h('div', { class: 'metrics' },
+        metric('생존 기간', `${(tl.endDay / DAYS_PER_YEAR).toFixed(0)}년`),
+        metric('최대 인구', `${fmtInt(maxPop)}명`),
+        metric('최대 에너지', fmtPower(last.energyW)),
+        metric('개척한 천체', `${bodies}곳`),
+        metric('이정표', `${milestones}개`),
+        metric('선택', `${choices.length}번 (자동 ${autos})`)),
+      h('div', { class: 'row gap center' },
+        h('button', { class: 'btn', onclick: () => { clear(overlay); ended = false; seek(0); setSpeed(lastSpeed); } }, '처음부터 다시 보기'),
+        h('button', { class: 'btn primary', onclick: () => exit() }, '타이틀로'))));
+  }
+
+  function showIssues() {
+    const m = openModal('기록 검산 결과');
+    if (!issues.length) m.body.append(h('p', {}, '오류와 경고가 없다.'));
+    for (const i of issues) m.body.append(h('p', { class: `issue ${i.level}` }, h('b', {}, i.level === 'error' ? '오류 ' : '경고 '), h('code', {}, i.path), ' ', i.msg));
+  }
+
+  function seek(target: number) {
+    hideTip();
+    window.clearTimeout(holdTimer);
+    choiceOpenFor = -1;
+    ended = false;
+    clear(overlay);
+    day = Math.max(0, Math.min(target, tl.endDay - 0.01));
+    // 이동한 지점 이전의 선택지는 이미 본 것으로 친다
+    log.info('replay', '위치 이동', { day: Math.floor(day) });
+    syncEvents(true);
+    render(true);
+  }
+
+  function render(force = false) {
+    const snap = tl.at(day);
+    sumAd.textContent = adDate(rec.start.arrivalDate, day);
+    sumColony.textContent = colonyLabel(day).replace('개척력 ', '');
+    const yearAgo = tl.at(Math.max(0, day - DAYS_PER_YEAR));
+    sumPop.textContent = `${fmtInt(snap.awake)} (${fmtDelta(snap.awake - yearAgo.awake)})${snap.population.dormant ? ` · 동면 ${fmtInt(snap.population.dormant)}` : ''}`;
+    sumEnergy.textContent = fmtPower(snap.energyW);
+    sumProd.textContent = `${fmtKo(snap.productionTpy)} t/년`;
+    sys.update(snap);
+    segLabel.textContent = `구간 ${snap.segIndex + 1}/${rec.segments.length}`;
+    scrubFill.style.width = `${(day / tl.endDay) * 100}%`;
+    const now = performance.now();
+    if (force || now - lastStatsUpdate > 400) {
+      stats.update(day);
+      lastStatsUpdate = now;
+    }
+    if (!debugHud.hidden) debugHud.textContent = `day ${day.toFixed(1)} · seg ${snap.segIndex} · speed ${speed} · items ${shownItems}/${items.length}`;
+  }
+
+  function frame(t: number) {
+    const dt = Math.min(0.25, (t - lastT) / 1000);
+    lastT = t;
+    if (speed !== 0 && choiceOpenFor < 0 && !ended) {
+      const next = day + SPEED_DAYS_PER_SEC[speed] * dt;
+      // 이번 프레임 안에 구간이 끝나고 선택지가 있으면 거기서 멈춘다
+      const segIdx = tl.segmentIndexAt(day);
+      const seg = rec.segments[segIdx];
+      if (seg.choice && day < seg.endDay && next >= seg.endDay) {
+        day = seg.endDay;
+        syncEvents(false);
+        render(true);
+        openChoice(seg);
+      } else if (next >= tl.endDay) {
+        day = tl.endDay;
+        syncEvents(false);
+        render(true);
+        showEnding();
+      } else {
+        day = next;
+        syncEvents(false);
+        render();
+      }
+    }
+    raf = requestAnimationFrame(frame);
+  }
+
+  function onKey(e: KeyboardEvent) {
+    if (document.querySelector('.modal-back')) return;
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+    if (e.key === ' ') {
+      e.preventDefault();
+      setSpeed(speed === 0 ? lastSpeed : 0);
+    } else if (e.key === '1' || e.key === '2' || e.key === '3') setSpeed(Number(e.key) as Speed);
+    else if (e.key === 'f' || e.key === 'F') toggleFullscreen();
+    else if (e.key === 'Enter' && choiceOpenFor >= 0) closeChoice();
+  }
+  document.addEventListener('keydown', onKey);
+  const unsubLog = log.onEntry(() => {
+    debugHud.hidden = !log.debugMode;
+  });
+
+  function exit() {
+    cleanup();
+    opts.onExit();
+  }
+
+  function cleanup() {
+    cancelAnimationFrame(raf);
+    window.clearTimeout(holdTimer);
+    document.removeEventListener('keydown', onKey);
+    document.removeEventListener('click', closeMenu);
+    unsubLog();
+    hideTip();
+    log.info('replay', '리플레이 종료', { day: Math.floor(day) });
+  }
+
+  setSpeed(speed);
+  syncEvents(true);
+  render(true);
+  raf = requestAnimationFrame((t) => {
+    lastT = t;
+    frame(t);
+  });
+
+  return cleanup;
+}

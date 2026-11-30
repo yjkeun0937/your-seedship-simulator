@@ -1,0 +1,53 @@
+// 시제품용 아이콘. 모두 코드로 그린 단순한 선 아이콘이며, 나중에 고품질 애셋으로 바꾼다.
+// 각 아이콘은 24×24 기준 SVG 경로 문자열이다(stroke로 그린다).
+
+import type { EventKind, SiteKind } from '../core/types';
+
+export const SITE_ICON: Record<SiteKind, string> = {
+  거주지: 'M4 20V10l8-6 8 6v10H4z M10 20v-6h4v6',
+  기지: 'M3 20h18 M6 20v-7h12v7 M12 13V7 M9 7h6',
+  광산: 'M4 20l6-10 4 5 3-3 3 8z M14 6l2-2 2 2-2 2z',
+  발전소: 'M13 3L6 13h5l-1 8 8-11h-5z',
+  정거장: 'M4 12h16 M12 4v16 M8 8h8v8H8z',
+  조선소: 'M5 17l7-12 7 12z M3 20h18 M12 9v5',
+  공장: 'M3 20V11l5 3V11l5 3V7h8v13z',
+};
+
+export const EVENT_ICON: Record<EventKind, string> = {
+  사건: 'M12 3l9 16H3z M12 10v4 M12 17v.5',
+  결정: 'M5 12l5 5 9-10',
+  추세: 'M3 17l6-6 4 4 8-8 M15 7h6v6',
+  '탄생·사망': 'M12 4a3 3 0 1 1 0 6a3 3 0 1 1 0-6z M6 20c0-4 3-7 6-7s6 3 6 7',
+  '지구 소식': 'M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18z M3 12h18 M12 3c3 3 3 15 0 18 M12 3c-3 3-3 15 0 18',
+  개입: 'M12 3v10 M8 9l4 4 4-4 M5 21h14',
+  이정표: 'M6 21V4 M6 4h11l-3 4 3 4H6',
+};
+
+export const EVENT_COLOR: Record<EventKind, string> = {
+  사건: 'var(--c-warn)',
+  결정: 'var(--c-accent)',
+  추세: 'var(--c-trend)',
+  '탄생·사망': 'var(--c-life)',
+  '지구 소식': 'var(--c-earth)',
+  개입: 'var(--c-intervene)',
+  이정표: 'var(--c-milestone)',
+};
+
+export const FLOW_COLOR: Record<string, string> = {
+  자원: 'var(--c-flow-res)',
+  에너지: 'var(--c-flow-energy)',
+  사람: 'var(--c-flow-people)',
+  정보: 'var(--c-flow-info)',
+};
+
+export function iconSvg(path: string, size = 16, color = 'currentColor'): string {
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+}
+
+/** 분광형별 항성 색 */
+export function starColor(type: string): string {
+  const c = type.trim().charAt(0).toUpperCase();
+  return (
+    { O: '#9bb0ff', B: '#aabfff', A: '#cad7ff', F: '#f8f7ff', G: '#fff4ea', K: '#ffd2a1', M: '#ffb56c' } as Record<string, string>
+  )[c] ?? '#ffe9c4';
+}

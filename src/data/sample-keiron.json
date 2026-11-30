@@ -1,0 +1,6015 @@
+{
+ "format": "seedship-play",
+ "formatVersion": 1,
+ "id": "sample-keiron-64",
+ "title": "케이론 개척: 첫 64년 (샘플)",
+ "status": "finished",
+ "createdAt": "2026-11-30T00:00:00Z",
+ "settings": {
+  "optionCount": "2-3",
+  "segmentYears": [
+   1,
+   3
+  ],
+  "maxYears": 400
+ },
+ "start": {
+  "shipName": "씨앗호",
+  "departureAD": 2070,
+  "voyageYears": 198,
+  "distanceLy": 11.9,
+  "arrivalDate": "2268-09-14",
+  "grade": "보통의 개척",
+  "arrivalLuck": "보통",
+  "situation": "정상 계획 출발",
+  "summary": "2070년 출발, 198년 항해. 동면인 500명, 배아 2만 개, 인공자궁 40기, 프린터 2기, 드론 240기."
+ },
+ "system": {
+  "star": {
+   "name": "케이론",
+   "type": "K1V",
+   "massSun": 0.8,
+   "lumSun": 0.41,
+   "desc": "태양보다 조금 작고 어두운 주황색 별. 플레어가 잦다. 태양계에서 11.9광년."
+  },
+  "bodies": [
+   {
+    "id": "bulssi",
+    "name": "불씨",
+    "kind": "행성",
+    "orbitAU": 0.24,
+    "desc": "수성형 암석 행성. 햇빛이 새터의 7배라 집광 발전에 좋다."
+   },
+   {
+    "id": "saeter",
+    "name": "새터",
+    "kind": "행성",
+    "orbitAU": 0.638,
+    "habitable": true,
+    "desc": "1G, 대기 1.2 bar(질소 95%, 이산화탄소 4%), 산소 없음, 바다 72%, 평균 21°C. 생명은 없다."
+   },
+   {
+    "id": "didim",
+    "name": "디딤",
+    "kind": "위성",
+    "parent": "saeter",
+    "desc": "새터의 위성. 중력 0.10G라 궤도로 물자를 올리기 쉽다."
+   },
+   {
+    "id": "gravel",
+    "name": "자갈띠",
+    "kind": "소행성대",
+    "orbitRangeAU": [
+     1.1,
+     1.7
+    ],
+    "desc": "1.1~1.7 AU의 소행성대. 안쪽은 금속, 바깥쪽은 탄소질."
+   },
+   {
+    "id": "mir",
+    "name": "미르",
+    "kind": "가스 행성",
+    "orbitAU": 3.2,
+    "desc": "목성 질량의 0.7배인 가스 행성. 휘발성 물질과 헬륨-3."
+   },
+   {
+    "id": "goyo",
+    "name": "고요",
+    "kind": "얼음 행성",
+    "orbitAU": 7.5,
+    "desc": "바깥쪽 얼음 거인. 아직 손대지 않았다."
+   }
+  ]
+ },
+ "initialState": {
+  "population": {
+   "adults": 120,
+   "children": 0,
+   "dormant": 373,
+   "elderly": 0
+  },
+  "energyW": 2000000.0,
+  "productionTpy": 2000.0,
+  "industryT": 1600.0,
+  "society": {
+   "cohesion": 0.8,
+   "morale": 0.7
+  },
+  "sites": [
+   {
+    "id": "chutter",
+    "name": "첫터",
+    "body": "saeter",
+    "kind": "거주지",
+    "population": 114,
+    "energyW": 2000000.0,
+    "industryT": 1570.0,
+    "note": "첫 거주지. 북반구 해안 대지"
+   },
+   {
+    "id": "mothership",
+    "name": "씨앗호 모선",
+    "body": "saeter",
+    "kind": "정거장",
+    "orbital": true,
+    "population": 6,
+    "energyW": 200.0,
+    "industryT": 31.4,
+    "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+   }
+  ],
+  "flows": []
+ },
+ "segments": [
+  {
+   "index": 0,
+   "startDay": 0,
+   "endDay": 438,
+   "events": [
+    {
+     "day": 0,
+     "kind": "이정표",
+     "title": "도착",
+     "text": "씨앗호가 198년의 항해를 마치고 새터 궤도에 들어섰다. 관리 AI 등대가 동면 포드 500기를 점검하기 시작했다."
+    },
+    {
+     "day": 4,
+     "kind": "탄생·사망",
+     "title": "깨어나지 못한 일곱 명",
+     "text": "항해 중 포드 7기가 고장 났다. 일곱 명은 깨어나지 못했다. 살아남은 사람은 493명이다."
+    },
+    {
+     "day": 11,
+     "kind": "결정",
+     "title": "첫 해동은 120명",
+     "text": "생명유지 설비가 120명분뿐이라 먼저 120명만 깨웠다. 나머지 373명은 동면을 이어 간다."
+    },
+    {
+     "day": 40,
+     "kind": "사건",
+     "title": "첫터 착륙",
+     "text": "북반구 해안 대지에 첫 거주지 '첫터'를 세웠다. 산소가 없어 모든 건물은 밀폐형이다.",
+     "sites": [
+      "chutter"
+     ],
+     "roll": {
+      "category": "유력",
+      "value": 0.31,
+      "result": "성공"
+     }
+    },
+    {
+     "day": 153,
+     "kind": "추세",
+     "title": "프린터의 복제",
+     "text": "모체 프린터 2기가 18일마다 자기를 복제해 반년 만에 90기가 되었다."
+    },
+    {
+     "day": 329,
+     "kind": "사건",
+     "title": "서녘 광맥",
+     "text": "드론이 서쪽 300km에서 황화물 광맥을 찾았다. 사람 없이 드론만 일하는 광산 '서녘'을 열었다.",
+     "sites": [
+      "seonyeok"
+     ]
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 322,
+     "children": 0,
+     "dormant": 170,
+     "elderly": 0
+    },
+    "energyW": 31700000.0,
+    "productionTpy": 27000.0,
+    "industryT": 21600.0,
+    "society": {
+     "cohesion": 0.82,
+     "morale": 0.72
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 316,
+      "energyW": 22600000.0,
+      "industryT": 13300.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 6,
+      "energyW": 3170.0,
+      "industryT": 267.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 9060000.0,
+      "industryT": 8000.0,
+      "note": "드론 전용 황화물 광산"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "남은 373명을 언제 깨울 것인가?",
+    "weight": "중대",
+    "options": [
+     {
+      "id": "A",
+      "label": "생명유지 설비가 늘어나는 대로 모두 깨운다",
+      "hint": "일손이 빨리 늘지만 설비 고장 하나가 모두를 위협한다"
+     },
+     {
+      "id": "B",
+      "label": "한 해에 100명씩 나눠 깨운다",
+      "hint": "안전하지만 첫 몇 해의 일손이 모자란다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 1,
+   "startDay": 438,
+   "endDay": 840,
+   "events": [
+    {
+     "day": 493,
+     "kind": "추세",
+     "title": "정제 설비의 복제",
+     "text": "서녘 광석으로 정제 설비를 복제했다. 산업 설비가 약 130일마다 두 배가 된다.",
+     "sites": [
+      "seonyeok"
+     ]
+    },
+    {
+     "day": 548,
+     "kind": "이정표",
+     "title": "공급망 폐쇄",
+     "text": "지구에서 가져온 부품 없이도 모든 부품을 새터에서 만들 수 있게 되었다."
+    },
+    {
+     "day": 621,
+     "kind": "사건",
+     "title": "전원 해동",
+     "text": "마지막 동면자들이 깨어났다. 포드 고장 없이 끝났다. 493명이 모두 깨어 있다.",
+     "sites": [
+      "chutter"
+     ],
+     "roll": {
+      "category": "거의확실",
+      "value": 0.12,
+      "result": "성공"
+     }
+    },
+    {
+     "day": 767,
+     "kind": "결정",
+     "title": "첫 인공자궁 가동",
+     "text": "인공자궁 40기 중 30기를 가동했다. 첫 아이들은 약 9개월 뒤에 태어난다."
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 491,
+     "children": 0,
+     "dormant": 0,
+     "elderly": 0
+    },
+    "energyW": 399000000.0,
+    "productionTpy": 140000.0,
+    "industryT": 112000.0,
+    "society": {
+     "cohesion": 0.84,
+     "morale": 0.74
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 485,
+      "energyW": 285000000.0,
+      "industryT": 69200.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 6,
+      "energyW": 39900.0,
+      "industryT": 1380.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 114000000.0,
+      "industryT": 41500.0,
+      "note": "드론 전용 황화물 광산"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "인공자궁 출산을 얼마나 빠르게 늘릴 것인가?",
+    "weight": "중대",
+    "options": [
+     {
+      "id": "A",
+      "label": "양육 비율 상한까지 바로 늘린다",
+      "hint": "인구 기반이 빨리 생기지만 성인의 양육 부담이 커진다"
+     },
+     {
+      "id": "B",
+      "label": "한 해 30명으로 천천히 늘린다",
+      "hint": "사회는 안정되지만 인구 정체가 길어진다"
+     },
+     {
+      "id": "C",
+      "label": "자원자 가정에서만 시작한다",
+      "hint": "공동체의 동의는 깊지만 출산이 가장 느리다"
+     }
+    ],
+    "chosen": "B",
+    "auto": false
+   }
+  },
+  {
+   "index": 2,
+   "startDay": 840,
+   "endDay": 1278,
+   "events": [
+    {
+     "day": 895,
+     "kind": "사건",
+     "title": "대플레어",
+     "text": "케이론의 대형 플레어가 궤도 모선 전자장비의 30%를 망가뜨렸다. 지표는 대기 덕분에 무사했다.",
+     "sites": [
+      "mothership"
+     ],
+     "roll": {
+      "category": "반반",
+      "value": 0.58,
+      "result": "실패"
+     }
+    },
+    {
+     "day": 950,
+     "kind": "결정",
+     "title": "차폐 기준 개정",
+     "text": "궤도 자산의 차폐 기준을 태양이 아니라 케이론에 맞춰 올렸다. 모선 수리는 4개월 걸렸다.",
+     "sites": [
+      "mothership"
+     ]
+    },
+    {
+     "day": 1169,
+     "kind": "탄생·사망",
+     "title": "첫 아이들",
+     "text": "인공자궁에서 첫 아이 22명이 태어났다. 새터에서 태어난 첫 세대다.",
+     "sites": [
+      "chutter"
+     ]
+    },
+    {
+     "day": 1242,
+     "kind": "이정표",
+     "title": "궤도 복귀",
+     "text": "새터에서 만든 첫 로켓이 궤도에 닿았다. 같은 달 위성 디딤에 기지를 내렸다.",
+     "sites": [
+      "didim-base"
+     ]
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 490,
+     "children": 9,
+     "dormant": 0,
+     "elderly": 0
+    },
+    "energyW": 5320000000.0,
+    "productionTpy": 752000.0,
+    "industryT": 602000.0,
+    "society": {
+     "cohesion": 0.83,
+     "morale": 0.76
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 487,
+      "energyW": 3800000000.0,
+      "industryT": 249000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 6,
+      "energyW": 532000.0,
+      "industryT": 4970.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 1520000000.0,
+      "industryT": 149000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 6,
+      "energyW": 16000000.0,
+      "industryT": 199000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "디딤에 무엇을 먼저 세울 것인가?",
+    "weight": "일상",
+    "options": [
+     {
+      "id": "A",
+      "label": "질량투사기",
+      "hint": "궤도로 자재를 싸게 올려 우주 산업이 빨라진다"
+     },
+     {
+      "id": "B",
+      "label": "관측소와 플레어 경보망",
+      "hint": "플레어 피해는 줄지만 우주 산업은 늦어진다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 3,
+   "startDay": 1278,
+   "endDay": 1753,
+   "events": [
+    {
+     "day": 1424,
+     "kind": "추세",
+     "title": "질량투사기 가동",
+     "text": "디딤의 질량투사기가 하루 200톤씩 자재를 궤도로 쏘아 올린다.",
+     "sites": [
+      "didim-base"
+     ]
+    },
+    {
+     "day": 1571,
+     "kind": "사건",
+     "title": "등대의 첫 질문",
+     "text": "등대가 처음으로 판단을 요청했다. 소행성 씨앗을 보내면 되돌릴 수 없다는 경고였다."
+    },
+    {
+     "day": 1680,
+     "kind": "이정표",
+     "title": "소행성 씨앗 발사",
+     "text": "자기복제 채굴 씨앗 3기를 자갈띠로 쏘아 보냈다. 도착까지 약 210일이다.",
+     "sites": [
+      "didim-base"
+     ]
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 488,
+     "children": 48,
+     "dormant": 0,
+     "elderly": 0
+    },
+    "energyW": 67600000000.0,
+    "productionTpy": 3880000.0,
+    "industryT": 3110000.0,
+    "society": {
+     "cohesion": 0.82,
+     "morale": 0.78
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 522,
+      "energyW": 48300000000.0,
+      "industryT": 1280000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 5,
+      "energyW": 6760000.0,
+      "industryT": 25700.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 19300000000.0,
+      "industryT": 770000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 9,
+      "energyW": 203000000.0,
+      "industryT": 1030000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "씨앗을 자갈띠 어디로 보낼 것인가?",
+    "weight": "중대",
+    "options": [
+     {
+      "id": "A",
+      "label": "안쪽 금속 소행성",
+      "hint": "구조 금속이 빨리 늘지만 휘발성은 따로 구해야 한다"
+     },
+     {
+      "id": "B",
+      "label": "바깥쪽 탄소질 소행성",
+      "hint": "물과 탄소를 얻지만 거리가 멀어 느리다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 4,
+   "startDay": 1753,
+   "endDay": 2374,
+   "events": [
+    {
+     "day": 1863,
+     "kind": "사건",
+     "title": "첫돌 도착",
+     "text": "씨앗 3기 중 2기가 금속 소행성에 닿아 광산 '첫돌'을 열었다. 1기는 연락이 끊겼다.",
+     "sites": [
+      "cheotdol"
+     ],
+     "roll": {
+      "category": "유력",
+      "value": 0.81,
+      "result": "실패"
+     }
+    },
+    {
+     "day": 2045,
+     "kind": "지구 소식",
+     "title": "첫 지구 소식",
+     "text": "11.9년 전 지구에서 보낸 방송이 닿았다. 태양계 인구는 120억, 화성 도시는 50곳이라고 한다."
+    },
+    {
+     "day": 2265,
+     "kind": "추세",
+     "title": "지표 발전 10 TW",
+     "text": "새터 지표의 태양광 발전이 10 TW를 넘었다. 이대로면 2년 안에 열 상한에 닿는다.",
+     "sites": [
+      "chutter"
+     ]
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 487,
+     "children": 99,
+     "dormant": 0,
+     "elderly": 0
+    },
+    "energyW": 5320000000000.0,
+    "productionTpy": 22400000.0,
+    "industryT": 17900000.0,
+    "society": {
+     "cohesion": 0.8,
+     "morale": 0.78
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 569,
+      "energyW": 3800000000000.0,
+      "industryT": 4940000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 5,
+      "energyW": 532000000.0,
+      "industryT": 98800.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 1520000000000.0,
+      "industryT": 2960000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 12,
+      "energyW": 16000000000.0,
+      "industryT": 3950000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 21300000000.0,
+      "industryT": 5930000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "새터의 열 상한(120 TW)을 어떻게 다룰 것인가?",
+    "weight": "비가역",
+    "options": [
+     {
+      "id": "A",
+      "label": "지표 발전은 상한에서 멈추고 우주로 옮긴다",
+      "hint": "기후는 지키지만 우주 시설에 의존한다"
+     },
+     {
+      "id": "B",
+      "label": "지표 발전을 계속 늘린다",
+      "hint": "산업은 빠르지만 새터의 기후가 바뀐다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 5,
+   "startDay": 2374,
+   "endDay": 3068,
+   "events": [
+    {
+     "day": 2520,
+     "kind": "탄생·사망",
+     "title": "첫 사고 사망",
+     "text": "서녘에서 드론을 점검하던 기술자 한 명이 사고로 숨졌다. 도착 후 첫 사망이다.",
+     "sites": [
+      "seonyeok"
+     ],
+     "roll": {
+      "category": "희박",
+      "value": 0.14,
+      "result": "성공"
+     }
+    },
+    {
+     "day": 2849,
+     "kind": "이정표",
+     "title": "열 상한 도달",
+     "text": "새터 지표 발전이 120 TW에서 멈췄다. 이후 늘어나는 에너지는 모두 우주에서 만든다.",
+     "sites": [
+      "chutter"
+     ]
+    },
+    {
+     "day": 2959,
+     "kind": "사건",
+     "title": "궤도 태양광 첫 단",
+     "text": "디딤 궤도에 첫 태양광 단을 펼쳤다. 전력은 마이크로파로 내려보낸다.",
+     "sites": [
+      "didim-base"
+     ]
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 485,
+     "children": 155,
+     "dormant": 0,
+     "elderly": 0
+    },
+    "energyW": 137000000000000.0,
+    "productionTpy": 120000000.0,
+    "industryT": 95700000.0,
+    "society": {
+     "cohesion": 0.79,
+     "morale": 0.76
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 620,
+      "energyW": 85700000000000.0,
+      "industryT": 26400000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 5,
+      "energyW": 236000000000.0,
+      "industryT": 529000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 34300000000000.0,
+      "industryT": 15900000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 15,
+      "energyW": 7090000000000.0,
+      "industryT": 21100000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 9450000000000.0,
+      "industryT": 31700000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "인구 정책을 다시 정할 것인가?",
+    "weight": "중대",
+    "options": [
+     {
+      "id": "A",
+      "label": "출산을 양육 비율 상한까지 늘린다",
+      "hint": "인구가 빨리 늘지만 성인 한 명이 아이 둘을 맡는다"
+     },
+     {
+      "id": "B",
+      "label": "지금 속도(한 해 30명)를 유지한다",
+      "hint": "여유는 있지만 2세대 성인이 늦게 늘어난다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 6,
+   "startDay": 3068,
+   "endDay": 3872,
+   "events": [
+    {
+     "day": 3141,
+     "kind": "결정",
+     "title": "인공자궁 증설",
+     "text": "인공자궁 200기를 새로 찍었다. 한 해 출산 목표를 양육 비율 상한까지 올렸다.",
+     "sites": [
+      "chutter"
+     ]
+    },
+    {
+     "day": 3433,
+     "kind": "사건",
+     "title": "첫터의 염분",
+     "text": "등대가 첫터 지하수의 염분이 오르고 있다고 경고했다. 담수화 설비를 늘렸다.",
+     "sites": [
+      "chutter"
+     ]
+    },
+    {
+     "day": 3652,
+     "kind": "사건",
+     "title": "물마루 건설",
+     "text": "동쪽 바닷가에 두 번째 마을 '물마루'를 세웠다. 처음 이주한 사람은 40명이다.",
+     "sites": [
+      "mulmaru"
+     ]
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 483,
+     "children": 726,
+     "dormant": 0,
+     "elderly": 0
+    },
+    "energyW": 221000000000000.0,
+    "productionTpy": 320000000.0,
+    "industryT": 256000000.0,
+    "society": {
+     "cohesion": 0.78,
+     "morale": 0.74
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 1082,
+      "energyW": 66700000000000.0,
+      "industryT": 67100000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 5,
+      "energyW": 1420000000000.0,
+      "industryT": 1340000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 26700000000000.0,
+      "industryT": 40300000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 19,
+      "energyW": 42700000000000.0,
+      "industryT": 53700000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 56900000000000.0,
+      "industryT": 80500000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 103,
+      "energyW": 26700000000000.0,
+      "industryT": 13400000.0,
+      "note": "바닷가 연구 마을"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "물마루를 어떤 마을로 만들 것인가?",
+    "weight": "일상",
+    "options": [
+     {
+      "id": "A",
+      "label": "바다를 연구하는 마을",
+      "hint": "바다 접종 논의의 근거가 쌓인다"
+     },
+     {
+      "id": "B",
+      "label": "첫터와 같은 거주 마을",
+      "hint": "인구 분산은 빠르지만 연구는 늦다"
+     },
+     {
+      "id": "C",
+      "label": "드론 정비 기지",
+      "hint": "산업 효율이 오르지만 사람이 적다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 7,
+   "startDay": 3872,
+   "endDay": 4529,
+   "events": [
+    {
+     "day": 3981,
+     "kind": "사건",
+     "title": "조간대의 아미노산",
+     "text": "물마루 연구진이 조간대에서 생명 없이 만들어진 아미노산을 찾았다. 바다에 생명을 심자는 말이 나오기 시작했다.",
+     "sites": [
+      "mulmaru"
+     ]
+    },
+    {
+     "day": 4237,
+     "kind": "지구 소식",
+     "title": "씨앗선 계획",
+     "text": "지구가 씨앗선 12척을 더 보낼 계획이라는 소식이 닿았다. 이미 출발했다면 지금 어딘가를 날고 있다."
+    },
+    {
+     "day": 4420,
+     "kind": "추세",
+     "title": "아이 850명",
+     "text": "새터 태생 아이가 850명을 넘었다. 양육 비율 상한에 거의 닿았다.",
+     "sites": [
+      "chutter",
+      "mulmaru"
+     ]
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 481,
+     "children": 895,
+     "dormant": 0,
+     "elderly": 0
+    },
+    "energyW": 337000000000000.0,
+    "productionTpy": 660000000.0,
+    "industryT": 528000000.0,
+    "society": {
+     "cohesion": 0.76,
+     "morale": 0.75
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 1204,
+      "energyW": 66700000000000.0,
+      "industryT": 138000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 4,
+      "energyW": 3050000000000.0,
+      "industryT": 2760000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 26700000000000.0,
+      "industryT": 82900000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 21,
+      "energyW": 91500000000000.0,
+      "industryT": 111000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 122000000000000.0,
+      "industryT": 166000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 147,
+      "energyW": 26700000000000.0,
+      "industryT": 27600000.0,
+      "note": "바닷가 연구 마을"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "바다 접종 논의를 시작할 것인가?",
+    "weight": "중대",
+    "options": [
+     {
+      "id": "A",
+      "label": "공식 연구 위원회를 만든다",
+      "hint": "표결로 가는 길이 열린다"
+     },
+     {
+      "id": "B",
+      "label": "토착 생명이 없다는 확인이 끝날 때까지 미룬다",
+      "hint": "되돌릴 수 없는 결정을 늦추지만 반발도 쌓인다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 8,
+   "startDay": 4529,
+   "endDay": 5187,
+   "events": [
+    {
+     "day": 4675,
+     "kind": "사건",
+     "title": "보존파와 확장파",
+     "text": "새터를 지금 모습으로 두자는 보존파와 생명을 심자는 확장파가 갈렸다.",
+     "sites": [
+      "mulmaru"
+     ]
+    },
+    {
+     "day": 5004,
+     "kind": "이정표",
+     "title": "바다 접종 1차 표결",
+     "text": "성인 68%가 찬성해 3분의 2를 겨우 넘었다. 10년 뒤 2차 표결을 통과해야 실행한다.",
+     "sites": [
+      "chutter",
+      "mulmaru"
+     ]
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 479,
+     "children": 893,
+     "dormant": 0,
+     "elderly": 0
+    },
+    "energyW": 565000000000000.0,
+    "productionTpy": 1010000000.0,
+    "industryT": 809000000.0,
+    "society": {
+     "cohesion": 0.7,
+     "morale": 0.7
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 1169,
+      "energyW": 66700000000000.0,
+      "industryT": 212000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 4,
+      "energyW": 6270000000000.0,
+      "industryT": 4230000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 26700000000000.0,
+      "industryT": 127000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 24,
+      "energyW": 188000000000000.0,
+      "industryT": 169000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 251000000000000.0,
+      "industryT": 254000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 175,
+      "energyW": 26700000000000.0,
+      "industryT": 42300000.0,
+      "note": "바닷가 연구 마을"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "반대파의 요구를 받아들일 것인가?",
+    "weight": "중대",
+    "options": [
+     {
+      "id": "A",
+      "label": "접종 구역을 북쪽 바다로 한정한다",
+      "hint": "결속은 지키지만 효과가 느리다"
+     },
+     {
+      "id": "B",
+      "label": "원안대로 간다",
+      "hint": "빠르지만 반대파의 불신이 남는다"
+     }
+    ],
+    "chosen": "A",
+    "auto": true
+   }
+  },
+  {
+   "index": 9,
+   "startDay": 5187,
+   "endDay": 5954,
+   "events": [
+    {
+     "day": 5333,
+     "kind": "추세",
+     "title": "우주 에너지 1 PW",
+     "text": "디딤 궤도와 자갈띠의 발전 설비가 지표의 열 배를 넘었다.",
+     "sites": [
+      "didim-base",
+      "cheotdol"
+     ]
+    },
+    {
+     "day": 5552,
+     "kind": "사건",
+     "title": "불씨 집광 기지",
+     "text": "안쪽 행성 불씨에 집광 기지를 세웠다. 전력을 빔으로 디딤에 보낸다.",
+     "sites": [
+      "bulssi-solar"
+     ],
+     "roll": {
+      "category": "유력",
+      "value": 0.44,
+      "result": "성공"
+     }
+    },
+    {
+     "day": 5844,
+     "kind": "결정",
+     "title": "모선 퇴역",
+     "text": "씨앗호 모선의 승무원이 모두 내려왔다. 모선은 궤도 기념관이 되었다.",
+     "sites": [
+      "mothership"
+     ]
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 476,
+     "children": 890,
+     "dormant": 0,
+     "elderly": 0
+    },
+    "energyW": 1030000000000000.0,
+    "productionTpy": 1660000000.0,
+    "industryT": 1330000000.0,
+    "society": {
+     "cohesion": 0.72,
+     "morale": 0.74
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 1128,
+      "energyW": 66700000000000.0,
+      "industryT": 331000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 3,
+      "energyW": 5350000000000.0,
+      "industryT": 6620000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 26700000000000.0,
+      "industryT": 199000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 27,
+      "energyW": 160000000000000.0,
+      "industryT": 265000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 214000000000000.0,
+      "industryT": 397000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 208,
+      "energyW": 26700000000000.0,
+      "industryT": 66200000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 535000000000000.0,
+      "industryT": 66200000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "남는 에너지를 어디에 쓸 것인가?",
+    "weight": "일상",
+    "options": [
+     {
+      "id": "A",
+      "label": "자갈띠 산업 확장",
+      "hint": "우주 기반이 커진다"
+     },
+     {
+      "id": "B",
+      "label": "새터 기후 연구",
+      "hint": "대기 개조 논의가 빨라진다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 10,
+   "startDay": 5954,
+   "endDay": 6757,
+   "events": [
+    {
+     "day": 6136,
+     "kind": "지구 소식",
+     "title": "조용해진 지구",
+     "text": "지구 방송의 출력이 크게 줄었다. 이유는 알 수 없다. 12년 전의 일이다."
+    },
+    {
+     "day": 6392,
+     "kind": "사건",
+     "title": "첫돌의 증식",
+     "text": "첫돌 광산이 스스로를 복제해 소행성 11개로 퍼졌다.",
+     "sites": [
+      "cheotdol"
+     ]
+    },
+    {
+     "day": 6648,
+     "kind": "탄생·사망",
+     "title": "출산 둔화",
+     "text": "양육 비율 상한 때문에 출산이 목표의 절반으로 줄었다."
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 445,
+     "children": 887,
+     "dormant": 0,
+     "elderly": 26
+    },
+    "energyW": 1950000000000000.0,
+    "productionTpy": 2800000000.0,
+    "industryT": 2240000000.0,
+    "society": {
+     "cohesion": 0.74,
+     "morale": 0.72
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 1087,
+      "energyW": 66700000000000.0,
+      "industryT": 558000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 0,
+      "energyW": 10700000000000.0,
+      "industryT": 11200000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 26700000000000.0,
+      "industryT": 335000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 29,
+      "energyW": 321000000000000.0,
+      "industryT": 446000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 428000000000000.0,
+      "industryT": 669000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 242,
+      "energyW": 26700000000000.0,
+      "industryT": 112000000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 1070000000000000.0,
+      "industryT": 112000000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "지구에 무엇을 보낼 것인가?",
+    "weight": "일상",
+    "options": [
+     {
+      "id": "A",
+      "label": "정착 보고와 인구 기록을 매년 보낸다",
+      "hint": "답이 오려면 24년이 걸린다"
+     },
+     {
+      "id": "B",
+      "label": "송신을 줄이고 탐사 망원경에 전력을 쓴다",
+      "hint": "지구와의 끈이 약해진다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 11,
+   "startDay": 6757,
+   "endDay": 7451,
+   "events": [
+    {
+     "day": 6940,
+     "kind": "사건",
+     "title": "디딤의 겨울",
+     "text": "디딤 기지의 냉각 설비가 고장 나 18명이 석 달 동안 대피했다.",
+     "sites": [
+      "didim-base"
+     ],
+     "roll": {
+      "category": "반반",
+      "value": 0.47,
+      "result": "성공"
+     }
+    },
+    {
+     "day": 7305,
+     "kind": "개입",
+     "title": "관전자의 방향 개입",
+     "text": "관전자가 '자갈띠 조선 우선'을 지시했다. 앞으로 10년 동안 자갈띠 산업이 우선순위를 갖는다.",
+     "sites": [
+      "cheotdol"
+     ]
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 409,
+     "children": 884,
+     "dormant": 0,
+     "elderly": 58
+    },
+    "energyW": 3240000000000000.0,
+    "productionTpy": 4270000000.0,
+    "industryT": 3410000000.0,
+    "society": {
+     "cohesion": 0.75,
+     "morale": 0.73
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 1047,
+      "energyW": 66700000000000.0,
+      "industryT": 849000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 0,
+      "energyW": 18200000000000.0,
+      "industryT": 17000000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 26700000000000.0,
+      "industryT": 509000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 32,
+      "energyW": 547000000000000.0,
+      "industryT": 679000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 2,
+      "energyW": 729000000000000.0,
+      "industryT": 1020000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 270,
+      "energyW": 26700000000000.0,
+      "industryT": 170000000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 1820000000000000.0,
+      "industryT": 170000000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "디딤 기지를 어떻게 할 것인가?",
+    "weight": "일상",
+    "options": [
+     {
+      "id": "A",
+      "label": "설비를 이중화하고 인원을 유지한다",
+      "hint": "안전하지만 비용이 크다"
+     },
+     {
+      "id": "B",
+      "label": "인원을 줄이고 드론에 맡긴다",
+      "hint": "싸지만 현장 판단이 늦어진다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 12,
+   "startDay": 7451,
+   "endDay": 8145,
+   "events": [
+    {
+     "day": 7743,
+     "kind": "탄생·사망",
+     "title": "첫 세대 성인",
+     "text": "새터에서 태어난 첫 아이 22명이 성인이 되었다. 표결권도 생겼다.",
+     "sites": [
+      "chutter"
+     ]
+    },
+    {
+     "day": 7999,
+     "kind": "추세",
+     "title": "자갈띠 조선",
+     "text": "자갈띠에서 화물선 40척이 만들어졌다. 첫돌과 디딤 사이를 오간다.",
+     "sites": [
+      "cheotdol",
+      "didim-base"
+     ]
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 405,
+     "children": 918,
+     "dormant": 0,
+     "elderly": 89
+    },
+    "energyW": 4640000000000000.0,
+    "productionTpy": 5790000000.0,
+    "industryT": 4630000000.0,
+    "society": {
+     "cohesion": 0.77,
+     "morale": 0.76
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 1054,
+      "energyW": 66700000000000.0,
+      "industryT": 1150000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 0,
+      "energyW": 26400000000000.0,
+      "industryT": 23100000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 26700000000000.0,
+      "industryT": 692000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 35,
+      "energyW": 793000000000000.0,
+      "industryT": 922000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 12,
+      "energyW": 1060000000000000.0,
+      "industryT": 1380000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 311,
+      "energyW": 26700000000000.0,
+      "industryT": 231000000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 2640000000000000.0,
+      "industryT": 231000000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "첫 세대에게 어떤 역할을 맡길 것인가?",
+    "weight": "일상",
+    "options": [
+     {
+      "id": "A",
+      "label": "스스로 고르게 한다",
+      "hint": "자율을 존중하지만 일손 배치는 흔들린다"
+     },
+     {
+      "id": "B",
+      "label": "필요한 분야로 배치한다",
+      "hint": "효율적이지만 반발이 생긴다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 13,
+   "startDay": 8145,
+   "endDay": 8985,
+   "events": [
+    {
+     "day": 8583,
+     "kind": "사건",
+     "title": "미르 채집 기지",
+     "text": "가스 행성 미르의 궤도에 휘발성 채집 기지를 세웠다. 물과 질소를 첫돌로 보낸다.",
+     "sites": [
+      "mir-gas"
+     ]
+    },
+    {
+     "day": 8766,
+     "kind": "이정표",
+     "title": "바다 접종 2차 표결",
+     "text": "성인 71%가 찬성했다. 첫 세대 성인들은 거의 모두 찬성했다.",
+     "sites": [
+      "chutter",
+      "mulmaru"
+     ]
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 429,
+     "children": 1027,
+     "dormant": 0,
+     "elderly": 124
+    },
+    "energyW": 7180000000000000.0,
+    "productionTpy": 8390000000.0,
+    "industryT": 6710000000.0,
+    "society": {
+     "cohesion": 0.73,
+     "morale": 0.78
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 1132,
+      "energyW": 66700000000000.0,
+      "industryT": 1520000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 0,
+      "energyW": 37000000000000.0,
+      "industryT": 30400000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 26700000000000.0,
+      "industryT": 911000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 38,
+      "energyW": 1110000000000000.0,
+      "industryT": 1210000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 21,
+      "energyW": 1480000000000000.0,
+      "industryT": 1820000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 388,
+      "energyW": 26700000000000.0,
+      "industryT": 304000000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 3700000000000000.0,
+      "industryT": 304000000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     },
+     {
+      "id": "mir-gas",
+      "name": "미르 채집 기지",
+      "body": "mir",
+      "kind": "기지",
+      "orbital": true,
+      "population": 1,
+      "energyW": 739000000000000.0,
+      "industryT": 607000000.0,
+      "note": "미르 대기에서 휘발성 물질을 걷는다"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     },
+     {
+      "from": "mir-gas",
+      "to": "cheotdol",
+      "kind": "자원",
+      "scale": 1
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "접종할 생물을 무엇으로 할 것인가?",
+    "weight": "비가역",
+    "options": [
+     {
+      "id": "A",
+      "label": "광합성 미생물만",
+      "hint": "산소를 만들지만 생태계는 단순하다"
+     },
+     {
+      "id": "B",
+      "label": "미생물과 플랑크톤",
+      "hint": "생태계가 빨리 자라지만 예측이 어렵다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 14,
+   "startDay": 8985,
+   "endDay": 9570,
+   "events": [
+    {
+     "day": 9314,
+     "kind": "이정표",
+     "title": "바다 접종",
+     "text": "북쪽 바다에 광합성 미생물을 풀었다. 새터에 처음으로 생명이 생겼다.",
+     "sites": [
+      "mulmaru"
+     ],
+     "roll": {
+      "category": "유력",
+      "value": 0.22,
+      "result": "성공"
+     }
+    },
+    {
+     "day": 9496,
+     "kind": "추세",
+     "title": "푸른 띠",
+     "text": "북쪽 해안에 미생물 막이 푸른 띠로 퍼지고 있다.",
+     "sites": [
+      "mulmaru"
+     ]
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 445,
+     "children": 1099,
+     "dormant": 0,
+     "elderly": 147
+    },
+    "energyW": 9730000000000000.0,
+    "productionTpy": 10800000000.0,
+    "industryT": 8680000000.0,
+    "society": {
+     "cohesion": 0.74,
+     "morale": 0.8
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 1181,
+      "energyW": 66700000000000.0,
+      "industryT": 1960000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 0,
+      "energyW": 50300000000000.0,
+      "industryT": 39300000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 26700000000000.0,
+      "industryT": 1180000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 40,
+      "energyW": 1510000000000000.0,
+      "industryT": 1570000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 23,
+      "energyW": 2010000000000000.0,
+      "industryT": 2360000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 446,
+      "energyW": 26700000000000.0,
+      "industryT": 393000000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 5030000000000000.0,
+      "industryT": 393000000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     },
+     {
+      "id": "mir-gas",
+      "name": "미르 채집 기지",
+      "body": "mir",
+      "kind": "기지",
+      "orbital": true,
+      "population": 1,
+      "energyW": 1010000000000000.0,
+      "industryT": 786000000.0,
+      "note": "미르 대기에서 휘발성 물질을 걷는다"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     },
+     {
+      "from": "mir-gas",
+      "to": "cheotdol",
+      "kind": "자원",
+      "scale": 1
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "대기 개조 '숨'을 논의할 것인가?",
+    "weight": "중대",
+    "options": [
+     {
+      "id": "A",
+      "label": "논의를 시작한다",
+      "hint": "산소 대기를 향한 첫걸음이다"
+     },
+     {
+      "id": "B",
+      "label": "바다 생태가 자리 잡을 때까지 기다린다",
+      "hint": "신중하지만 확장파가 불만을 갖는다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 15,
+   "startDay": 9570,
+   "endDay": 10373,
+   "events": [
+    {
+     "day": 9898,
+     "kind": "지구 소식",
+     "title": "지구의 답장",
+     "text": "18년 전 보낸 정착 보고를 받았다는 지구의 답이 닿았다. 축하와 함께 새 설계도 묶음이 왔다."
+    },
+    {
+     "day": 10227,
+     "kind": "이정표",
+     "title": "숨 1차 표결",
+     "text": "대기 개조 '숨'이 69% 찬성으로 1차 표결을 통과했다.",
+     "sites": [
+      "chutter",
+      "mulmaru"
+     ]
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 916,
+     "children": 1054,
+     "dormant": 0,
+     "elderly": 174
+    },
+    "energyW": 1.48e+16,
+    "productionTpy": 15500000000.0,
+    "industryT": 12400000000.0,
+    "society": {
+     "cohesion": 0.72,
+     "morale": 0.8
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 1449,
+      "energyW": 66700000000000.0,
+      "industryT": 2800000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 0,
+      "energyW": 76700000000000.0,
+      "industryT": 56000000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 26700000000000.0,
+      "industryT": 1680000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 43,
+      "energyW": 2300000000000000.0,
+      "industryT": 2240000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 26,
+      "energyW": 3070000000000000.0,
+      "industryT": 3360000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 624,
+      "energyW": 26700000000000.0,
+      "industryT": 560000000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 7670000000000000.0,
+      "industryT": 560000000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     },
+     {
+      "id": "mir-gas",
+      "name": "미르 채집 기지",
+      "body": "mir",
+      "kind": "기지",
+      "orbital": true,
+      "population": 2,
+      "energyW": 1530000000000000.0,
+      "industryT": 1120000000.0,
+      "note": "미르 대기에서 휘발성 물질을 걷는다"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     },
+     {
+      "from": "mir-gas",
+      "to": "cheotdol",
+      "kind": "자원",
+      "scale": 1
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "지구에서 온 설계도를 어떻게 쓸 것인가?",
+    "weight": "일상",
+    "options": [
+     {
+      "id": "A",
+      "label": "곧바로 프린터에 넣는다",
+      "hint": "기술이 빨리 오르지만 검증이 얕다"
+     },
+     {
+      "id": "B",
+      "label": "등대가 검증한 뒤에 쓴다",
+      "hint": "1년 늦지만 안전하다"
+     }
+    ],
+    "chosen": "B",
+    "auto": false
+   }
+  },
+  {
+   "index": 16,
+   "startDay": 10373,
+   "endDay": 11140,
+   "events": [
+    {
+     "day": 10483,
+     "kind": "추세",
+     "title": "인구 2,000명",
+     "text": "깨어 있는 인구가 2,000명을 넘었다. 절반 이상이 새터 태생이다.",
+     "sites": [
+      "chutter",
+      "mulmaru"
+     ]
+    },
+    {
+     "day": 10702,
+     "kind": "사건",
+     "title": "첫돌 붕괴",
+     "text": "첫돌의 한 소행성이 채굴로 약해져 부서졌다. 드론 60기를 잃었다.",
+     "sites": [
+      "cheotdol"
+     ],
+     "roll": {
+      "category": "희박",
+      "value": 0.09,
+      "result": "성공"
+     }
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 1092,
+     "children": 1329,
+     "dormant": 0,
+     "elderly": 198
+    },
+    "energyW": 2.09e+16,
+    "productionTpy": 20700000000.0,
+    "industryT": 16600000000.0,
+    "society": {
+     "cohesion": 0.75,
+     "morale": 0.79
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 1713,
+      "energyW": 66700000000000.0,
+      "industryT": 3750000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 0,
+      "energyW": 109000000000000.0,
+      "industryT": 75100000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 26700000000000.0,
+      "industryT": 2250000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 46,
+      "energyW": 3270000000000000.0,
+      "industryT": 3000000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 28,
+      "energyW": 4360000000000000.0,
+      "industryT": 4510000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 829,
+      "energyW": 26700000000000.0,
+      "industryT": 751000000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 1.09e+16,
+      "industryT": 751000000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     },
+     {
+      "id": "mir-gas",
+      "name": "미르 채집 기지",
+      "body": "mir",
+      "kind": "기지",
+      "orbital": true,
+      "population": 3,
+      "energyW": 2180000000000000.0,
+      "industryT": 1500000000.0,
+      "note": "미르 대기에서 휘발성 물질을 걷는다"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     },
+     {
+      "from": "mir-gas",
+      "to": "cheotdol",
+      "kind": "자원",
+      "scale": 1
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "채굴 안전 기준을 어떻게 할 것인가?",
+    "weight": "일상",
+    "options": [
+     {
+      "id": "A",
+      "label": "구조 감시를 의무화한다",
+      "hint": "산출은 줄지만 사고가 준다"
+     },
+     {
+      "id": "B",
+      "label": "드론 손실을 비용으로 받아들인다",
+      "hint": "산출은 유지된다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 17,
+   "startDay": 11140,
+   "endDay": 11907,
+   "events": [
+    {
+     "day": 11323,
+     "kind": "탄생·사망",
+     "title": "첫 노환 사망",
+     "text": "원래 개척민 가운데 처음으로 노환 사망자가 나왔다. 첫터 언덕에 묘지를 만들었다.",
+     "sites": [
+      "chutter"
+     ]
+    },
+    {
+     "day": 11725,
+     "kind": "사건",
+     "title": "세대 간 거리",
+     "text": "새터 태생 젊은이들이 지구 이야기를 '옛날이야기'로 부르기 시작했다."
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 1051,
+     "children": 1820,
+     "dormant": 0,
+     "elderly": 219
+    },
+    "energyW": 2.54e+16,
+    "productionTpy": 24200000000.0,
+    "industryT": 19400000000.0,
+    "society": {
+     "cohesion": 0.77,
+     "morale": 0.77
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 1953,
+      "energyW": 66700000000000.0,
+      "industryT": 4380000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 0,
+      "energyW": 133000000000000.0,
+      "industryT": 87600000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 26700000000000.0,
+      "industryT": 2630000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 50,
+      "energyW": 3980000000000000.0,
+      "industryT": 3500000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 31,
+      "energyW": 5300000000000000.0,
+      "industryT": 5260000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 1052,
+      "energyW": 26700000000000.0,
+      "industryT": 876000000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 1.33e+16,
+      "industryT": 876000000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     },
+     {
+      "id": "mir-gas",
+      "name": "미르 채집 기지",
+      "body": "mir",
+      "kind": "기지",
+      "orbital": true,
+      "population": 4,
+      "energyW": 2650000000000000.0,
+      "industryT": 1750000000.0,
+      "note": "미르 대기에서 휘발성 물질을 걷는다"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     },
+     {
+      "from": "mir-gas",
+      "to": "cheotdol",
+      "kind": "자원",
+      "scale": 1
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "지구의 기억을 어떻게 남길 것인가?",
+    "weight": "일상",
+    "options": [
+     {
+      "id": "A",
+      "label": "개척민 구술 기록을 만든다",
+      "hint": "기억이 남지만 젊은 세대의 관심은 적다"
+     },
+     {
+      "id": "B",
+      "label": "새터의 이야기를 먼저 쓴다",
+      "hint": "정체성이 빨리 서지만 뿌리가 옅어진다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 18,
+   "startDay": 11907,
+   "endDay": 12601,
+   "events": [
+    {
+     "day": 12236,
+     "kind": "사건",
+     "title": "숨 공장 착공",
+     "text": "첫터 남쪽 평원에 대기 개조 공장 '숨'을 짓기 시작했다.",
+     "sites": [
+      "sum-plant"
+     ]
+    },
+    {
+     "day": 12492,
+     "kind": "추세",
+     "title": "산업 두 배 주기 4년",
+     "text": "산업 성장이 느려져 두 배가 되는 데 4년이 걸린다. 병목은 에너지가 아니라 사람이다."
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 1014,
+     "children": 2301,
+     "dormant": 0,
+     "elderly": 235
+    },
+    "energyW": 3.03e+16,
+    "productionTpy": 27800000000.0,
+    "industryT": 22200000000.0,
+    "society": {
+     "cohesion": 0.76,
+     "morale": 0.8
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 2241,
+      "energyW": 50000000000000.0,
+      "industryT": 4620000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 0,
+      "energyW": 158000000000000.0,
+      "industryT": 92300000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 20000000000000.0,
+      "industryT": 2770000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 54,
+      "energyW": 4740000000000000.0,
+      "industryT": 3690000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 33,
+      "energyW": 6320000000000000.0,
+      "industryT": 5540000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 1206,
+      "energyW": 20000000000000.0,
+      "industryT": 923000000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 1.58e+16,
+      "industryT": 923000000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     },
+     {
+      "id": "mir-gas",
+      "name": "미르 채집 기지",
+      "body": "mir",
+      "kind": "기지",
+      "orbital": true,
+      "population": 5,
+      "energyW": 3160000000000000.0,
+      "industryT": 1850000000.0,
+      "note": "미르 대기에서 휘발성 물질을 걷는다"
+     },
+     {
+      "id": "sum-plant",
+      "name": "숨 공장",
+      "body": "saeter",
+      "kind": "공장",
+      "population": 11,
+      "energyW": 30000000000000.0,
+      "industryT": 1850000000.0,
+      "note": "대기 개조 '숨'의 산소 생성 시설"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     },
+     {
+      "from": "mir-gas",
+      "to": "cheotdol",
+      "kind": "자원",
+      "scale": 1
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "숨 공장의 규모를 어떻게 할 것인가?",
+    "weight": "중대",
+    "options": [
+     {
+      "id": "A",
+      "label": "100년 계획으로 천천히",
+      "hint": "기후 충격이 작다"
+     },
+     {
+      "id": "B",
+      "label": "50년 계획으로 빠르게",
+      "hint": "산소 대기가 빨리 오지만 날씨가 거칠어진다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 19,
+   "startDay": 12601,
+   "endDay": 13441,
+   "events": [
+    {
+     "day": 12930,
+     "kind": "지구 소식",
+     "title": "씨앗선 소식",
+     "text": "지구에서 보낸 씨앗선 한 척이 다른 별에 도착했다는 소식이 왔다. 우리만 있는 것이 아니다."
+    },
+    {
+     "day": 13332,
+     "kind": "사건",
+     "title": "물마루 학교",
+     "text": "물마루에 바다 생태 학교가 생겼다. 학생은 140명이다.",
+     "sites": [
+      "mulmaru"
+     ]
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 970,
+     "children": 2314,
+     "dormant": 0,
+     "elderly": 249
+    },
+    "energyW": 3.75e+16,
+    "productionTpy": 32900000000.0,
+    "industryT": 26300000000.0,
+    "society": {
+     "cohesion": 0.79,
+     "morale": 0.82
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 2223,
+      "energyW": 50000000000000.0,
+      "industryT": 5460000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 0,
+      "energyW": 196000000000000.0,
+      "industryT": 109000000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 20000000000000.0,
+      "industryT": 3280000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 58,
+      "energyW": 5870000000000000.0,
+      "industryT": 4370000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 36,
+      "energyW": 7830000000000000.0,
+      "industryT": 6550000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 1197,
+      "energyW": 20000000000000.0,
+      "industryT": 1090000000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 1.96e+16,
+      "industryT": 1090000000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     },
+     {
+      "id": "mir-gas",
+      "name": "미르 채집 기지",
+      "body": "mir",
+      "kind": "기지",
+      "orbital": true,
+      "population": 6,
+      "energyW": 3910000000000000.0,
+      "industryT": 2180000000.0,
+      "note": "미르 대기에서 휘발성 물질을 걷는다"
+     },
+     {
+      "id": "sum-plant",
+      "name": "숨 공장",
+      "body": "saeter",
+      "kind": "공장",
+      "population": 13,
+      "energyW": 30000000000000.0,
+      "industryT": 2180000000.0,
+      "note": "대기 개조 '숨'의 산소 생성 시설"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     },
+     {
+      "from": "mir-gas",
+      "to": "cheotdol",
+      "kind": "자원",
+      "scale": 1
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "다른 개척지에 연락할 것인가?",
+    "weight": "일상",
+    "options": [
+     {
+      "id": "A",
+      "label": "지구를 거쳐 인사를 보낸다",
+      "hint": "답은 수십 년 뒤에 온다"
+     },
+     {
+      "id": "B",
+      "label": "아직은 하지 않는다",
+      "hint": "에너지를 아낀다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 20,
+   "startDay": 13441,
+   "endDay": 14099,
+   "events": [
+    {
+     "day": 13624,
+     "kind": "사건",
+     "title": "푸른 바다",
+     "text": "북쪽 바다 전체가 미생물로 푸르게 변했다. 대기 산소가 처음으로 측정되었다(0.01%).",
+     "sites": [
+      "mulmaru"
+     ]
+    },
+    {
+     "day": 13880,
+     "kind": "이정표",
+     "title": "숨 2차 표결",
+     "text": "대기 개조 '숨'이 74% 찬성으로 최종 통과했다.",
+     "sites": [
+      "chutter",
+      "mulmaru"
+     ]
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 936,
+     "children": 2307,
+     "dormant": 0,
+     "elderly": 257
+    },
+    "energyW": 4.43e+16,
+    "productionTpy": 37500000000.0,
+    "industryT": 30000000000.0,
+    "society": {
+     "cohesion": 0.8,
+     "morale": 0.82
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 2196,
+      "energyW": 50000000000000.0,
+      "industryT": 6230000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 0,
+      "energyW": 231000000000000.0,
+      "industryT": 125000000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 20000000000000.0,
+      "industryT": 3740000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 61,
+      "energyW": 6940000000000000.0,
+      "industryT": 4990000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 38,
+      "energyW": 9250000000000000.0,
+      "industryT": 7480000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 1183,
+      "energyW": 20000000000000.0,
+      "industryT": 1250000000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 2.31e+16,
+      "industryT": 1250000000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     },
+     {
+      "id": "mir-gas",
+      "name": "미르 채집 기지",
+      "body": "mir",
+      "kind": "기지",
+      "orbital": true,
+      "population": 7,
+      "energyW": 4620000000000000.0,
+      "industryT": 2490000000.0,
+      "note": "미르 대기에서 휘발성 물질을 걷는다"
+     },
+     {
+      "id": "sum-plant",
+      "name": "숨 공장",
+      "body": "saeter",
+      "kind": "공장",
+      "population": 15,
+      "energyW": 30000000000000.0,
+      "industryT": 2490000000.0,
+      "note": "대기 개조 '숨'의 산소 생성 시설"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     },
+     {
+      "from": "mir-gas",
+      "to": "cheotdol",
+      "kind": "자원",
+      "scale": 1
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "숨 가동 전에 무엇을 더 할 것인가?",
+    "weight": "중대",
+    "options": [
+     {
+      "id": "A",
+      "label": "기후 모형을 10년 더 다듬는다",
+      "hint": "늦지만 안전하다"
+     },
+     {
+      "id": "B",
+      "label": "준비된 대로 가동한다",
+      "hint": "계획대로 간다"
+     }
+    ],
+    "chosen": "B",
+    "auto": false
+   }
+  },
+  {
+   "index": 21,
+   "startDay": 14099,
+   "endDay": 14939,
+   "events": [
+    {
+     "day": 14610,
+     "kind": "이정표",
+     "title": "숨 가동",
+     "text": "숨 공장이 산소를 만들기 시작했다. 오존층이 생기기까지 20년이 넘게 걸린다.",
+     "sites": [
+      "sum-plant"
+     ],
+     "roll": {
+      "category": "거의확실",
+      "value": 0.33,
+      "result": "성공"
+     }
+    },
+    {
+     "day": 14756,
+     "kind": "개입",
+     "title": "관전자의 방향 개입",
+     "text": "관전자가 '성간 탐사'를 지시했다. 디딤 궤도에 탐사선 조선소를 짓는다.",
+     "sites": [
+      "didim-base"
+     ]
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 1007,
+     "children": 2364,
+     "dormant": 0,
+     "elderly": 266
+    },
+    "energyW": 5.48e+16,
+    "productionTpy": 44400000000.0,
+    "industryT": 35500000000.0,
+    "society": {
+     "cohesion": 0.81,
+     "morale": 0.84
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 2278,
+      "energyW": 50000000000000.0,
+      "industryT": 7380000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 0,
+      "energyW": 286000000000000.0,
+      "industryT": 148000000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 20000000000000.0,
+      "industryT": 4430000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 66,
+      "energyW": 8580000000000000.0,
+      "industryT": 5900000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 41,
+      "energyW": 1.14e+16,
+      "industryT": 8850000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 1227,
+      "energyW": 20000000000000.0,
+      "industryT": 1480000000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 2.86e+16,
+      "industryT": 1480000000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     },
+     {
+      "id": "mir-gas",
+      "name": "미르 채집 기지",
+      "body": "mir",
+      "kind": "기지",
+      "orbital": true,
+      "population": 8,
+      "energyW": 5720000000000000.0,
+      "industryT": 2950000000.0,
+      "note": "미르 대기에서 휘발성 물질을 걷는다"
+     },
+     {
+      "id": "sum-plant",
+      "name": "숨 공장",
+      "body": "saeter",
+      "kind": "공장",
+      "population": 17,
+      "energyW": 30000000000000.0,
+      "industryT": 2950000000.0,
+      "note": "대기 개조 '숨'의 산소 생성 시설"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     },
+     {
+      "from": "mir-gas",
+      "to": "cheotdol",
+      "kind": "자원",
+      "scale": 1
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "탐사선을 어디로 보낼 것인가?",
+    "weight": "중대",
+    "options": [
+     {
+      "id": "A",
+      "label": "가장 가까운 별 너울(8.7광년)",
+      "hint": "다음 개척지 후보를 먼저 살핀다"
+     },
+     {
+      "id": "B",
+      "label": "지구 쪽으로",
+      "hint": "지구와의 통신을 중계한다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 22,
+   "startDay": 14939,
+   "endDay": 15596,
+   "events": [
+    {
+     "day": 15340,
+     "kind": "사건",
+     "title": "디딤 조선소",
+     "text": "디딤 궤도에 성간 탐사선 조선소를 세웠다. 첫돌의 금속을 받아 쓴다.",
+     "sites": [
+      "shipyard"
+     ]
+    },
+    {
+     "day": 15523,
+     "kind": "추세",
+     "title": "숨의 첫 해",
+     "text": "대기 산소가 0.1%가 되었다. 하늘색이 조금 옅어졌다.",
+     "sites": [
+      "sum-plant"
+     ]
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 1110,
+     "children": 2564,
+     "dormant": 0,
+     "elderly": 271
+    },
+    "energyW": 6.47e+16,
+    "productionTpy": 50700000000.0,
+    "industryT": 40600000000.0,
+    "society": {
+     "cohesion": 0.8,
+     "morale": 0.83
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 2458,
+      "energyW": 50000000000000.0,
+      "industryT": 6970000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 0,
+      "energyW": 292000000000000.0,
+      "industryT": 139000000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 20000000000000.0,
+      "industryT": 4180000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 69,
+      "energyW": 8760000000000000.0,
+      "industryT": 5580000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 43,
+      "energyW": 1.17e+16,
+      "industryT": 8360000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 1323,
+      "energyW": 20000000000000.0,
+      "industryT": 1390000000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 2.92e+16,
+      "industryT": 1390000000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     },
+     {
+      "id": "mir-gas",
+      "name": "미르 채집 기지",
+      "body": "mir",
+      "kind": "기지",
+      "orbital": true,
+      "population": 9,
+      "energyW": 5840000000000000.0,
+      "industryT": 2790000000.0,
+      "note": "미르 대기에서 휘발성 물질을 걷는다"
+     },
+     {
+      "id": "sum-plant",
+      "name": "숨 공장",
+      "body": "saeter",
+      "kind": "공장",
+      "population": 19,
+      "energyW": 30000000000000.0,
+      "industryT": 2790000000.0,
+      "note": "대기 개조 '숨'의 산소 생성 시설"
+     },
+     {
+      "id": "shipyard",
+      "name": "디딤 조선소",
+      "body": "didim",
+      "kind": "조선소",
+      "orbital": true,
+      "population": 24,
+      "energyW": 8760000000000000.0,
+      "industryT": 6970000000.0,
+      "note": "성간 탐사선을 짓는 궤도 조선소"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     },
+     {
+      "from": "mir-gas",
+      "to": "cheotdol",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "shipyard",
+      "kind": "자원",
+      "scale": 2
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "조선소 인력을 어떻게 모을 것인가?",
+    "weight": "일상",
+    "options": [
+     {
+      "id": "A",
+      "label": "자원자만 받는다",
+      "hint": "사기는 높지만 느리다"
+     },
+     {
+      "id": "B",
+      "label": "순번제로 돌린다",
+      "hint": "빠르지만 불만이 생긴다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 23,
+   "startDay": 15596,
+   "endDay": 16400,
+   "events": [
+    {
+     "day": 15852,
+     "kind": "탄생·사망",
+     "title": "두 번째 세대",
+     "text": "새터 태생 부모에게서 태어난 아이가 처음으로 1,000명을 넘었다.",
+     "sites": [
+      "chutter",
+      "mulmaru"
+     ]
+    },
+    {
+     "day": 16181,
+     "kind": "사건",
+     "title": "탐사선 시험",
+     "text": "탐사선의 레이저 돛을 시험했다. 불씨 집광 기지가 빔을 쏜다.",
+     "sites": [
+      "shipyard",
+      "bulssi-solar"
+     ],
+     "roll": {
+      "category": "유력",
+      "value": 0.63,
+      "result": "성공"
+     }
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 1336,
+     "children": 2763,
+     "dormant": 0,
+     "elderly": 244
+    },
+    "energyW": 7.93e+16,
+    "productionTpy": 59600000000.0,
+    "industryT": 47600000000.0,
+    "society": {
+     "cohesion": 0.8,
+     "morale": 0.84
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 2701,
+      "energyW": 50000000000000.0,
+      "industryT": 8190000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 0,
+      "energyW": 358000000000000.0,
+      "industryT": 164000000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 20000000000000.0,
+      "industryT": 4910000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 73,
+      "energyW": 1.07e+16,
+      "industryT": 6550000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 46,
+      "energyW": 1.43e+16,
+      "industryT": 9820000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 1454,
+      "energyW": 20000000000000.0,
+      "industryT": 1640000000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 3.58e+16,
+      "industryT": 1640000000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     },
+     {
+      "id": "mir-gas",
+      "name": "미르 채집 기지",
+      "body": "mir",
+      "kind": "기지",
+      "orbital": true,
+      "population": 10,
+      "energyW": 7160000000000000.0,
+      "industryT": 3270000000.0,
+      "note": "미르 대기에서 휘발성 물질을 걷는다"
+     },
+     {
+      "id": "sum-plant",
+      "name": "숨 공장",
+      "body": "saeter",
+      "kind": "공장",
+      "population": 21,
+      "energyW": 30000000000000.0,
+      "industryT": 3270000000.0,
+      "note": "대기 개조 '숨'의 산소 생성 시설"
+     },
+     {
+      "id": "shipyard",
+      "name": "디딤 조선소",
+      "body": "didim",
+      "kind": "조선소",
+      "orbital": true,
+      "population": 38,
+      "energyW": 1.07e+16,
+      "industryT": 8190000000.0,
+      "note": "성간 탐사선을 짓는 궤도 조선소"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     },
+     {
+      "from": "mir-gas",
+      "to": "cheotdol",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "shipyard",
+      "kind": "자원",
+      "scale": 2
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "탐사선에 무엇을 실을 것인가?",
+    "weight": "중대",
+    "options": [
+     {
+      "id": "A",
+      "label": "관측 장비만",
+      "hint": "가볍고 빠르다"
+     },
+     {
+      "id": "B",
+      "label": "관측 장비와 씨앗 패키지",
+      "hint": "도착하면 기지를 짓지만 느리다"
+     }
+    ],
+    "chosen": "B",
+    "auto": false
+   }
+  },
+  {
+   "index": 24,
+   "startDay": 16400,
+   "endDay": 17094,
+   "events": [
+    {
+     "day": 16802,
+     "kind": "이정표",
+     "title": "성간 탐사선 발사",
+     "text": "탐사선 '첫눈'이 너울을 향해 떠났다. 속도는 광속의 12%, 도착까지 약 73년이다.",
+     "sites": [
+      "shipyard"
+     ]
+    },
+    {
+     "day": 17021,
+     "kind": "사건",
+     "title": "발사 축제",
+     "text": "첫터와 물마루가 함께 발사 축제를 열었다. 도착 후 처음 생긴 명절이다.",
+     "sites": [
+      "chutter",
+      "mulmaru"
+     ]
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 1760,
+     "children": 2833,
+     "dormant": 0,
+     "elderly": 217
+    },
+    "energyW": 8.73e+16,
+    "productionTpy": 65400000000.0,
+    "industryT": 52400000000.0,
+    "society": {
+     "cohesion": 0.84,
+     "morale": 0.88
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 2991,
+      "energyW": 50000000000000.0,
+      "industryT": 9000000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 0,
+      "energyW": 394000000000000.0,
+      "industryT": 180000000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 20000000000000.0,
+      "industryT": 5400000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 77,
+      "energyW": 1.18e+16,
+      "industryT": 7200000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 48,
+      "energyW": 1.58e+16,
+      "industryT": 10800000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 1610,
+      "energyW": 20000000000000.0,
+      "industryT": 1800000000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 3.94e+16,
+      "industryT": 1800000000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     },
+     {
+      "id": "mir-gas",
+      "name": "미르 채집 기지",
+      "body": "mir",
+      "kind": "기지",
+      "orbital": true,
+      "population": 10,
+      "energyW": 7890000000000000.0,
+      "industryT": 3600000000.0,
+      "note": "미르 대기에서 휘발성 물질을 걷는다"
+     },
+     {
+      "id": "sum-plant",
+      "name": "숨 공장",
+      "body": "saeter",
+      "kind": "공장",
+      "population": 23,
+      "energyW": 30000000000000.0,
+      "industryT": 3600000000.0,
+      "note": "대기 개조 '숨'의 산소 생성 시설"
+     },
+     {
+      "id": "shipyard",
+      "name": "디딤 조선소",
+      "body": "didim",
+      "kind": "조선소",
+      "orbital": true,
+      "population": 51,
+      "energyW": 1.18e+16,
+      "industryT": 9000000000.0,
+      "note": "성간 탐사선을 짓는 궤도 조선소"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     },
+     {
+      "from": "mir-gas",
+      "to": "cheotdol",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "shipyard",
+      "kind": "자원",
+      "scale": 2
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "이 날을 명절로 정할 것인가?",
+    "weight": "일상",
+    "options": [
+     {
+      "id": "A",
+      "label": "'첫눈의 날'로 정한다",
+      "hint": "공동체 결속이 오른다"
+     },
+     {
+      "id": "B",
+      "label": "도착일을 계속 유일한 명절로 둔다",
+      "hint": "전통이 유지된다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 25,
+   "startDay": 17094,
+   "endDay": 17861,
+   "events": [
+    {
+     "day": 17349,
+     "kind": "사건",
+     "title": "보존파의 귀환",
+     "text": "숨이 바꾼 하늘을 두고 보존파가 다시 목소리를 냈다. 남쪽 바다를 손대지 말자는 청원이 나왔다."
+    },
+    {
+     "day": 17715,
+     "kind": "지구 소식",
+     "title": "지구의 침묵",
+     "text": "지구 방송이 1년째 오지 않는다. 13년 전에 무슨 일이 있었는지 알 수 없다."
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 2237,
+     "children": 2916,
+     "dormant": 0,
+     "elderly": 187
+    },
+    "energyW": 9.66e+16,
+    "productionTpy": 72400000000.0,
+    "industryT": 57900000000.0,
+    "society": {
+     "cohesion": 0.79,
+     "morale": 0.82
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 3320,
+      "energyW": 50000000000000.0,
+      "industryT": 9950000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 0,
+      "energyW": 436000000000000.0,
+      "industryT": 199000000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 20000000000000.0,
+      "industryT": 5970000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 81,
+      "energyW": 1.31e+16,
+      "industryT": 7960000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 51,
+      "energyW": 1.75e+16,
+      "industryT": 11900000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 1788,
+      "energyW": 20000000000000.0,
+      "industryT": 1990000000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 4.36e+16,
+      "industryT": 1990000000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     },
+     {
+      "id": "mir-gas",
+      "name": "미르 채집 기지",
+      "body": "mir",
+      "kind": "기지",
+      "orbital": true,
+      "population": 11,
+      "energyW": 8730000000000000.0,
+      "industryT": 3980000000.0,
+      "note": "미르 대기에서 휘발성 물질을 걷는다"
+     },
+     {
+      "id": "sum-plant",
+      "name": "숨 공장",
+      "body": "saeter",
+      "kind": "공장",
+      "population": 25,
+      "energyW": 30000000000000.0,
+      "industryT": 3980000000.0,
+      "note": "대기 개조 '숨'의 산소 생성 시설"
+     },
+     {
+      "id": "shipyard",
+      "name": "디딤 조선소",
+      "body": "didim",
+      "kind": "조선소",
+      "orbital": true,
+      "population": 64,
+      "energyW": 1.31e+16,
+      "industryT": 9950000000.0,
+      "note": "성간 탐사선을 짓는 궤도 조선소"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     },
+     {
+      "from": "mir-gas",
+      "to": "cheotdol",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "shipyard",
+      "kind": "자원",
+      "scale": 2
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "남쪽 바다 보호 청원을 받을 것인가?",
+    "weight": "비가역",
+    "options": [
+     {
+      "id": "A",
+      "label": "남쪽 바다를 영구 보호 구역으로 정한다",
+      "hint": "새터의 일부가 처음 모습 그대로 남는다"
+     },
+     {
+      "id": "B",
+      "label": "청원을 거절한다",
+      "hint": "개조가 빠르지만 갈등이 깊어진다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 26,
+   "startDay": 17861,
+   "endDay": 18628,
+   "events": [
+    {
+     "day": 18116,
+     "kind": "사건",
+     "title": "등대의 노후",
+     "text": "등대의 주 연산 장치가 처음으로 고장 났다. 예비 장치로 넘어갔다.",
+     "roll": {
+      "category": "유력",
+      "value": 0.71,
+      "result": "성공"
+     }
+    },
+    {
+     "day": 18445,
+     "kind": "추세",
+     "title": "인구 5,500명",
+     "text": "깨어 있는 인구가 5,500명을 넘었다. 원래 개척민은 열에 하나도 안 된다.",
+     "sites": [
+      "chutter",
+      "mulmaru"
+     ]
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 2720,
+     "children": 3008,
+     "dormant": 0,
+     "elderly": 159
+    },
+    "energyW": 1.07e+17,
+    "productionTpy": 80100000000.0,
+    "industryT": 64100000000.0,
+    "society": {
+     "cohesion": 0.8,
+     "morale": 0.8
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 3661,
+      "energyW": 50000000000000.0,
+      "industryT": 11000000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 0,
+      "energyW": 483000000000000.0,
+      "industryT": 220000000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 20000000000000.0,
+      "industryT": 6610000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 85,
+      "energyW": 1.45e+16,
+      "industryT": 8810000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 54,
+      "energyW": 1.93e+16,
+      "industryT": 13200000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 1971,
+      "energyW": 20000000000000.0,
+      "industryT": 2200000000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 4.83e+16,
+      "industryT": 2200000000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     },
+     {
+      "id": "mir-gas",
+      "name": "미르 채집 기지",
+      "body": "mir",
+      "kind": "기지",
+      "orbital": true,
+      "population": 12,
+      "energyW": 9660000000000000.0,
+      "industryT": 4410000000.0,
+      "note": "미르 대기에서 휘발성 물질을 걷는다"
+     },
+     {
+      "id": "sum-plant",
+      "name": "숨 공장",
+      "body": "saeter",
+      "kind": "공장",
+      "population": 27,
+      "energyW": 30000000000000.0,
+      "industryT": 4410000000.0,
+      "note": "대기 개조 '숨'의 산소 생성 시설"
+     },
+     {
+      "id": "shipyard",
+      "name": "디딤 조선소",
+      "body": "didim",
+      "kind": "조선소",
+      "orbital": true,
+      "population": 77,
+      "energyW": 1.45e+16,
+      "industryT": 11000000000.0,
+      "note": "성간 탐사선을 짓는 궤도 조선소"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     },
+     {
+      "from": "mir-gas",
+      "to": "cheotdol",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "shipyard",
+      "kind": "자원",
+      "scale": 2
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "등대를 어떻게 할 것인가?",
+    "weight": "중대",
+    "options": [
+     {
+      "id": "A",
+      "label": "같은 설계로 다시 만든다",
+      "hint": "익숙하고 안전하다"
+     },
+     {
+      "id": "B",
+      "label": "판단도 하는 새 AI를 만든다",
+      "hint": "능력은 크지만 씨앗 규약을 고쳐야 한다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 27,
+   "startDay": 18628,
+   "endDay": 19431,
+   "events": [
+    {
+     "day": 18920,
+     "kind": "사건",
+     "title": "지구 소식 재개",
+     "text": "지구 방송이 다시 잡혔다. 태양 플레어로 송신소가 오래 멈췄었다고 한다."
+    },
+    {
+     "day": 19249,
+     "kind": "추세",
+     "title": "미르 채집 확대",
+     "text": "미르 채집 기지가 세 곳으로 늘었다. 물과 질소가 남는다.",
+     "sites": [
+      "mir-gas"
+     ]
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 3099,
+     "children": 3248,
+     "dormant": 0,
+     "elderly": 132
+    },
+    "energyW": 1.19e+17,
+    "productionTpy": 89100000000.0,
+    "industryT": 71300000000.0,
+    "society": {
+     "cohesion": 0.82,
+     "morale": 0.83
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 4031,
+      "energyW": 50000000000000.0,
+      "industryT": 12200000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 0,
+      "energyW": 537000000000000.0,
+      "industryT": 245000000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 20000000000000.0,
+      "industryT": 7350000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 89,
+      "energyW": 1.61e+16,
+      "industryT": 9800000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 57,
+      "energyW": 2.15e+16,
+      "industryT": 14700000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 2170,
+      "energyW": 20000000000000.0,
+      "industryT": 2450000000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 5.37e+16,
+      "industryT": 2450000000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     },
+     {
+      "id": "mir-gas",
+      "name": "미르 채집 기지",
+      "body": "mir",
+      "kind": "기지",
+      "orbital": true,
+      "population": 12,
+      "energyW": 1.07e+16,
+      "industryT": 4900000000.0,
+      "note": "미르 대기에서 휘발성 물질을 걷는다"
+     },
+     {
+      "id": "sum-plant",
+      "name": "숨 공장",
+      "body": "saeter",
+      "kind": "공장",
+      "population": 29,
+      "energyW": 30000000000000.0,
+      "industryT": 4900000000.0,
+      "note": "대기 개조 '숨'의 산소 생성 시설"
+     },
+     {
+      "id": "shipyard",
+      "name": "디딤 조선소",
+      "body": "didim",
+      "kind": "조선소",
+      "orbital": true,
+      "population": 91,
+      "energyW": 1.61e+16,
+      "industryT": 12200000000.0,
+      "note": "성간 탐사선을 짓는 궤도 조선소"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     },
+     {
+      "from": "mir-gas",
+      "to": "cheotdol",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "shipyard",
+      "kind": "자원",
+      "scale": 2
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "남는 질소를 어디에 쓸 것인가?",
+    "weight": "일상",
+    "options": [
+     {
+      "id": "A",
+      "label": "숨에 보내 대기를 두껍게 한다",
+      "hint": "기압이 오른다"
+     },
+     {
+      "id": "B",
+      "label": "자갈띠 거주 구역 건설에 쓴다",
+      "hint": "우주 거주가 앞당겨진다"
+     }
+    ],
+    "chosen": "B",
+    "auto": false
+   }
+  },
+  {
+   "index": 28,
+   "startDay": 19431,
+   "endDay": 20125,
+   "events": [
+    {
+     "day": 19687,
+     "kind": "사건",
+     "title": "첫 우주 태생",
+     "text": "디딤 조선소에서 처음으로 아이가 태어났다. 0.1G에서 자랄 아이를 두고 논쟁이 일었다.",
+     "sites": [
+      "shipyard"
+     ]
+    },
+    {
+     "day": 19943,
+     "kind": "결정",
+     "title": "중력 규칙",
+     "text": "어린이는 해마다 6개월 이상 1G에서 지내도록 정했다."
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 3090,
+     "children": 3793,
+     "dormant": 0,
+     "elderly": 110
+    },
+    "energyW": 1.3e+17,
+    "productionTpy": 97700000000.0,
+    "industryT": 78100000000.0,
+    "society": {
+     "cohesion": 0.81,
+     "morale": 0.83
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 4351,
+      "energyW": 50000000000000.0,
+      "industryT": 13400000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 0,
+      "energyW": 589000000000000.0,
+      "industryT": 268000000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 20000000000000.0,
+      "industryT": 8050000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 93,
+      "energyW": 1.77e+16,
+      "industryT": 10700000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 59,
+      "energyW": 2.35e+16,
+      "industryT": 16100000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 2343,
+      "energyW": 20000000000000.0,
+      "industryT": 2680000000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 5.89e+16,
+      "industryT": 2680000000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     },
+     {
+      "id": "mir-gas",
+      "name": "미르 채집 기지",
+      "body": "mir",
+      "kind": "기지",
+      "orbital": true,
+      "population": 13,
+      "energyW": 1.18e+16,
+      "industryT": 5370000000.0,
+      "note": "미르 대기에서 휘발성 물질을 걷는다"
+     },
+     {
+      "id": "sum-plant",
+      "name": "숨 공장",
+      "body": "saeter",
+      "kind": "공장",
+      "population": 31,
+      "energyW": 30000000000000.0,
+      "industryT": 5370000000.0,
+      "note": "대기 개조 '숨'의 산소 생성 시설"
+     },
+     {
+      "id": "shipyard",
+      "name": "디딤 조선소",
+      "body": "didim",
+      "kind": "조선소",
+      "orbital": true,
+      "population": 103,
+      "energyW": 1.77e+16,
+      "industryT": 13400000000.0,
+      "note": "성간 탐사선을 짓는 궤도 조선소"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     },
+     {
+      "from": "mir-gas",
+      "to": "cheotdol",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "shipyard",
+      "kind": "자원",
+      "scale": 2
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "우주 거주를 넓힐 것인가?",
+    "weight": "중대",
+    "options": [
+     {
+      "id": "A",
+      "label": "회전 거주 구역을 짓는다",
+      "hint": "우주 인구가 늘 수 있다"
+     },
+     {
+      "id": "B",
+      "label": "우주에는 일하는 사람만 둔다",
+      "hint": "새터 중심이 유지된다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 29,
+   "startDay": 20125,
+   "endDay": 20965,
+   "events": [
+    {
+     "day": 20454,
+     "kind": "사건",
+     "title": "줄어드는 개척민",
+     "text": "도착 때 깨어난 493명 가운데 약 100명만 남았다. 모두 여든을 넘겼다.",
+     "sites": [
+      "chutter"
+     ]
+    },
+    {
+     "day": 20783,
+     "kind": "추세",
+     "title": "산소 2%",
+     "text": "대기 산소가 2%를 넘었다. 아직 숨을 쉴 수는 없다.",
+     "sites": [
+      "sum-plant"
+     ]
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 3080,
+     "children": 4452,
+     "dormant": 0,
+     "elderly": 86
+    },
+    "energyW": 1.45e+17,
+    "productionTpy": 109000000000.0,
+    "industryT": 87300000000.0,
+    "society": {
+     "cohesion": 0.8,
+     "morale": 0.8
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 4740,
+      "energyW": 50000000000000.0,
+      "industryT": 15000000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 0,
+      "energyW": 658000000000000.0,
+      "industryT": 300000000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 20000000000000.0,
+      "industryT": 9000000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 97,
+      "energyW": 1.97e+16,
+      "industryT": 12000000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 62,
+      "energyW": 2.63e+16,
+      "industryT": 18000000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 2553,
+      "energyW": 20000000000000.0,
+      "industryT": 3000000000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 6.58e+16,
+      "industryT": 3000000000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     },
+     {
+      "id": "mir-gas",
+      "name": "미르 채집 기지",
+      "body": "mir",
+      "kind": "기지",
+      "orbital": true,
+      "population": 14,
+      "energyW": 1.32e+16,
+      "industryT": 6000000000.0,
+      "note": "미르 대기에서 휘발성 물질을 걷는다"
+     },
+     {
+      "id": "sum-plant",
+      "name": "숨 공장",
+      "body": "saeter",
+      "kind": "공장",
+      "population": 34,
+      "energyW": 30000000000000.0,
+      "industryT": 6000000000.0,
+      "note": "대기 개조 '숨'의 산소 생성 시설"
+     },
+     {
+      "id": "shipyard",
+      "name": "디딤 조선소",
+      "body": "didim",
+      "kind": "조선소",
+      "orbital": true,
+      "population": 118,
+      "energyW": 1.97e+16,
+      "industryT": 15000000000.0,
+      "note": "성간 탐사선을 짓는 궤도 조선소"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     },
+     {
+      "from": "mir-gas",
+      "to": "cheotdol",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "shipyard",
+      "kind": "자원",
+      "scale": 2
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "마지막 개척민들에게 무엇을 부탁할 것인가?",
+    "weight": "일상",
+    "options": [
+     {
+      "id": "A",
+      "label": "씨앗 규약 개정 위원회를 맡긴다",
+      "hint": "경험이 법에 남는다"
+     },
+     {
+      "id": "B",
+      "label": "쉬게 한다",
+      "hint": "세대 교체가 빨라진다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 30,
+   "startDay": 20965,
+   "endDay": 21769,
+   "events": [
+    {
+     "day": 21258,
+     "kind": "결정",
+     "title": "씨앗 규약 개정",
+     "text": "비가역 조치의 표결 간격을 10년에서 7년으로 줄였다."
+    },
+    {
+     "day": 21550,
+     "kind": "지구 소식",
+     "title": "다른 개척지의 답",
+     "text": "23년 전 보낸 인사에 다른 개척지가 답했다. 그쪽은 인구 2만 명이라고 한다."
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 3374,
+     "children": 4779,
+     "dormant": 0,
+     "elderly": 66
+    },
+    "energyW": 1.62e+17,
+    "productionTpy": 121000000000.0,
+    "industryT": 97100000000.0,
+    "society": {
+     "cohesion": 0.82,
+     "morale": 0.84
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 5116,
+      "energyW": 50000000000000.0,
+      "industryT": 16700000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 0,
+      "energyW": 731000000000000.0,
+      "industryT": 334000000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 20000000000000.0,
+      "industryT": 10000000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 102,
+      "energyW": 2.19e+16,
+      "industryT": 13300000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 64,
+      "energyW": 2.93e+16,
+      "industryT": 20000000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 2754,
+      "energyW": 20000000000000.0,
+      "industryT": 3340000000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 7.31e+16,
+      "industryT": 3340000000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     },
+     {
+      "id": "mir-gas",
+      "name": "미르 채집 기지",
+      "body": "mir",
+      "kind": "기지",
+      "orbital": true,
+      "population": 15,
+      "energyW": 1.46e+16,
+      "industryT": 6670000000.0,
+      "note": "미르 대기에서 휘발성 물질을 걷는다"
+     },
+     {
+      "id": "sum-plant",
+      "name": "숨 공장",
+      "body": "saeter",
+      "kind": "공장",
+      "population": 36,
+      "energyW": 30000000000000.0,
+      "industryT": 6670000000.0,
+      "note": "대기 개조 '숨'의 산소 생성 시설"
+     },
+     {
+      "id": "shipyard",
+      "name": "디딤 조선소",
+      "body": "didim",
+      "kind": "조선소",
+      "orbital": true,
+      "population": 132,
+      "energyW": 2.19e+16,
+      "industryT": 16700000000.0,
+      "note": "성간 탐사선을 짓는 궤도 조선소"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     },
+     {
+      "from": "mir-gas",
+      "to": "cheotdol",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "shipyard",
+      "kind": "자원",
+      "scale": 2
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "다른 개척지와 무엇을 나눌 것인가?",
+    "weight": "일상",
+    "options": [
+     {
+      "id": "A",
+      "label": "설계도와 생태 기록을 나눈다",
+      "hint": "서로 빨라진다"
+     },
+     {
+      "id": "B",
+      "label": "인사만 주고받는다",
+      "hint": "조심스럽다"
+     }
+    ],
+    "chosen": "A",
+    "auto": false
+   }
+  },
+  {
+   "index": 31,
+   "startDay": 21769,
+   "endDay": 22646,
+   "events": [
+    {
+     "day": 21915,
+     "kind": "개입",
+     "title": "관전자의 방향 개입",
+     "text": "관전자가 '새터 기후 안정'을 지시했다. 숨의 속도를 10년 동안 늦춘다.",
+     "sites": [
+      "sum-plant"
+     ]
+    },
+    {
+     "day": 22353,
+     "kind": "사건",
+     "title": "첫 비구름",
+     "text": "숨 이후 처음으로 거대한 비구름대가 생겼다. 물마루가 3주 동안 비에 잠겼다.",
+     "sites": [
+      "mulmaru"
+     ],
+     "roll": {
+      "category": "반반",
+      "value": 0.52,
+      "result": "실패"
+     }
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 3798,
+     "children": 5046,
+     "dormant": 0,
+     "elderly": 50
+    },
+    "energyW": 1.82e+17,
+    "productionTpy": 136000000000.0,
+    "industryT": 109000000000.0,
+    "society": {
+     "cohesion": 0.78,
+     "morale": 0.79
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 5538,
+      "energyW": 50000000000000.0,
+      "industryT": 18700000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 0,
+      "energyW": 821000000000000.0,
+      "industryT": 374000000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 20000000000000.0,
+      "industryT": 11200000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 106,
+      "energyW": 2.46e+16,
+      "industryT": 15000000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 68,
+      "energyW": 3.28e+16,
+      "industryT": 22500000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 2982,
+      "energyW": 20000000000000.0,
+      "industryT": 3740000000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 8.21e+16,
+      "industryT": 3740000000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     },
+     {
+      "id": "mir-gas",
+      "name": "미르 채집 기지",
+      "body": "mir",
+      "kind": "기지",
+      "orbital": true,
+      "population": 15,
+      "energyW": 1.64e+16,
+      "industryT": 7490000000.0,
+      "note": "미르 대기에서 휘발성 물질을 걷는다"
+     },
+     {
+      "id": "sum-plant",
+      "name": "숨 공장",
+      "body": "saeter",
+      "kind": "공장",
+      "population": 38,
+      "energyW": 30000000000000.0,
+      "industryT": 7490000000.0,
+      "note": "대기 개조 '숨'의 산소 생성 시설"
+     },
+     {
+      "id": "shipyard",
+      "name": "디딤 조선소",
+      "body": "didim",
+      "kind": "조선소",
+      "orbital": true,
+      "population": 147,
+      "energyW": 2.46e+16,
+      "industryT": 18700000000.0,
+      "note": "성간 탐사선을 짓는 궤도 조선소"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     },
+     {
+      "from": "mir-gas",
+      "to": "cheotdol",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "shipyard",
+      "kind": "자원",
+      "scale": 2
+     }
+    ]
+   },
+   "model": "샘플(수작성)",
+   "choice": {
+    "question": "물마루를 어떻게 할 것인가?",
+    "weight": "중대",
+    "options": [
+     {
+      "id": "A",
+      "label": "고지대로 옮긴다",
+      "hint": "안전하지만 연구 시설을 다시 지어야 한다"
+     },
+     {
+      "id": "B",
+      "label": "방파제를 쌓고 머문다",
+      "hint": "비용이 크지만 마을이 남는다"
+     }
+    ],
+    "chosen": "B",
+    "auto": false
+   }
+  },
+  {
+   "index": 32,
+   "startDay": 22646,
+   "endDay": 23376,
+   "events": [
+    {
+     "day": 22901,
+     "kind": "이정표",
+     "title": "오존층 형성",
+     "text": "새터 상공에 얇은 오존층이 생겼다. 자외선이 절반으로 줄었다.",
+     "sites": [
+      "sum-plant"
+     ]
+    },
+    {
+     "day": 23193,
+     "kind": "사건",
+     "title": "맨손의 바다",
+     "text": "물마루 아이들이 보호복 없이 바닷물에 손을 담갔다. 아직 마스크는 벗을 수 없다.",
+     "sites": [
+      "mulmaru"
+     ]
+    }
+   ],
+   "endState": {
+    "population": {
+     "adults": 4267,
+     "children": 5167,
+     "dormant": 0,
+     "elderly": 39
+    },
+    "energyW": 2e+17,
+    "productionTpy": 150000000000.0,
+    "industryT": 120000000000.0,
+    "society": {
+     "cohesion": 0.85,
+     "morale": 0.9
+    },
+    "sites": [
+     {
+      "id": "chutter",
+      "name": "첫터",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 5900,
+      "energyW": 50000000000000.0,
+      "industryT": 20600000000.0,
+      "note": "첫 거주지. 북반구 해안 대지"
+     },
+     {
+      "id": "mothership",
+      "name": "씨앗호 모선",
+      "body": "saeter",
+      "kind": "정거장",
+      "orbital": true,
+      "population": 0,
+      "energyW": 904000000000000.0,
+      "industryT": 412000000.0,
+      "note": "개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"
+     },
+     {
+      "id": "seonyeok",
+      "name": "서녘",
+      "body": "saeter",
+      "kind": "광산",
+      "population": 0,
+      "energyW": 20000000000000.0,
+      "industryT": 12400000000.0,
+      "note": "드론 전용 황화물 광산"
+     },
+     {
+      "id": "didim-base",
+      "name": "디딤 기지",
+      "body": "didim",
+      "kind": "기지",
+      "population": 110,
+      "energyW": 2.71e+16,
+      "industryT": 16500000000.0,
+      "note": "질량투사기로 자재를 궤도에 올린다"
+     },
+     {
+      "id": "cheotdol",
+      "name": "첫돌",
+      "body": "gravel",
+      "kind": "광산",
+      "population": 70,
+      "energyW": 3.62e+16,
+      "industryT": 24700000000.0,
+      "note": "자갈띠 안쪽 금속 소행성의 자기복제 광산"
+     },
+     {
+      "id": "mulmaru",
+      "name": "물마루",
+      "body": "saeter",
+      "kind": "거주지",
+      "population": 3177,
+      "energyW": 20000000000000.0,
+      "industryT": 4120000000.0,
+      "note": "바닷가 연구 마을"
+     },
+     {
+      "id": "bulssi-solar",
+      "name": "불씨 집광 기지",
+      "body": "bulssi",
+      "kind": "발전소",
+      "population": 0,
+      "energyW": 9.04e+16,
+      "industryT": 4120000000.0,
+      "note": "불씨 표면의 집광 발전과 전력 송신"
+     },
+     {
+      "id": "mir-gas",
+      "name": "미르 채집 기지",
+      "body": "mir",
+      "kind": "기지",
+      "orbital": true,
+      "population": 16,
+      "energyW": 1.81e+16,
+      "industryT": 8250000000.0,
+      "note": "미르 대기에서 휘발성 물질을 걷는다"
+     },
+     {
+      "id": "sum-plant",
+      "name": "숨 공장",
+      "body": "saeter",
+      "kind": "공장",
+      "population": 40,
+      "energyW": 30000000000000.0,
+      "industryT": 8250000000.0,
+      "note": "대기 개조 '숨'의 산소 생성 시설"
+     },
+     {
+      "id": "shipyard",
+      "name": "디딤 조선소",
+      "body": "didim",
+      "kind": "조선소",
+      "orbital": true,
+      "population": 160,
+      "energyW": 2.71e+16,
+      "industryT": 20600000000.0,
+      "note": "성간 탐사선을 짓는 궤도 조선소"
+     }
+    ],
+    "flows": [
+     {
+      "from": "seonyeok",
+      "to": "chutter",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "didim-base",
+      "to": "mothership",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "didim-base",
+      "kind": "자원",
+      "scale": 2
+     },
+     {
+      "from": "chutter",
+      "to": "mulmaru",
+      "kind": "사람",
+      "scale": 1
+     },
+     {
+      "from": "bulssi-solar",
+      "to": "didim-base",
+      "kind": "에너지",
+      "scale": 2
+     },
+     {
+      "from": "mir-gas",
+      "to": "cheotdol",
+      "kind": "자원",
+      "scale": 1
+     },
+     {
+      "from": "cheotdol",
+      "to": "shipyard",
+      "kind": "자원",
+      "scale": 2
+     }
+    ]
+   },
+   "model": "샘플(수작성)"
+  }
+ ],
+ "ending": {
+  "type": "샘플 끝",
+  "title": "오존의 해",
+  "text": "도착 64년 만에 새터 하늘에 오존층이 생겼다. 이 샘플은 여기서 끝나지만, 이야기는 마스크를 벗는 날을 향해 이어진다."
+ }
+}
