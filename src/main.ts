@@ -2,7 +2,7 @@ import './styles.css';
 import sample from './data/sample-keiron.json';
 import type { PlayRecord } from './core/types';
 import { installGlobalErrorLogging, log } from './core/log';
-import { applyFontScale, loadSettings } from './core/settings';
+import { applyFontScale, loadSettings, saveSettings } from './core/settings';
 import { validateRecord } from './core/validate';
 import { VERSION } from './version';
 import { mountTitle } from './ui/titleScreen';
@@ -46,10 +46,20 @@ function go(screen: 'title' | 'continue', ...args: unknown[]): void {
   }
 }
 
-function play(rec: PlayRecord): void {
+function play(rec: PlayRecord, initialDay?: number): void {
   cleanup();
-  log.info('app', '화면: game', { game: rec.id });
-  cleanup = mountGameScreen(root, { record: rec, onExit: () => go('title') });
+  log.info('app', '화면: game', { game: rec.id, layout: loadSettings().screenLayout });
+  cleanup = mountGameScreen(root, {
+    record: rec,
+    initialDay,
+    onExit: () => go('title'),
+    onSwitchLayout: (day) => {
+      const st = loadSettings();
+      saveSettings({ ...st, screenLayout: st.screenLayout === '3d' ? 'line' : '3d' });
+      cleanup = () => {};
+      play(rec, day);
+    },
+  });
 }
 
 go('title');

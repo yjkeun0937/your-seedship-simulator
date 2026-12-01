@@ -52,6 +52,10 @@ export function openSettings(opts: { inGame?: boolean; onChange?: (s: Settings) 
     ),
     section(
       '화면',
+      h('div', { class: 'field' }, h('span', { class: 'field-label' }, '항성계 화면'),
+        radio('layout', '3d', st.screenLayout, '3D (0.1.3)', (v) => { st.screenLayout = v; save(); }),
+        radio('layout', 'line', st.screenLayout, '일직선 (0.1.2)', (v) => { st.screenLayout = v; save(); })),
+      opts.inGame ? h('p', { class: 'note' }, '항성계 화면은 메뉴의 ‘화면 바꾸기’로 바로 바꿀 수 있다.') : null,
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, '기본 배속'),
         radio('spd', 1, st.defaultSpeed, '1배', (v) => { st.defaultSpeed = v; save(); }),
         radio('spd', 2, st.defaultSpeed, '2배', (v) => { st.defaultSpeed = v; save(); }),

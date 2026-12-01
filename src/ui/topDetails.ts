@@ -62,7 +62,7 @@ export function populationDetail(tl: Timeline, day: number): string {
     <tr><td>자연 출생</td><td class="up">+${fmtInt(natural)}</td></tr>
     <tr><td>동면 해제</td><td class="up">+${fmtInt(thawed)}</td></tr>
     <tr><td>사망</td><td class="down">−${fmtInt(deaths)}</td></tr>
-    <tr class="sum"><td>깨어 있는 인구 증감</td><td>${fmtDelta(now.awake - before.awake)}</td></tr>
+    <tr class="tot-row"><td>깨어 있는 인구 증감</td><td>${fmtDelta(now.awake - before.awake)}</td></tr>
   </table>
   <div class="tip-sub">최근 ${span.toFixed(span < 1 ? 1 : 0)}년 추이</div>${sparkline(series)}
   <div class="tip-desc">도착 이후 누적: 출생 ${fmtInt(now.vital.birthsWomb + now.vital.birthsNatural)}명, 사망 ${fmtInt(now.vital.deaths)}명</div>`;

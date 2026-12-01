@@ -1,0 +1,868 @@
+// 3D 항성계 화면(0.1.3)
+// - 시점은 고정(회전·기울이기 없음). 휠로 확대·축소, 가운데 버튼 또는 양쪽 버튼을 누른 채 끌어 이동.
+//   터치는 한 손가락 끌기로 이동, 두 손가락으로 확대·축소.
+// - 천체는 공전하지 않고 처음 배치한 자리에 머문다. 자전만 한다.
+// - 소행성대는 작은 알갱이 띠와, 기지가 들어설 수 있는 '큰 소행성'을 따로 그린다.
+// - 이동 화살표: 축소(천체계 사이) / 중간(한 행성계 안) / 확대(숨김). 켜고 끌 수 있다.
+// - 천체·구조물을 누르면 선택을 알린다(정보 상자는 게임 화면이 그린다).
+
+import * as THREE from 'three';
+import type { Body, PlayRecord, Site } from '../../core/types';
+import type { Snapshot } from '../../core/timeline';
+import { deriveFlows, lineBodyId } from '../../core/flows';
+import { fmtPower, fmtTons, h, s } from '../dom';
+import { FLOW_COLOR, SITE_ICON } from '../icons';
+import { esc, hideTip, showTip } from '../tooltip';
+import { drawArrows, type ArrowSpec, type ScreenNode } from './arrows';
+import { bandsTexture, glowTexture, iconTexture, oceanTexture, ringTexture, rockyTexture, starTexture } from './textures';
+
+export type Selection =
+  | { type: 'star' }
+  | { type: 'body'; id: string }
+  | { type: 'moon'; id: string }
+  | { type: 'feature'; body: string; id: string }
+  | { type: 'site'; id: string };
+
+const ELEV = (28 * Math.PI) / 180; // 시선이 평면과 이루는 각
+const FOV = 36;
+const STAR_R = 3;
+const HOUSE = 'M4 20V10l8-6 8 6v10H4z M10 20v-6h4v6';
+
+type ArrowMode = 'far' | 'mid' | 'near';
+
+interface SysInfo {
+  id: string; // 선 위 천체 id
+  center: THREE.Vector3;
+  radius: number; // 행성계 경계(월드)
+}
+
+export interface View3DOptions {
+  onSelect: (sel: Selection | null) => void;
+}
+
+export class SystemView3D {
+  readonly el: HTMLDivElement;
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera: THREE.PerspectiveCamera;
+  private overlay: SVGSVGElement;
+  private arrowLayer: SVGGElement;
+  private labels: HTMLDivElement;
+  private ro: ResizeObserver;
+  private raf = 0;
+  private W = 800;
+  private H = 500;
+  private target = new THREE.Vector3();
+  private dist = 120;
+  private fitted = false;
+  private snap: Snapshot | null = null;
+  private arrowsOn = true;
+  private dirty = true; // 화살표·이름표를 다시 계산할 때
+  private lastArrow = 0;
+  private lastT = performance.now();
+
+  private bodyPos = new Map<string, THREE.Vector3>(); // 천체(위성 포함) 중심
+  private bodyR = new Map<string, number>(); // 보이는 반지름(월드)
+  private featurePos = new Map<string, THREE.Vector3>(); // `${body}/${feature}`
+  private sitePos = new Map<string, THREE.Vector3>();
+  private systems: SysInfo[] = [];
+  private spinners: { obj: THREE.Object3D; ax: number; ay: number }[] = [];
+  private pickables: THREE.Object3D[] = [];
+  private siteGroup = new THREE.Group();
+  private siteKey = '';
+  private selRing: THREE.Sprite;
+  private selected: Selection | null = null;
+  private labelEls: { el: HTMLSpanElement; pos: THREE.Vector3; minMode: ArrowMode; offset: number }[] = [];
+  private iconCache = new Map<string, THREE.CanvasTexture>();
+  private siteSprites: { sp: THREE.Sprite; base: number; surface: boolean }[] = [];
+  private mode: ArrowMode = 'far';
+  private readonly onKey = (e: KeyboardEvent) => this.key(e);
+
+  constructor(private rec: PlayRecord, private opts: View3DOptions) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    this.renderer.setClearColor(0x02040a);
+    this.camera = new THREE.PerspectiveCamera(FOV, 1.6, 0.05, 3000);
+    this.overlay = s('svg', { class: 'arrow-overlay' });
+    this.overlay.innerHTML = `<defs><marker id="m-arrow3d" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker></defs>`;
+    this.arrowLayer = s('g');
+    this.overlay.append(this.arrowLayer);
+    this.labels = h('div', { class: 'label-layer' });
+    this.el = h('div', { class: 'system3d' }, this.renderer.domElement, this.overlay, this.labels);
+
+    this.selRing = new THREE.Sprite(new THREE.SpriteMaterial({ map: ringTexture(), transparent: true, opacity: 0.75, depthTest: false }));
+    this.selRing.visible = false;
+    this.selRing.renderOrder = 10;
+
+    this.build();
+    this.bindInput();
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(this.el);
+    document.addEventListener('keydown', this.onKey);
+    this.raf = requestAnimationFrame((t) => this.frame(t));
+  }
+
+  destroy(): void {
+    cancelAnimationFrame(this.raf);
+    this.ro.disconnect();
+    document.removeEventListener('keydown', this.onKey);
+    hideTip();
+    this.renderer.dispose();
+    this.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose?.();
+      const mat = m.material as THREE.Material | THREE.Material[] | undefined;
+      if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
+      else mat?.dispose?.();
+    });
+  }
+
+  setArrows(on: boolean): void {
+    this.arrowsOn = on;
+    this.dirty = true;
+  }
+
+  select(sel: Selection | null): void {
+    this.selected = sel;
+    this.placeSelRing();
+  }
+
+  update(snap: Snapshot): void {
+    this.snap = snap;
+    const key = snap.sites.map((x) => x.id).join(',');
+    if (key !== this.siteKey) {
+      this.siteKey = key;
+      this.buildSites(snap.sites);
+    }
+    if (performance.now() - this.lastArrow > 150) this.dirty = true;
+  }
+
+  // ---------------------------------------------------------------- 장면 만들기
+  private build(): void {
+    const sc = this.scene;
+    sc.add(new THREE.AmbientLight(0xffffff, 0.75));
+    const sun = new THREE.PointLight(0xfff1d6, 2.2, 0, 0);
+    sc.add(sun);
+
+    // 먼 별
+    const sg = new THREE.BufferGeometry();
+    const n = 1400;
+    const arr = new Float32Array(n * 3);
+    let seed = 11;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < n; i++) {
+      const u = rnd() * 2 - 1;
+      const th = rnd() * Math.PI * 2;
+      const r = 900;
+      arr[i * 3] = Math.sqrt(1 - u * u) * Math.cos(th) * r;
+      arr[i * 3 + 1] = u * r;
+      arr[i * 3 + 2] = Math.sqrt(1 - u * u) * Math.sin(th) * r;
+    }
+    sg.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    sc.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0x9fb3d1, size: 1.6, sizeAttenuation: false })));
+
+    // 항성
+    const star = new THREE.Mesh(new THREE.SphereGeometry(STAR_R, 48, 32), new THREE.MeshBasicMaterial({ map: starTexture(this.rec.system.star.name) }));
+    star.userData.sel = { type: 'star' } satisfies Selection;
+    star.userData.name = this.rec.system.star.name;
+    sc.add(star);
+    this.spinners.push({ obj: star, ax: 0, ay: 0.03 });
+    this.pickables.push(star);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture('rgba(255,214,110,0.9)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    glow.scale.set(STAR_R * 4.2, STAR_R * 4.2, 1);
+    sc.add(glow);
+    this.bodyPos.set('__star', new THREE.Vector3());
+    this.bodyR.set('__star', STAR_R);
+    this.addLabel(this.rec.system.star.name, new THREE.Vector3(0, -STAR_R, 0), 'far', 14);
+
+    // 궤도 반지름: 로그 거리 + 최소 간격
+    const line = this.rec.system.bodies.filter((b) => b.kind !== '위성').sort((a, b) => orbitAU(a) - orbitAU(b));
+    const radius = (au: number) => 9 + 9.5 * Math.log(au / 0.18);
+    let prevOuter = STAR_R + 5;
+    const orbitR = new Map<string, number>();
+    const beltRange = new Map<string, [number, number]>();
+    for (const b of line) {
+      if (b.orbitRangeAU) {
+        let r0 = radius(b.orbitRangeAU[0]);
+        let r1 = radius(b.orbitRangeAU[1]);
+        if (r0 < prevOuter + 4) {
+          const d = prevOuter + 4 - r0;
+          r0 += d;
+          r1 += d;
+        }
+        beltRange.set(b.id, [r0, r1]);
+        orbitR.set(b.id, (r0 + r1) / 2);
+        prevOuter = r1;
+      } else {
+        const r = Math.max(radius(orbitAU(b)), prevOuter + (b.kind === '가스 행성' ? 8 : 6.5));
+        orbitR.set(b.id, r);
+        prevOuter = r + 2.5;
+      }
+    }
+
+    // 각도: 황금각으로 흩어 놓아 서로 겹치지 않게
+    const golden = (137.5 * Math.PI) / 180;
+    let ang = (-28 * Math.PI) / 180;
+    for (const b of line) {
+      const r = orbitR.get(b.id)!;
+      this.addOrbit(r, 0x4a6fd6, 0.75);
+      if (b.kind === '소행성대') {
+        this.buildBelt(b, beltRange.get(b.id)!, ang);
+      } else {
+        const p = new THREE.Vector3(Math.cos(ang) * r, 0, Math.sin(ang) * r);
+        this.buildPlanet(b, p);
+      }
+      ang += golden;
+    }
+    sc.add(this.siteGroup, this.selRing);
+  }
+
+  private addOrbit(r: number, color: number, opacity: number, center = new THREE.Vector3(), dashed = false): void {
+    const pts: THREE.Vector3[] = [];
+    const n = Math.max(64, Math.round(r * 8));
+    for (let i = 0; i <= n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      pts.push(new THREE.Vector3(center.x + Math.cos(a) * r, center.y, center.z + Math.sin(a) * r));
+    }
+    const g = new THREE.BufferGeometry().setFromPoints(pts);
+    const m = dashed
+      ? new THREE.LineDashedMaterial({ color, transparent: true, opacity, dashSize: r * 0.12, gapSize: r * 0.08 })
+      : new THREE.LineBasicMaterial({ color, transparent: true, opacity });
+    const l = new THREE.Line(g, m);
+    if (dashed) l.computeLineDistances();
+    this.scene.add(l);
+  }
+
+  private planetRadius(b: Body): number {
+    switch (b.kind) {
+      case '가스 행성':
+        return 2.1;
+      case '얼음 행성':
+        return 1.6;
+      case '위성':
+        return 0.32;
+      default:
+        return b.habitable ? 1.1 : 0.85;
+    }
+  }
+
+  private planetMaterial(b: Body): THREE.Material {
+    let map: THREE.Texture;
+    if (b.habitable) map = oceanTexture(b.id);
+    else if (b.kind === '가스 행성') map = bandsTexture(b.id, ['#f1d3a1', '#d9a46a', '#c98a52', '#ead1a8', '#b9784a']);
+    else if (b.kind === '얼음 행성') map = bandsTexture(b.id, ['#bfe6ee', '#8fc8dc', '#a7d8e6', '#6fa9c0']);
+    else map = rockyTexture(b.id, b.kind === '위성' ? '#a7a39d' : '#b09e8a');
+    return new THREE.MeshLambertMaterial({ map });
+  }
+
+  private buildPlanet(b: Body, p: THREE.Vector3): void {
+    const R = this.planetRadius(b);
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(R, 40, 28), this.planetMaterial(b));
+    mesh.position.copy(p);
+    mesh.rotation.z = 0.2;
+    mesh.userData.sel = { type: 'body', id: b.id } satisfies Selection;
+    mesh.userData.name = b.name;
+    this.scene.add(mesh);
+    this.spinners.push({ obj: mesh, ax: 0, ay: b.kind === '가스 행성' ? 0.35 : 0.18 });
+    this.pickables.push(mesh);
+    this.bodyPos.set(b.id, p.clone());
+    this.bodyR.set(b.id, R);
+    this.addLabel(b.name, p.clone().add(new THREE.Vector3(0, -R, 0)), 'far', 12);
+
+    // 위성
+    const moons = this.rec.system.bodies.filter((m) => m.parent === b.id);
+    const moonOrbit = R * 2.4;
+    moons.forEach((m, i) => {
+      const a = (-35 + i * 70) * (Math.PI / 180);
+      const mp = p.clone().add(new THREE.Vector3(Math.cos(a) * moonOrbit, 0, Math.sin(a) * moonOrbit));
+      this.addOrbit(moonOrbit, 0x6f8fe0, 0.55, p);
+      const mr = this.planetRadius(m);
+      const mm = new THREE.Mesh(new THREE.SphereGeometry(mr, 24, 16), this.planetMaterial(m));
+      mm.position.copy(mp);
+      mm.userData.sel = { type: 'moon', id: m.id } satisfies Selection;
+      mm.userData.name = m.name;
+      this.scene.add(mm);
+      this.spinners.push({ obj: mm, ax: 0, ay: 0.1 });
+      this.pickables.push(mm);
+      this.bodyPos.set(m.id, mp);
+      this.bodyR.set(m.id, mr);
+      this.addLabel(m.name, mp.clone().add(new THREE.Vector3(0, -mr, 0)), 'mid', 10);
+    });
+    // 위성이 있는 행성계는 흰 점선 경계를 두른다
+    if (moons.length) this.addOrbit(R * 3.1, 0xdfe6f2, 0.8, p, true);
+    this.systems.push({ id: b.id, center: p.clone(), radius: R * 3.1 });
+  }
+
+  private buildBelt(b: Body, [r0, r1]: [number, number], baseAng: number): void {
+    // 띠 경계선
+    this.addOrbit(r0, 0x4a6fd6, 0.45);
+    this.addOrbit(r1, 0x4a6fd6, 0.45);
+    // 알갱이
+    const n = 3200;
+    const arr = new Float32Array(n * 3);
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < n; i++) {
+      const a = rnd() * Math.PI * 2;
+      const r = r0 + (r1 - r0) * (0.5 + (rnd() - 0.5) * (rnd() + 0.3));
+      arr[i * 3] = Math.cos(a) * r;
+      arr[i * 3 + 1] = (rnd() - 0.5) * 0.5;
+      arr[i * 3 + 2] = Math.sin(a) * r;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    const belt = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xbfb6a8, size: 0.13, sizeAttenuation: true }));
+    this.scene.add(belt);
+    this.spinners.push({ obj: belt, ax: 0, ay: 0.004 });
+
+    // 큰 소행성: 띠 위에 고르게
+    const feats = b.features ?? [];
+    const sizes = [0.7, 0.8, 1.05, 0.72, 0.85];
+    feats.forEach((f, i) => {
+      const a = baseAng + (i / Math.max(1, feats.length)) * Math.PI * 2;
+      const r = (r0 + r1) / 2 + (i % 2 ? 0.5 : -0.5);
+      const p = new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r);
+      const R = sizes[i % sizes.length];
+      const geo = new THREE.IcosahedronGeometry(R, 1);
+      const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+      let sd = i * 31 + 5;
+      const rr = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+      for (let k = 0; k < pos.count; k++) {
+        const v = new THREE.Vector3().fromBufferAttribute(pos, k);
+        v.multiplyScalar(0.8 + rr() * 0.4);
+        if (f.name.includes('긴')) v.x *= 1.7;
+        pos.setXYZ(k, v.x, v.y, v.z);
+      }
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: f.desc.includes('탄소') ? 0x6f665e : 0xa39886, flatShading: true }));
+      mesh.position.copy(p);
+      mesh.userData.sel = { type: 'feature', body: b.id, id: f.id } satisfies Selection;
+      mesh.userData.name = `${f.name} (${f.kind})`;
+      this.scene.add(mesh);
+      this.spinners.push({ obj: mesh, ax: 0.2 + i * 0.05, ay: 0.3 });
+      this.pickables.push(mesh);
+      this.featurePos.set(`${b.id}/${f.id}`, p);
+      this.bodyR.set(`${b.id}/${f.id}`, R);
+      this.addLabel(f.name, p.clone().add(new THREE.Vector3(0, -R, 0)), 'mid', 10);
+    });
+    // 띠 자체의 이름은 첫 큰 소행성 쪽 바깥에
+    const la = baseAng;
+    this.addLabel(b.name, new THREE.Vector3(Math.cos(la) * (r1 + 1.2), 0, Math.sin(la) * (r1 + 1.2)), 'far', 12);
+    // 띠의 대표 위치: 시설이 있는 큰 소행성(없으면 첫 번째)
+    const p0 = this.featurePos.get(`${b.id}/${feats[0]?.id}`) ?? new THREE.Vector3(Math.cos(la) * ((r0 + r1) / 2), 0, Math.sin(la) * ((r0 + r1) / 2));
+    this.bodyPos.set(b.id, p0.clone());
+    this.bodyR.set(b.id, 0.6);
+    this.systems.push({ id: b.id, center: p0.clone(), radius: 2.2 });
+  }
+
+  /** 시설 표시(시설 목록이 바뀔 때마다 다시 만든다) */
+  private buildSites(sites: Site[]): void {
+    this.siteGroup.clear();
+    this.siteSprites = [];
+    this.pickables = this.pickables.filter((o) => o.userData.sel?.type !== 'site');
+    this.sitePos.clear();
+    const camDir = new THREE.Vector3(0, Math.sin(ELEV), Math.cos(ELEV)).normalize();
+    const right = new THREE.Vector3(1, 0, 0);
+    const up = new THREE.Vector3().crossVectors(camDir, right).normalize().negate();
+
+    const byLine = new Map<string, Site[]>();
+    for (const st of sites) {
+      const lb = lineBodyId(this.rec, st.body);
+      if (!byLine.has(lb)) byLine.set(lb, []);
+      byLine.get(lb)!.push(st);
+    }
+    for (const [lb, list] of byLine) {
+      const center = this.bodyPos.get(lb);
+      if (!center) continue;
+      const R = this.bodyR.get(lb) ?? 1;
+      const body = this.rec.system.bodies.find((b) => b.id === lb)!;
+      // 표면 시설: 카메라를 향한 반구 위에 핀
+      const surface = list.filter((st) => st.body === lb && !st.orbital && !st.feature);
+      surface.forEach((st, i) => {
+        const phi = (i / Math.max(1, surface.length)) * Math.PI * 2 + 0.6;
+        const spread = surface.length > 1 ? 0.55 : 0;
+        const dir = camDir.clone().add(right.clone().multiplyScalar(Math.cos(phi) * spread)).add(up.clone().multiplyScalar(Math.sin(phi) * spread)).normalize();
+        const p = center.clone().add(dir.multiplyScalar(R * 1.02));
+        this.addSiteSprite(st, p, R * 0.42, true);
+      });
+      // 궤도 시설(행성 궤도): 행성 오른쪽에 나란히
+      const orbital = list.filter((st) => st.body === lb && st.orbital);
+      orbital.forEach((st, i) => {
+        const p = center.clone().add(new THREE.Vector3(R * 1.75 + i * R * 0.75, 0, 0));
+        this.addSiteSprite(st, p, R * 0.55, false);
+      });
+      // 위성 시설: 위성 옆
+      const moonSites = list.filter((st) => st.body !== lb && !st.feature);
+      const perMoon = new Map<string, number>();
+      for (const st of moonSites) {
+        const mp = this.bodyPos.get(st.body);
+        if (!mp) continue;
+        const k = perMoon.get(st.body) ?? 0;
+        perMoon.set(st.body, k + 1);
+        const mr = this.bodyR.get(st.body) ?? 0.3;
+        const p = mp.clone().add(new THREE.Vector3(mr * 2.2 + k * 0.75, st.orbital ? 0.5 : 0.1, 0));
+        this.addSiteSprite(st, p, 0.6, false);
+      }
+      // 큰 소행성 시설
+      const featSites = list.filter((st) => st.feature);
+      for (const st of featSites) {
+        const fp = this.featurePos.get(`${st.body}/${st.feature}`);
+        if (!fp) continue;
+        const fr = this.bodyR.get(`${st.body}/${st.feature}`) ?? 0.5;
+        this.addSiteSprite(st, fp.clone().add(new THREE.Vector3(fr * 1.9, 0.2, 0)), 0.6, false);
+      }
+      // 소행성대인데 큰 소행성이 정해지지 않은 시설
+      if (body.kind === '소행성대') {
+        list.filter((st) => !st.feature).forEach((st, i) => this.addSiteSprite(st, center.clone().add(new THREE.Vector3(1.4 + i * 0.7, 0.2, 0)), 0.6, false));
+      }
+    }
+    this.dirty = true;
+    this.placeSelRing();
+  }
+
+  private addSiteSprite(st: Site, p: THREE.Vector3, size: number, surface: boolean): void {
+    const path = surface && st.kind === '거주지' ? HOUSE : SITE_ICON[st.kind];
+    const key = `${st.kind}|${surface}`;
+    let tex = this.iconCache.get(key);
+    if (!tex) {
+      tex = iconTexture(path, surface ? '#e6f3ff' : '#cfe3ff', surface ? '#173f63' : '#132036', surface ? '#6fb8e6' : '#3a6aa8');
+      this.iconCache.set(key, tex);
+    }
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: !surface }));
+    sp.position.copy(p);
+    sp.scale.set(size, size, 1);
+    sp.renderOrder = surface ? 5 : 3;
+    sp.userData.sel = { type: 'site', id: st.id } satisfies Selection;
+    sp.userData.name = `${st.name} (${st.kind})`;
+    this.siteGroup.add(sp);
+    this.siteSprites.push({ sp, base: size, surface });
+    this.pickables.push(sp);
+    this.sitePos.set(st.id, p.clone());
+  }
+
+  private addLabel(text: string, pos: THREE.Vector3, minMode: ArrowMode, offset: number): void {
+    const el = h('span', { class: `label3d m-${minMode}` }, text);
+    this.labels.append(el);
+    this.labelEls.push({ el, pos, minMode, offset });
+  }
+
+  // ---------------------------------------------------------------- 카메라
+  private resize(): void {
+    const r = this.el.getBoundingClientRect();
+    if (r.width < 10 || r.height < 10) return;
+    this.W = r.width;
+    this.H = r.height;
+    this.renderer.setSize(this.W, this.H, false);
+    this.camera.aspect = this.W / this.H;
+    this.camera.updateProjectionMatrix();
+    this.overlay.setAttribute('viewBox', `0 0 ${this.W} ${this.H}`);
+    if (!this.fitted) {
+      this.fitted = true;
+      this.fit();
+    }
+    this.dirty = true;
+  }
+
+  fit(): void {
+    let maxR = 10;
+    for (const p of this.bodyPos.values()) maxR = Math.max(maxR, p.length() + 3);
+    const tanH = Math.tan(((FOV / 2) * Math.PI) / 180);
+    const byW = maxR / (tanH * this.camera.aspect);
+    const byH = (maxR * Math.sin(ELEV) + 4) / tanH;
+    this.dist = Math.max(byW, byH) * 1.08;
+    this.target.set(0, 0, 0);
+    this.applyCamera();
+  }
+
+  private applyCamera(): void {
+    this.dist = Math.max(2.2, Math.min(400, this.dist));
+    const lim = 80;
+    this.target.x = Math.max(-lim, Math.min(lim, this.target.x));
+    this.target.z = Math.max(-lim, Math.min(lim, this.target.z));
+    this.camera.position.set(this.target.x, this.dist * Math.sin(ELEV), this.target.z + this.dist * Math.cos(ELEV));
+    this.camera.lookAt(this.target);
+    this.camera.updateMatrixWorld();
+    this.dirty = true;
+  }
+
+  private planePoint(cx: number, cy: number): THREE.Vector3 | null {
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2((cx / this.W) * 2 - 1, -(cy / this.H) * 2 + 1), this.camera);
+    const p = new THREE.Vector3();
+    return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p) ? p : null;
+  }
+
+  zoomAt(f: number, cx = this.W / 2, cy = this.H / 2): void {
+    const before = this.planePoint(cx, cy);
+    this.dist *= f;
+    this.applyCamera();
+    const after = this.planePoint(cx, cy);
+    if (before && after) {
+      this.target.add(before.sub(after));
+      this.applyCamera();
+    }
+  }
+
+  private panBy(x0: number, y0: number, x1: number, y1: number): void {
+    const a = this.planePoint(x0, y0);
+    const b = this.planePoint(x1, y1);
+    if (a && b) {
+      this.target.add(a.sub(b));
+      this.applyCamera();
+    }
+  }
+
+  private key(e: KeyboardEvent): void {
+    if (document.querySelector('.modal-back')) return;
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+    const step = 60;
+    if (e.key === '=' || e.key === '+') this.zoomAt(1 / 1.3);
+    else if (e.key === '-' || e.key === '_') this.zoomAt(1.3);
+    else if (e.key === '0') this.fit();
+    else if (e.key === 'ArrowLeft') this.panBy(this.W / 2, this.H / 2, this.W / 2 + step, this.H / 2);
+    else if (e.key === 'ArrowRight') this.panBy(this.W / 2, this.H / 2, this.W / 2 - step, this.H / 2);
+    else if (e.key === 'ArrowUp') this.panBy(this.W / 2, this.H / 2, this.W / 2, this.H / 2 + step);
+    else if (e.key === 'ArrowDown') this.panBy(this.W / 2, this.H / 2, this.W / 2, this.H / 2 - step);
+    else return;
+    e.preventDefault();
+  }
+
+  private bindInput(): void {
+    const el = this.renderer.domElement;
+    const local = (e: { clientX: number; clientY: number }) => {
+      const r = el.getBoundingClientRect();
+      return [e.clientX - r.left, e.clientY - r.top] as const;
+    };
+    el.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        const [x, y] = local(e);
+        this.zoomAt(Math.exp(e.deltaY * 0.0012), x, y);
+      },
+      { passive: false },
+    );
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    el.addEventListener('mousedown', (e) => {
+      if (e.button === 1) e.preventDefault(); // 가운데 버튼 자동 스크롤 막기
+    });
+
+    const touches = new Map<number, { x: number; y: number }>();
+    let panning = false;
+    let moved = 0;
+    let downBtn = -1;
+    let last: [number, number] = [0, 0];
+    let pinch = 0;
+    el.addEventListener('pointerdown', (e) => {
+      const p = local(e);
+      if (e.pointerType === 'touch') {
+        touches.set(e.pointerId, { x: p[0], y: p[1] });
+        if (touches.size === 2) {
+          const [a, b] = [...touches.values()];
+          pinch = Math.hypot(a.x - b.x, a.y - b.y);
+          last = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+        } else {
+          last = [p[0], p[1]];
+        }
+        moved = 0;
+        downBtn = 0;
+        el.setPointerCapture(e.pointerId);
+        return;
+      }
+      // 마우스: 가운데 버튼 또는 왼쪽+오른쪽 버튼을 누른 채 끌면 이동
+      if (e.button === 1 || (e.buttons & 3) === 3) {
+        panning = true;
+        el.setPointerCapture(e.pointerId);
+        el.classList.add('panning');
+      }
+      if (e.button === 0) {
+        downBtn = 0;
+        moved = 0;
+      }
+      last = [p[0], p[1]];
+    });
+    el.addEventListener('pointermove', (e) => {
+      const p = local(e);
+      if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
+        touches.set(e.pointerId, { x: p[0], y: p[1] });
+        if (touches.size === 2) {
+          const [a, b] = [...touches.values()];
+          const d = Math.hypot(a.x - b.x, a.y - b.y);
+          const mid: [number, number] = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+          if (pinch > 0) this.zoomAt(pinch / d, mid[0], mid[1]);
+          this.panBy(last[0], last[1], mid[0], mid[1]);
+          pinch = d;
+          last = mid;
+          moved = 99;
+        } else {
+          moved += Math.abs(p[0] - last[0]) + Math.abs(p[1] - last[1]);
+          if (moved > 6) this.panBy(last[0], last[1], p[0], p[1]);
+          last = [p[0], p[1]];
+        }
+        return;
+      }
+      // 왼쪽을 누른 상태에서 오른쪽을 더 누르면 이동 시작
+      if (!panning && (e.buttons & 3) === 3) {
+        panning = true;
+        el.setPointerCapture(e.pointerId);
+        el.classList.add('panning');
+      }
+      if (panning) {
+        this.panBy(last[0], last[1], p[0], p[1]);
+        last = [p[0], p[1]];
+        moved = 99;
+        return;
+      }
+      if (e.buttons & 1) moved += Math.abs(p[0] - last[0]) + Math.abs(p[1] - last[1]);
+      last = [p[0], p[1]];
+      if (!e.buttons) this.hover(p[0], p[1], e.clientX, e.clientY);
+    });
+    const end = (e: PointerEvent) => {
+      const p = local(e);
+      if (e.pointerType === 'touch') {
+        touches.delete(e.pointerId);
+        if (touches.size < 2) pinch = 0;
+        if (touches.size === 0 && moved <= 6 && e.type === 'pointerup') this.pick(p[0], p[1]);
+        if (touches.size === 1) {
+          const [a] = [...touches.values()];
+          last = [a.x, a.y];
+        }
+        return;
+      }
+      if (panning && (e.buttons & 3) !== 3 && !(e.buttons & 4)) {
+        panning = false;
+        el.classList.remove('panning');
+      }
+      if (e.type === 'pointerup' && e.button === 0 && downBtn === 0 && moved <= 4 && !panning) this.pick(p[0], p[1]);
+      downBtn = -1;
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('pointerleave', () => {
+      hideTip();
+      el.style.cursor = '';
+    });
+  }
+
+  private raycast(x: number, y: number): THREE.Object3D | null {
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2((x / this.W) * 2 - 1, -(y / this.H) * 2 + 1), this.camera);
+    const hits = ray.intersectObjects(this.pickables, false);
+    if (!hits.length) return null;
+    // 시설(스프라이트)을 천체보다 먼저 고른다
+    const site = hits.find((hh) => hh.object.userData.sel?.type === 'site');
+    return (site ?? hits[0]).object;
+  }
+
+  private lastHover = 0;
+  private hover(x: number, y: number, cx: number, cy: number): void {
+    const now = performance.now();
+    if (now - this.lastHover < 50) return;
+    this.lastHover = now;
+    const o = this.raycast(x, y);
+    this.renderer.domElement.style.cursor = o ? 'pointer' : '';
+    if (o) showTip(`<b>${esc(String(o.userData.name ?? ''))}</b><div class="tip-desc">누르면 정보 상자에 상세 내용을 보여 준다.</div>`, cx, cy);
+    else hideTip();
+  }
+
+  private pick(x: number, y: number): void {
+    const o = this.raycast(x, y);
+    const sel = (o?.userData.sel as Selection | undefined) ?? null;
+    this.selected = sel;
+    this.placeSelRing();
+    this.opts.onSelect(sel);
+  }
+
+  private placeSelRing(): void {
+    const sel = this.selected;
+    let p: THREE.Vector3 | undefined;
+    let r = 1;
+    if (sel?.type === 'star') {
+      p = new THREE.Vector3();
+      r = STAR_R;
+    } else if (sel?.type === 'body' || sel?.type === 'moon') {
+      p = this.bodyPos.get(sel.id);
+      r = this.bodyR.get(sel.id) ?? 1;
+    } else if (sel?.type === 'feature') {
+      p = this.featurePos.get(`${sel.body}/${sel.id}`);
+      r = this.bodyR.get(`${sel.body}/${sel.id}`) ?? 0.5;
+    } else if (sel?.type === 'site') {
+      p = this.sitePos.get(sel.id);
+      r = 0.35;
+    }
+    if (!p) {
+      this.selRing.visible = false;
+      return;
+    }
+    this.selRing.visible = true;
+    this.selRing.position.copy(p);
+    this.selRing.scale.set(r * 2.9, r * 2.9, 1);
+  }
+
+  // ---------------------------------------------------------------- 매 프레임
+  private frame(t: number): void {
+    const dt = Math.min(0.1, (t - this.lastT) / 1000);
+    this.lastT = t;
+    for (const sp of this.spinners) {
+      sp.obj.rotation.y += sp.ay * dt;
+      sp.obj.rotation.x += sp.ax * dt;
+    }
+    this.selRing.material.rotation += dt * 0.4;
+    // 시설 아이콘은 화면에서 16~30px 사이로 유지한다(너무 작거나 크지 않게)
+    const tanH = Math.tan(((FOV / 2) * Math.PI) / 180);
+    for (const it of this.siteSprites) {
+      const d = this.camera.position.distanceTo(it.sp.position);
+      const perPx = (2 * d * tanH) / this.H;
+      const px = Math.max(16, Math.min(30, it.base / perPx));
+      const sc = px * perPx;
+      it.sp.scale.set(sc, sc, 1);
+      it.sp.visible = !(it.surface && this.mode === 'far');
+    }
+    this.renderer.render(this.scene, this.camera);
+    if (this.dirty) {
+      this.dirty = false;
+      this.lastArrow = performance.now();
+      this.updateOverlay();
+    }
+    this.raf = requestAnimationFrame((tt) => this.frame(tt));
+  }
+
+  private project(v: THREE.Vector3): [number, number, boolean] {
+    const p = v.clone().project(this.camera);
+    return [((p.x + 1) / 2) * this.W, ((1 - p.y) / 2) * this.H, p.z < 1];
+  }
+
+  private screenRadius(center: THREE.Vector3, r: number): number {
+    const [x0, y0] = this.project(center);
+    const [x1, y1] = this.project(center.clone().add(new THREE.Vector3(r, 0, 0)));
+    return Math.hypot(x1 - x0, y1 - y0);
+  }
+
+  /** 지금 보이는 범위로 화살표 단계와 중심 행성계를 정한다 */
+  private arrowMode(): { mode: ArrowMode; sys: SysInfo | null } {
+    let best: SysInfo | null = null;
+    let bestD = Infinity;
+    for (const sy of this.systems) {
+      const [x, y] = this.project(sy.center);
+      const d = Math.hypot(x - this.W / 2, y - this.H / 2);
+      if (d < bestD) {
+        bestD = d;
+        best = sy;
+      }
+    }
+    if (!best) return { mode: 'far', sys: null };
+    const rpx = this.screenRadius(best.center, best.radius);
+    const minDim = Math.min(this.W, this.H);
+    if (rpx < minDim * 0.16) return { mode: 'far', sys: best };
+    if (rpx < minDim * 0.85) return { mode: 'mid', sys: best };
+    return { mode: 'near', sys: best };
+  }
+
+  private updateOverlay(): void {
+    const { mode, sys } = this.arrowMode();
+    this.mode = mode;
+    this.el.dataset.mode = mode;
+    // 이름표
+    const rank = { far: 0, mid: 1, near: 2 };
+    for (const lb of this.labelEls) {
+      const [x, y, ok] = this.project(lb.pos);
+      const show = ok && rank[mode] >= rank[lb.minMode] && x > -60 && x < this.W + 60 && y > -20 && y < this.H + 20;
+      lb.el.style.display = show ? '' : 'none';
+      if (show) lb.el.style.transform = `translate(${x.toFixed(1)}px, ${(y + lb.offset).toFixed(1)}px) translate(-50%, 0)`;
+    }
+    // 화살표
+    while (this.arrowLayer.firstChild) this.arrowLayer.removeChild(this.arrowLayer.firstChild);
+    if (!this.arrowsOn || !this.snap || mode === 'near') return;
+    const snap = this.snap;
+    const sites = snap.sites;
+    const flows = deriveFlows(this.rec, sites, snap.flows);
+    const people = snap.flows.filter((f) => f.kind === '사람' || f.kind === '정보');
+
+    // 노드: 축소 단계는 천체계 하나, 중간 단계는 중심 행성계 안의 행성·위성·시설
+    const nodeOf = (siteId: string): string | null => {
+      const st = sites.find((x) => x.id === siteId);
+      if (!st) return null;
+      const lb = lineBodyId(this.rec, st.body);
+      if (mode === 'far') return lb;
+      if (!sys || lb !== sys.id) return null;
+      if (st.feature) return `feat:${st.body}/${st.feature}`;
+      if (st.orbital || (st.body !== lb && this.sitePos.has(st.id))) {
+        return st.orbital ? `site:${st.id}` : `moon:${st.body}`;
+      }
+      return st.body === lb ? `body:${lb}` : `moon:${st.body}`;
+    };
+    const nodePos = (key: string): [THREE.Vector3, number] | null => {
+      if (mode === 'far') {
+        const p = this.bodyPos.get(key);
+        return p ? [p, this.bodyR.get(key) ?? 1] : null;
+      }
+      const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+      if (kind === 'body' || kind === 'moon') {
+        const p = this.bodyPos.get(id);
+        return p ? [p, this.bodyR.get(id) ?? 0.3] : null;
+      }
+      if (kind === 'feat') {
+        const p = this.featurePos.get(id);
+        return p ? [p, this.bodyR.get(id) ?? 0.5] : null;
+      }
+      const p = this.sitePos.get(id);
+      return p ? [p, 0.3] : null;
+    };
+
+    const agg = new Map<string, { from: string; to: string; kind: string; amount: number; parts: string[] }>();
+    const add = (from: string | null, to: string | null, kind: string, amount: number, part: string) => {
+      if (!from || !to || from === to) return;
+      const k = `${from}>${to}>${kind}`;
+      const cur = agg.get(k);
+      if (cur) {
+        cur.amount += amount;
+        cur.parts.push(part);
+      } else agg.set(k, { from, to, kind, amount, parts: [part] });
+    };
+    const nameOf = (id: string) => sites.find((x) => x.id === id)?.name ?? id;
+    for (const f of flows) {
+      const fmt = f.kind === '에너지' ? fmtPower(f.amount) : `${fmtTons(f.amount)}/년`;
+      add(nodeOf(f.from), nodeOf(f.to), f.kind, f.amount, `${nameOf(f.from)} → ${nameOf(f.to)} · ${fmt}`);
+    }
+    for (const f of people) add(nodeOf(f.from), nodeOf(f.to), '사람', 1, `${nameOf(f.from)} → ${nameOf(f.to)}`);
+
+    const nodes = new Map<string, ScreenNode>();
+    const specs: ArrowSpec[] = [];
+    const nodeName = (key: string) => {
+      if (mode === 'far') return this.rec.system.bodies.find((b) => b.id === key)?.name ?? key;
+      const id = key.slice(key.indexOf(':') + 1);
+      if (key.startsWith('site:')) return nameOf(id);
+      if (key.startsWith('feat:')) {
+        const [b, fid] = id.split('/');
+        return this.rec.system.bodies.find((x) => x.id === b)?.features?.find((x) => x.id === fid)?.name ?? fid;
+      }
+      return this.rec.system.bodies.find((b) => b.id === id)?.name ?? id;
+    };
+    for (const a of agg.values()) {
+      for (const key of [a.from, a.to]) {
+        if (nodes.has(key)) continue;
+        const np = nodePos(key);
+        if (!np) continue;
+        const [x, y] = this.project(np[0]);
+        nodes.set(key, { x, y, r: Math.max(5, this.screenRadius(np[0], np[1])) });
+      }
+      const amountTxt = a.kind === '에너지' ? fmtPower(a.amount) : a.kind === '자원' ? `${fmtTons(a.amount)}/년` : '';
+      specs.push({
+        from: a.from,
+        to: a.to,
+        color: FLOW_COLOR[a.kind] ?? '#ccc',
+        weight: a.amount,
+        group: a.kind,
+        tip: () =>
+          `<b>${esc(a.kind)} 이동${a.kind === '사람' ? '' : ' (추정)'}</b><br>${esc(nodeName(a.from))} → ${esc(nodeName(a.to))}${amountTxt ? ` · <b>${amountTxt}</b>` : ''}<ul class="tip-list">${a.parts.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>`,
+      });
+    }
+    const [sx, sy] = mode === 'far' ? this.project(new THREE.Vector3()) : sys ? this.project(sys.center) : [this.W / 2, this.H / 2];
+    drawArrows(this.arrowLayer, specs, nodes, [sx, sy]);
+  }
+}
+
+function orbitAU(b: Body): number {
+  if (b.orbitRangeAU) return Math.sqrt(b.orbitRangeAU[0] * b.orbitRangeAU[1]);
+  return b.orbitAU ?? 1;
+}

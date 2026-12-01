@@ -159,13 +159,14 @@ export class StatsPanel {
   }
 
   private chart(data: Snapshot[], prevs: Snapshot[], cfg: ChartCfg): SVGSVGElement {
-    const W = 420;
-    const H = 170;
+    // 그릴 자리 크기에 맞춘다(펼친 통계 바에서 글자가 늘어나지 않게)
+    const W = Math.max(320, Math.round(this.body.clientWidth - 20) || 420);
+    const H = Math.max(150, Math.round(this.body.clientHeight - 44) || 170);
     const L = 50;
     const R = 8;
     const T = 8;
     const B = 22;
-    const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart', preserveAspectRatio: 'none' });
+    const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart' });
     const x1 = Math.max(data[data.length - 1].day, 1);
     const vals = cfg.series.map((se) => data.map((d, i) => Math.max(0, se.get(d, prevs[i]))));
     let lo = Infinity;

@@ -1,0 +1,58 @@
+// 3D 화면 왼쪽 아래 정보 상자: 누른 천체나 구조물 하나의 상세 내용
+
+import type { PlayRecord, Site } from '../core/types';
+import type { Snapshot } from '../core/timeline';
+import { fmtInt, fmtKo, fmtPower } from './dom';
+import { siteDetailHtml, sumSites } from './systemView';
+import type { Selection } from './three/system3d';
+import { esc } from './tooltip';
+
+function sitesTable(sites: Site[]): string {
+  if (!sites.length) return '<div class="tip-desc">시설이 없다.</div>';
+  const row = (name: string, kind: string, t: ReturnType<typeof sumSites>, cls = '') =>
+    `<tr class="${cls}"><td>${esc(name)}</td><td>${esc(kind)}</td><td>${fmtInt(t.population)}</td><td>${fmtKo(t.drones)}</td><td><span class="up">▲${fmtPower(t.energyProdW)}</span><br><span class="down">▼${fmtPower(t.energyUseW)}</span></td><td><span class="up">▲${fmtKo(t.resProdTpy)}</span><br><span class="down">▼${fmtKo(t.resUseTpy)}</span></td><td><span class="up">▲${fmtKo(t.indOutTpy)}</span><br><span class="down">▼${fmtKo(t.indUseTpy)}</span></td></tr>`;
+  return `<table class="tip-table info-table">
+    <tr><th>시설</th><th>종류</th><th>인원</th><th>드론</th><th>에너지</th><th>자원 (t/년)</th><th>산업 (t/년)</th></tr>
+    ${sites.map((x) => row(x.name, x.kind, sumSites([x]))).join('')}
+    ${sites.length > 1 ? row('합계', '', sumSites(sites), 'tot-row') : ''}
+  </table>`;
+}
+
+export function infoTitle(rec: PlayRecord, sel: Selection): string {
+  if (sel.type === 'star') return rec.system.star.name;
+  if (sel.type === 'site') return '시설';
+  if (sel.type === 'feature') return rec.system.bodies.find((b) => b.id === sel.body)?.features?.find((f) => f.id === sel.id)?.name ?? sel.id;
+  return rec.system.bodies.find((b) => b.id === sel.id)?.name ?? sel.id;
+}
+
+export function infoHtml(rec: PlayRecord, snap: Snapshot, sel: Selection): string {
+  if (sel.type === 'star') {
+    const st = rec.system.star;
+    return `<b>${esc(st.name)}</b> · ${esc(st.type)} 항성<br>질량 ${st.massSun} M☉ · 광도 ${st.lumSun} L☉<div class="tip-desc">${esc(st.desc)}</div>`;
+  }
+  if (sel.type === 'site') {
+    const site = snap.sites.find((x) => x.id === sel.id);
+    return site ? siteDetailHtml(rec, site) : '<div class="tip-desc">이 시점에는 없는 시설이다.</div>';
+  }
+  if (sel.type === 'feature') {
+    const b = rec.system.bodies.find((x) => x.id === sel.body);
+    const f = b?.features?.find((x) => x.id === sel.id);
+    const sites = snap.sites.filter((x) => x.body === sel.body && x.feature === sel.id);
+    return `<b>${esc(f?.name ?? sel.id)}</b> · ${esc(f?.kind ?? '')} · ${esc(b?.name ?? '')}<div class="tip-desc">${esc(f?.desc ?? '')}</div>${sitesTable(sites)}`;
+  }
+  const b = rec.system.bodies.find((x) => x.id === sel.id);
+  if (!b) return '';
+  const orbit = b.orbitRangeAU ? `${b.orbitRangeAU[0]}~${b.orbitRangeAU[1]} AU` : b.orbitAU ? `${b.orbitAU} AU` : '';
+  const moons = rec.system.bodies.filter((m) => m.parent === b.id);
+  // 행성은 표면 정착지를 함께, 위성은 그 위성의 시설을 보여 준다(궤도 시설·위성 시설은 각각 눌러서 본다)
+  const sites = snap.sites.filter((x) => x.body === b.id && !x.orbital && !x.feature);
+  const orbitalCount = snap.sites.filter((x) => x.body === b.id && x.orbital).length;
+  const extra = [
+    moons.length ? `위성: ${moons.map((m) => esc(m.name)).join(', ')}` : '',
+    orbitalCount ? `궤도 시설 ${orbitalCount}곳(각각 눌러서 본다)` : '',
+    b.features?.length ? `큰 소행성: ${b.features.map((f) => esc(f.name)).join(', ')}` : '',
+  ].filter(Boolean);
+  return `<b>${esc(b.name)}</b> · ${esc(b.typeLabel)}${orbit ? ` · ${orbit}` : ''}${extra.length ? `<br>${extra.join(' · ')}` : ''}
+    <div class="tip-desc">${esc(b.desc)}</div>
+    <div class="tip-sub">${b.kind === '소행성대' ? '소행성대 시설' : '표면 시설'}</div>${sitesTable(b.kind === '소행성대' ? snap.sites.filter((x) => x.body === b.id) : sites)}`;
+}

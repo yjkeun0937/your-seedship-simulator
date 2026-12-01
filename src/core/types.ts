@@ -27,6 +27,15 @@ export interface Body {
   /** 화면에 작게 보여 줄 천체 종류(예: '지구형 행성', '수성형 행성') */
   typeLabel: string;
   desc: string;
+  /** 소행성대의 큰 소행성처럼 기지가 들어설 수 있는 이름 있는 작은 천체 */
+  features?: Feature[];
+}
+
+export interface Feature {
+  id: string;
+  name: string;
+  kind: '큰 소행성';
+  desc: string;
 }
 
 export interface Star {
@@ -46,6 +55,8 @@ export interface Site {
   kind: SiteKind;
   /** 궤도 시설이면 true */
   orbital?: boolean;
+  /** 천체 안의 큰 소행성 등(Body.features의 id)에 있는 시설 */
+  feature?: string;
   population: number;
   drones: number;
   /** 에너지 생산(W) */

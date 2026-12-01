@@ -11,6 +11,8 @@ export interface Settings {
   /** 리플레이에서 선택지 카드를 보여 주는 시간(초) */
   choiceHoldSec: number;
   fontScale: 1 | 1.15 | 1.3;
+  /** 항성계 화면 방식: 3D(0.1.3) 또는 일직선(0.1.2) */
+  screenLayout: '3d' | 'line';
 }
 
 export const CHOICE_HOLD_STEPS = [5, 10, 20];
@@ -23,6 +25,7 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultSpeed: 2,
   choiceHoldSec: 10,
   fontScale: 1,
+  screenLayout: '3d',
 };
 
 const KEY = 'seedship.settings.v1';
@@ -47,6 +50,7 @@ export function normalize(s: Settings): Settings {
   if (out.optionCount !== '2' && out.optionCount !== '2-3') out.optionCount = DEFAULT_SETTINGS.optionCount;
   if (![1, 2, 3].includes(out.defaultSpeed)) out.defaultSpeed = DEFAULT_SETTINGS.defaultSpeed;
   if (![1, 1.15, 1.3].includes(out.fontScale)) out.fontScale = 1;
+  if (out.screenLayout !== '3d' && out.screenLayout !== 'line') out.screenLayout = '3d';
   if (!CHOICE_HOLD_STEPS.includes(out.choiceHoldSec)) out.choiceHoldSec = DEFAULT_SETTINGS.choiceHoldSec;
   return out;
 }

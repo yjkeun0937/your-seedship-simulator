@@ -1,7 +1,9 @@
-// 게임 화면(0.1: 리플레이 전용)
-// 맨 윗줄: 메뉴, 정보 요약 바, 시간 버튼, 전체 화면
-// 가운데: 항성계(일직선) + 재생 위치 막대
-// 맨 아래: 왼쪽 이벤트 패널(최신이 위), 오른쪽 통계 패널
+// 게임 화면(리플레이 전용)
+// 맨 윗줄: 메뉴, 정보 요약 바, (3D) 이동 화살표 켜기/끄기, 시간 버튼, 전체 화면
+// 화면 방식 두 가지(비교용):
+//   3D(0.1.3): 재생 막대 아래 전체가 3D 항성계. 왼쪽 위 이벤트 바(최신 1개, 펼치기), 오른쪽 위 통계 바(접힘/펼침),
+//              왼쪽 아래 정보 상자(누른 천체·구조물).
+//   일직선(0.1.2): 가운데 일직선 항성계 + 재생 막대, 아래 이벤트 패널과 통계 패널.
 
 import type { GameEvent, PlayRecord, Segment } from '../core/types';
 import { Timeline } from '../core/timeline';
@@ -12,6 +14,8 @@ import { validateRecord } from '../core/validate';
 import { clear, fmtDelta, fmtInt, fmtKo, fmtPower, h } from './dom';
 import { EVENT_COLOR, EVENT_ICON, iconSvg, statIcon, STAT_NAME, type StatKey } from './icons';
 import { SystemView } from './systemView';
+import type { Selection, SystemView3D } from './three/system3d';
+import { infoHtml } from './infoBox';
 import { StatsPanel } from './statsPanel';
 import { openSettings } from './settingsView';
 import { openLogViewer } from './logViewer';
@@ -22,7 +26,12 @@ import { openModal } from './modal';
 export interface GameScreenOptions {
   record: PlayRecord;
   onExit: () => void;
+  /** 화면 방식을 바꿔 다시 연다(지금 시점을 넘긴다) */
+  onSwitchLayout?: (day: number) => void;
+  initialDay?: number;
 }
+
+const ARROWS_KEY = 'seedship.arrows';
 
 type Speed = 0 | 1 | 2 | 3;
 
@@ -38,8 +47,9 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     issues: { error: issues.filter((i) => i.level === 'error').length, warn: issues.filter((i) => i.level === 'warn').length },
   });
 
-  let day = 0;
-  let speed: Speed = settings.defaultSpeed;
+  const layout = settings.screenLayout;
+  let day = Math.max(0, Math.min(opts.initialDay ?? 0, tl.endDay - 0.01));
+  let speed: Speed = opts.initialDay ? 0 : settings.defaultSpeed;
   let lastSpeed: Exclude<Speed, 0> = settings.defaultSpeed;
   let shownItems = 0; // 지금까지 이벤트 패널에 넣은 항목 수(전체 순서 기준)
   let choiceOpenFor = -1; // 선택지 카드를 띄운 구간 번호
@@ -66,6 +76,7 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
   const menu = h('div', { class: 'dropdown', hidden: true },
     h('button', { onclick: () => { closeMenu(); exit(); } }, '타이틀로 (리플레이는 저장할 것이 없다)'),
     h('button', { onclick: () => { closeMenu(); setSpeed(0); openSettings({ inGame: true }); } }, '설정'),
+    h('button', { onclick: () => { closeMenu(); switchLayout(); } }, `화면 바꾸기 (지금: ${layout === '3d' ? '3D' : '일직선'})`),
     h('button', { onclick: () => { closeMenu(); openLogViewer(); } }, '로그 보기'),
     h('button', { onclick: () => { closeMenu(); showIssues(); } }, `기록 검산 결과 (${issues.length}건)`),
   );
@@ -104,10 +115,34 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
   const fsBtn = h('button', { class: 'btn icon', title: '전체 화면 (F)', 'aria-label': '전체 화면' }, '⛶');
   fsBtn.addEventListener('click', toggleFullscreen);
 
-  const top = h('header', { class: 'top-bar' }, h('div', { class: 'menu-wrap' }, menuBtn, menu), summary, timeBox, fsBtn);
+  // 이동 화살표 켜기/끄기(3D)
+  let arrowsOn = (() => {
+    try {
+      return localStorage.getItem(ARROWS_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  })();
+  const arrowBtn = h('button', { class: 'btn icon arrow-toggle', title: '이동 화살표 켜기/끄기 (A)', 'aria-label': '이동 화살표' });
+  arrowBtn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15c3-8 13-8 17-2"/><path d="M16 9l4 4-5 2"/></svg>';
+  arrowBtn.addEventListener('click', () => setArrows(!arrowsOn));
+  function setArrows(on: boolean) {
+    arrowsOn = on;
+    arrowBtn.setAttribute('aria-pressed', String(on));
+    try {
+      localStorage.setItem(ARROWS_KEY, on ? '1' : '0');
+    } catch {
+      /* 무시 */
+    }
+    sys3d?.setArrows(on);
+  }
+
+  const top = h('header', { class: 'top-bar' }, h('div', { class: 'menu-wrap' }, menuBtn, menu), summary, layout === '3d' ? arrowBtn : null, timeBox, fsBtn);
 
   // ---------------------------------------------------------------- 가운데
-  const sys = new SystemView(rec);
+  const sys = layout === 'line' ? new SystemView(rec) : null;
+  let sys3d: SystemView3D | null = null;
+  let selection: Selection | null = null;
   const segLabel = h('span', { class: 'seg-label' });
   const scrub = h('div', { class: 'scrub', title: '눌러서 그 시점으로 이동' });
   const scrubFill = h('div', { class: 'scrub-fill' });
@@ -122,20 +157,93 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     const r = scrub.getBoundingClientRect();
     seek(((e.clientX - r.left) / r.width) * tl.endDay);
   });
-  const middle = h('section', { class: 'middle' }, sys.el, h('div', { class: 'scrub-row' }, segLabel, scrub));
+  const scrubRow = h('div', { class: 'scrub-row' }, segLabel, scrub);
 
-  // ---------------------------------------------------------------- 맨 아래
+  // ---------------------------------------------------------------- 이벤트·통계
   const evList = h('div', { class: 'event-list', 'aria-live': 'polite' });
-  const evPanel = h('section', { class: 'panel event-panel', 'aria-label': '이벤트' }, h('h3', { class: 'panel-title' }, '이벤트'), evList);
   const stats = new StatsPanel(tl);
-  const bottom = h('section', { class: 'bottom' }, evPanel, stats.el);
-
   const overlay = h('div', { class: 'overlay-layer' });
   const debugHud = h('div', { class: 'debug-hud', hidden: !log.debugMode });
 
-  const screen = h('div', { class: 'game-screen' }, top, middle, bottom, overlay, debugHud);
+  let evDock: HTMLElement | null = null;
+  let statsDock: HTMLElement | null = null;
+  let infoBox: HTMLElement | null = null;
+  let infoBody: HTMLElement | null = null;
+  let lastInfo = 0;
+  let flashTimer = 0;
+
+  let screen: HTMLElement;
+  if (layout === 'line') {
+    const middle = h('section', { class: 'middle' }, sys!.el, scrubRow);
+    const evPanel = h('section', { class: 'panel event-panel', 'aria-label': '이벤트' }, h('h3', { class: 'panel-title' }, '이벤트'), evList);
+    const bottom = h('section', { class: 'bottom' }, evPanel, stats.el);
+    screen = h('div', { class: 'game-screen' }, top, middle, bottom, overlay, debugHud);
+  } else {
+    // 이벤트 바(왼쪽 위): 평소에는 최신 1개, ▼로 화면 아래까지 펼친다
+    const evToggle = h('button', { class: 'dock-toggle', title: '펼치기/접기', 'aria-label': '이벤트 펼치기' }, '▼');
+    evDock = h('section', { class: 'dock event-dock', 'aria-label': '이벤트' },
+      h('div', { class: 'dock-head' }, h('h3', {}, '이벤트'), evToggle), evList);
+    evToggle.addEventListener('click', () => {
+      evDock!.classList.toggle('open');
+      evList.scrollTop = 0;
+    });
+    // 통계 바(오른쪽 위): 평소에는 접혀 있다. 탭을 누르거나 ▼로 펼친다
+    const stToggle = h('button', { class: 'dock-toggle', title: '펼치기/접기', 'aria-label': '통계 펼치기' }, '▼');
+    statsDock = h('section', { class: 'dock stats-dock', 'aria-label': '통계' }, stats.el);
+    stats.el.querySelector('.tabs')?.append(stToggle);
+    stToggle.addEventListener('click', () => {
+      statsDock!.classList.toggle('open');
+      stats.update(day);
+    });
+    stats.el.querySelectorAll('.tab').forEach((t) =>
+      t.addEventListener('click', () => {
+        statsDock!.classList.add('open');
+        stats.update(day);
+      }),
+    );
+    // 정보 상자(왼쪽 아래)
+    infoBody = h('div', { class: 'info-body' });
+    const infoClose = h('button', { class: 'info-close', title: '닫기', 'aria-label': '정보 상자 닫기' }, '×');
+    infoClose.addEventListener('click', () => select(null));
+    infoBox = h('section', { class: 'info-box', hidden: true, 'aria-label': '정보' }, infoClose, infoBody);
+
+    const stage = h('div', { class: 'stage' }, h('div', { class: 'stage-loading' }, '3D 항성계를 불러오는 중…'), evDock, statsDock, infoBox);
+    screen = h('div', { class: 'game-screen g3d' }, top, scrubRow, stage, overlay, debugHud);
+    import('./three/system3d')
+      .then((m) => {
+        sys3d = new m.SystemView3D(rec, { onSelect: (sel) => select(sel, false) });
+        stage.querySelector('.stage-loading')?.remove();
+        stage.prepend(sys3d.el);
+        sys3d.setArrows(arrowsOn);
+        render(true);
+      })
+      .catch((err) => {
+        log.error('app', '3D 화면을 열지 못했다', { err: String(err) });
+        const ld = stage.querySelector('.stage-loading');
+        if (ld) ld.textContent = '3D 화면을 열지 못했다. 메뉴의 ‘화면 바꾸기’로 일직선 화면을 쓸 수 있다.';
+      });
+  }
   clear(root);
   root.append(screen);
+  arrowBtn.setAttribute('aria-pressed', String(arrowsOn));
+
+  function select(sel: Selection | null, fromBox = true) {
+    selection = sel;
+    if (fromBox) sys3d?.select(sel);
+    if (!infoBox || !infoBody) return;
+    infoBox.hidden = !sel;
+    if (sel) {
+      infoBody.innerHTML = infoHtml(rec, tl.at(day), sel);
+      log.debug('app', '선택', sel);
+    }
+  }
+
+  function switchLayout() {
+    if (!opts.onSwitchLayout) return;
+    const d = day;
+    cleanup();
+    opts.onSwitchLayout(d);
+  }
 
   // ---------------------------------------------------------------- 동작
   function iconed(k: StatKey, el: HTMLElement, detail: () => string): HTMLElement {
@@ -196,7 +304,10 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
       const it = items[shownItems];
       if (it.ev) {
         evList.prepend(eventEl(it.ev, !rebuild));
-        if (!rebuild) log.debug('replay', `사건: ${it.ev.title}`, { day: it.ev.day, kind: it.ev.kind });
+        if (!rebuild) {
+          log.debug('replay', `사건: ${it.ev.title}`, { day: it.ev.day, kind: it.ev.kind });
+          flashDock();
+        }
       } else if (it.choiceOf) {
         const el = choiceEl(it.choiceOf);
         if (el) evList.prepend(el);
@@ -204,6 +315,16 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
       shownItems++;
     }
     if (rebuild) evList.scrollTop = 0;
+  }
+
+  /** 새 이벤트가 오면 이벤트 바를 노란색으로 잠시 깜빡인다 */
+  function flashDock() {
+    if (!evDock) return;
+    evDock.classList.remove('flash');
+    void evDock.offsetWidth; // 애니메이션 다시 시작
+    evDock.classList.add('flash');
+    window.clearTimeout(flashTimer);
+    flashTimer = window.setTimeout(() => evDock?.classList.remove('flash'), 1700);
   }
 
   function openChoice(seg: Segment) {
@@ -302,13 +423,18 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     sumRes.textContent = `${fmtKo(snap.productionTpy)} t/년`;
     sumInd.textContent = `${fmtKo(snap.industryOutTpy)} t/년`;
     sumDrone.textContent = fmtKo(snap.drones);
-    sys.update(snap);
+    sys?.update(snap);
+    sys3d?.update(snap);
     segLabel.textContent = `구간 ${snap.segIndex + 1}/${rec.segments.length}`;
     scrubFill.style.width = `${(day / tl.endDay) * 100}%`;
     const now = performance.now();
-    if (force || now - lastStatsUpdate > 400) {
+    if ((force || now - lastStatsUpdate > 400) && (!statsDock || statsDock.classList.contains('open'))) {
       stats.update(day);
       lastStatsUpdate = now;
+    }
+    if (selection && infoBody && (force || now - lastInfo > 500)) {
+      infoBody.innerHTML = infoHtml(rec, snap, selection);
+      lastInfo = now;
     }
     if (!debugHud.hidden) debugHud.textContent = `day ${day.toFixed(1)} · seg ${snap.segIndex} · speed ${speed} · items ${shownItems}/${items.length}`;
   }
@@ -348,6 +474,8 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
       setSpeed(speed === 0 ? lastSpeed : 0);
     } else if (e.key === '1' || e.key === '2' || e.key === '3') setSpeed(Number(e.key) as Speed);
     else if (e.key === 'f' || e.key === 'F') toggleFullscreen();
+    else if ((e.key === 'a' || e.key === 'A') && layout === '3d') setArrows(!arrowsOn);
+    else if (e.key === 'Escape' && selection) select(null);
     else if (e.key === 'Enter' && choiceOpenFor >= 0) closeChoice();
   }
   document.addEventListener('keydown', onKey);
@@ -366,7 +494,9 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     document.removeEventListener('keydown', onKey);
     document.removeEventListener('click', closeMenu);
     unsubLog();
-    sys.destroy();
+    sys?.destroy();
+    sys3d?.destroy();
+    window.clearTimeout(flashTimer);
     hideTip();
     log.info('replay', '리플레이 종료', { day: Math.floor(day) });
   }

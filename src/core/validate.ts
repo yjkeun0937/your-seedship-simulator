@@ -32,7 +32,8 @@ export function validateRecord(rec: PlayRecord): Issue[] {
     if (b.parent && !bodyIds.has(b.parent)) err(`system.bodies.${b.id}`, `모천체 ${b.parent}가 없다`);
   }
 
-  checkState(rec.initialState, 'initialState', bodyIds, issues);
+  const featureIds = new Set(rec.system.bodies.flatMap((b) => (b.features ?? []).map((f) => `${b.id}/${f.id}`)));
+  checkState(rec.initialState, 'initialState', bodyIds, issues, featureIds);
 
   const [minY, maxY] = rec.settings.segmentYears;
   const minDays = minY * DAYS_PER_YEAR - LENGTH_TOLERANCE_DAYS;
@@ -65,7 +66,7 @@ export function validateRecord(rec: PlayRecord): Issue[] {
       if (ev.roll && (ev.roll.value < 0 || ev.roll.value > 1)) err(ep, '주사위 값이 0~1 밖이다');
     });
 
-    checkState(seg.endState, `${p}.endState`, bodyIds, issues);
+    checkState(seg.endState, `${p}.endState`, bodyIds, issues, featureIds);
     const v = seg.endState.vital;
     for (const k of ['birthsWomb', 'birthsNatural', 'thawed', 'deaths'] as const) {
       if (v[k] < prevVital[k]) err(`${p}.endState.vital.${k}`, `누적값이 줄었다(${prevVital[k]} → ${v[k]})`);
@@ -95,7 +96,7 @@ export function validateRecord(rec: PlayRecord): Issue[] {
   return issues;
 }
 
-function checkState(st: State, p: string, bodyIds: Set<string>, issues: Issue[]): void {
+function checkState(st: State, p: string, bodyIds: Set<string>, issues: Issue[], featureIds: Set<string>): void {
   const err = (path: string, msg: string) => issues.push({ level: 'error', path, msg });
   const warn = (path: string, msg: string) => issues.push({ level: 'warn', path, msg });
   const pop = st.population;
@@ -134,6 +135,7 @@ function checkState(st: State, p: string, bodyIds: Set<string>, issues: Issue[])
     if (siteIds.has(s.id)) err(`${p}.sites`, `거주지·기지 id ${s.id}가 겹친다`);
     siteIds.add(s.id);
     if (!bodyIds.has(s.body)) err(`${p}.sites.${s.id}`, `없는 천체 ${s.body}`);
+    if (s.feature && !featureIds.has(`${s.body}/${s.feature}`)) err(`${p}.sites.${s.id}`, `천체 ${s.body}에 없는 작은 천체 ${s.feature}`);
     sitePop += s.population;
   }
   const awake = pop.adults + pop.children + pop.elderly;

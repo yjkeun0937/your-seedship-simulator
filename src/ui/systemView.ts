@@ -732,7 +732,7 @@ export class SystemView {
       body = `<table class="tip-table">
         <tr><th>시설</th><th>인원</th><th>에너지 ▲/▼</th><th>자원 ▲/▼ (t/년)</th><th>산업 ▲/▼ (t/년)</th></tr>
         ${sites.map((x) => row(x.name, sumSites([x]))).join('')}
-        ${row('합계', sumSites(sites), 'sum')}
+        ${row('합계', sumSites(sites), 'tot-row')}
       </table>`;
     }
     return `<b>${esc(b.name)}</b> · ${esc(b.typeLabel)} · ${orbitTxt}${moons.length ? `<br>위성: ${moons.map((m) => `${esc(m.name)}(${esc(m.typeLabel)})`).join(', ')}` : ''}<div class="tip-desc">${esc(b.desc)}</div>${body}<div class="tip-desc">두 번 누르면 이 천체를 크게 본다.</div>`;
