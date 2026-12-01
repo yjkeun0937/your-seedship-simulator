@@ -99,6 +99,8 @@ export class StatsPanel {
   private tabButtons = new Map<Tab, HTMLButtonElement>();
   private viewButtons = new Map<View, HTMLButtonElement>();
   private lastDay = 0;
+  /** 흐름 그림 오른쪽: 소비 지역(거주지·기지) 또는 용도 */
+  private sinkMode: '지역' | '용도' = '지역';
 
   constructor(private tl: Timeline) {
     const bar = h('div', { class: 'tabs', role: 'tablist' });
@@ -225,32 +227,51 @@ export class StatsPanel {
     return svg;
   }
 
-  /** 생키 다이어그램: 생산처(거주지) → 합계 → 용도 */
+  /** 생키 다이어그램: 생산처(거주지) → 합계 → 소비 지역(거주지·기지) 또는 용도 */
   private flow(snap: Snapshot): HTMLElement {
+    const byUse = this.sinkMode === '용도';
     let left: [string, number][];
     let right: [string, number][];
     let fmt: (n: number) => string;
     let title: string;
     if (this.tab === '에너지') {
       left = snap.sites.map((x) => [x.name, x.energyProdW]);
-      right = Object.entries(snap.energyUse);
+      right = byUse ? Object.entries(snap.energyUse) : withRest(snap.sites.map((x) => [x.name, x.energyUseW]), snap.energyW, '송전·변환 손실');
       fmt = fmtPower;
       title = `에너지 ${fmtPower(snap.energyW)}`;
     } else if (this.tab === '자원') {
       left = snap.sites.map((x) => [x.name, x.resProdTpy]);
-      right = Object.entries(snap.resourceUse);
+      right = byUse ? Object.entries(snap.resourceUse) : withRest(snap.sites.map((x) => [x.name, x.resUseTpy]), snap.productionTpy, '비축');
       fmt = tons;
       title = `자원 ${tons(snap.productionTpy)}/년`;
     } else {
       left = snap.sites.map((x) => [x.name, x.indOutTpy]);
-      right = Object.entries(snap.industryUse);
+      right = byUse ? Object.entries(snap.industryUse) : withRest(snap.sites.map((x) => [x.name, x.indUseTpy]), snap.industryOutTpy, '비축');
       fmt = tons;
       title = `산업 ${tons(snap.industryOutTpy)}/년`;
     }
+    const mode = h('span', { class: 'sink-toggle' }, '소비 쪽: ');
+    for (const m of ['지역', '용도'] as const) {
+      const b = h('button', { class: 'btn small', 'aria-pressed': String(this.sinkMode === m) }, m);
+      b.addEventListener('click', () => {
+        this.sinkMode = m;
+        this.update(this.lastDay);
+      });
+      mode.append(b);
+    }
     const wrap = h('div', { class: 'sankey-wrap' });
-    wrap.append(h('div', { class: 'legend' }, h('span', {}, `생산처 → ${title} → 쓰임`)), sankey(group(left), group(right), fmt));
+    wrap.append(
+      h('div', { class: 'legend sankey-head' }, h('span', {}, `생산처 → ${title} → ${byUse ? '용도' : '소비처'}`), mode),
+      sankey(group(left), group(right), fmt),
+    );
     return wrap;
   }
+}
+
+/** 소비처 합이 생산보다 적으면 남는 몫을 따로 적는다(손실·비축) */
+function withRest(items: [string, number][], total: number, restName: string): [string, number][] {
+  const used = items.reduce((a, [, v]) => a + v, 0);
+  return total - used > total * 0.001 ? [...items, [restName, total - used]] : items;
 }
 
 /** 작은 항목(3% 미만)은 '기타'로 묶는다 */

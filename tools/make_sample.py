@@ -46,7 +46,7 @@ SYSTEM = {
 SITES = [
     dict(id="chutter", name="첫터", body="saeter", kind="거주지", orbital=False, year=0.0, zone="surface", ew=5, iw=5, rw=1,
          note="첫 거주지. 북반구 해안 대지"),
-    dict(id="mothership", name="씨앗호 모선", body="saeter", kind="정거장", orbital=True, year=0.0, zone="space", ew=0.1, iw=0.1, rw=0,
+    dict(id="mothership", name="씨앗호 모선", body="saeter", kind="우주선", orbital=True, year=0.0, zone="space", ew=0.02, iw=0.05, rw=0,
          note="개척선 본체. 새터 궤도에 머문다. 16년에 퇴역해 기념관이 되었다"),
     dict(id="seonyeok", name="서녘", body="saeter", kind="광산", orbital=False, year=0.9, zone="surface", ew=2, iw=3, rw=6,
          note="드론 전용 황화물 광산"),
@@ -561,6 +561,14 @@ ENERGY_USE_SITES = {
     "연구·연산": {"chutter": 2, "mulmaru": 3},
     "대기 개조": {"sum-plant": 1},
 }
+IND_USE_SITES = {
+    "설비 복제": "iw",
+    "기반시설 건설": "iw",
+    "드론 제작": "iw",
+    "거주·생활": "pop",
+    "대기 개조 설비": {"sum-plant": 1},
+    "선박·탐사선": {"shipyard": 1},
+}
 RES_USE_SITES = {
     "제조 원료": "iw",
     "기반시설 건설": "iw",
@@ -658,6 +666,12 @@ def state_at(t, pop: Pop, society):
     r_use_cat["비축"] = res - used_r
 
     i_use_cat = {k: ind_out * v for k, v in industry_use_shares(t).items()}
+    i_use_cat = {k: v for k, v in i_use_cat.items() if allocate(1, IND_USE_SITES[k], active, pops)}
+    i_use_cat["설비 복제"] += ind_out - sum(i_use_cat.values())
+    i_use = {sid: 0.0 for sid in ids}
+    for cat, v in i_use_cat.items():
+        for sid, x in allocate(v, IND_USE_SITES[cat], active, pops).items():
+            i_use[sid] += x
 
     sites = []
     for s in active:
@@ -669,7 +683,7 @@ def state_at(t, pop: Pop, society):
             "drones": int(round(drones_total * dw[sid] / dws)),
             "energyProdW": g3(e_prod[sid]), "energyUseW": g3(e_use[sid]),
             "resProdTpy": g3(r_prod[sid]), "resUseTpy": g3(r_use[sid]),
-            "indOutTpy": g3(i_out[sid]), "industryT": g3(industry * s["iw"] / iw),
+            "indOutTpy": g3(i_out[sid]), "indUseTpy": g3(i_use[sid] * 0.999), "industryT": g3(industry * s["iw"] / iw),
             "note": s["note"],
         })
     flows = [{"from": f["frm"], "to": f["to"], "kind": f["kind"], "scale": f["scale"]}
@@ -733,7 +747,7 @@ def main():
 
     rec = {
         "format": "seedship-play",
-        "formatVersion": 2,
+        "formatVersion": 3,
         "id": "sample-keiron-64",
         "title": "케이론 개척: 첫 64년 (샘플)",
         "status": "finished",

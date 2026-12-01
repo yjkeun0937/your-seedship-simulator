@@ -11,6 +11,7 @@ export const SITE_ICON: Record<SiteKind, string> = {
   정거장: 'M4 12h16 M12 4v16 M8 8h8v8H8z',
   조선소: 'M5 17l7-12 7 12z M3 20h18 M12 9v5',
   공장: 'M3 20V11l5 3V11l5 3V7h8v13z',
+  우주선: 'M3 12l5-3h9l4 3-4 3H8z M8 9l2-4h4l1 4 M8 15l2 4h4l1-4',
 };
 
 export const EVENT_ICON: Record<EventKind, string> = {

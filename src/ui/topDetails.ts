@@ -90,6 +90,7 @@ export function industryDetail(snap: Snapshot): string {
   return `<div class="tip-h">${statIcon('industry')} 산업 생산 <b>${fmtTons(snap.industryOutTpy)}/년</b></div>
   <div class="tip-desc">산업 설비 규모 ${fmtTons(snap.industryT)}</div>
   <div class="tip-sub">생산처</div>${table(bySite(snap.sites, 'indOutTpy'), tpy, snap.industryOutTpy)}
+  <div class="tip-sub">소비처</div>${table(bySite(snap.sites, 'indUseTpy'), tpy, snap.industryOutTpy)}
   <div class="tip-sub">용도</div>${table(Object.entries(snap.industryUse), tpy, snap.industryOutTpy)}`;
 }
 

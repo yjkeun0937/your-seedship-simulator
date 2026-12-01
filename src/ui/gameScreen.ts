@@ -366,6 +366,7 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     document.removeEventListener('keydown', onKey);
     document.removeEventListener('click', closeMenu);
     unsubLog();
+    sys.destroy();
     hideTip();
     log.info('replay', '리플레이 종료', { day: Math.floor(day) });
   }

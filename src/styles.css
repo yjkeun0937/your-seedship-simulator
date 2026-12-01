@@ -751,7 +751,7 @@ h3 {
   z-index: 100;
   display: none;
   width: max-content;
-  max-width: min(600px, 96vw);
+  max-width: min(720px, 96vw);
   background: rgba(10, 16, 28, 0.97);
   border: 1px solid #3a6aa8;
   border-radius: 8px;
@@ -907,12 +907,7 @@ select {
     grid-template-columns: 1fr;
     grid-template-rows: 1fr 1fr;
   }
-  .middle {
-    overflow-x: auto;
-  }
-  .system-view {
-    min-width: 860px;
-  }
+
   .metrics {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -985,7 +980,7 @@ select {
 .tip-table {
   border-collapse: collapse;
   margin-top: 4px;
-  width: 100%;
+  width: auto;
   font-variant-numeric: tabular-nums;
 }
 .tip-table td,
@@ -1063,4 +1058,112 @@ select {
 .sankey-label {
   fill: var(--text);
   font-size: 10px;
+}
+
+/* ---------------------------------------------------------------- 0.1.2 항성계 확대·축소 */
+.middle .system-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+.system-wrap .system-view {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.system-wrap .system-view.dragging {
+  cursor: grabbing;
+}
+.zoom-controls {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(12, 19, 34, 0.75);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px 6px;
+}
+.zoom-tier {
+  color: var(--muted);
+  font-size: 0.8em;
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.house-icon {
+  fill: none;
+  stroke: #cfe3ff;
+  stroke-width: 2;
+}
+.house-count text {
+  fill: #cfe3ff;
+  font-size: 12px;
+  font-weight: 700;
+}
+.house-count,
+.glyph {
+  cursor: help;
+}
+.glyph-bg {
+  fill: #132036;
+  stroke: #31507e;
+}
+.stat-text {
+  fill: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.card-title {
+  fill: var(--c-accent);
+  font-size: 11px;
+}
+.node-name {
+  fill: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.node-bg {
+  fill: #132036;
+  stroke: #31507e;
+  stroke-width: 1.5;
+}
+.node-bg.surface {
+  stroke: #2f7fb5;
+}
+.node {
+  cursor: help;
+}
+.group-bg {
+  fill: rgba(127, 184, 255, 0.04);
+  stroke: rgba(127, 184, 255, 0.16);
+  stroke-dasharray: 4 4;
+}
+.group-label {
+  fill: #6f86a8;
+  font-size: 11px;
+}
+.legend-svg {
+  fill: var(--muted);
+  font-size: 11px;
+}
+.sankey-head {
+  justify-content: space-between;
+  align-items: center;
+}
+.sink-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.edge-label {
+  fill: #9fb3d1;
+  font-size: 11px;
 }

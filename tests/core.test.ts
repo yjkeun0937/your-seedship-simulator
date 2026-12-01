@@ -5,6 +5,7 @@ import { validateRecord } from '../src/core/validate';
 import { adDate, colonyDate, colonyLabel } from '../src/core/time';
 import { Timeline } from '../src/core/timeline';
 import { maskSecrets } from '../src/core/log';
+import { aggregateByBody, deriveFlows } from '../src/core/flows';
 
 const rec = sample as unknown as PlayRecord;
 const clone = (): PlayRecord => JSON.parse(JSON.stringify(rec));
@@ -117,5 +118,38 @@ describe('로그', () => {
   it('API 키를 가린다', () => {
     expect(maskSecrets('key=sk-ant-api03-abcdefghijklmnop')).toBe('key=[키 가림]');
     expect(maskSecrets('AIzaSyA1234567890abcdefghijklmnopqrstu')).toBe('[키 가림]');
+  });
+});
+
+describe('흐름 추정과 합계', () => {
+  const tl = new Timeline(rec);
+  it('어느 시점에서도 거주지 소비 합이 생산을 넘지 않는다', () => {
+    for (let d = 0; d < tl.endDay; d += 97) {
+      const sn = tl.at(d);
+      const use = sn.sites.reduce((a, x) => a + x.energyUseW, 0);
+      expect(use).toBeLessThanOrEqual(sn.energyW * 1.001);
+      const ruse = sn.sites.reduce((a, x) => a + x.resUseTpy, 0);
+      expect(ruse).toBeLessThanOrEqual(sn.productionTpy * 1.001);
+    }
+  });
+  it('상단 합계는 거주지 합과 같다', () => {
+    const sn = tl.at(9.7 * 365.25);
+    expect(sn.energyW).toBeCloseTo(sn.sites.reduce((a, x) => a + x.energyProdW, 0), 0);
+  });
+  it('9.7년: 새터에서 자갈띠로 에너지가 흐른다', () => {
+    const sn = tl.at(9.7 * 365.25);
+    const agg = aggregateByBody(rec, sn.sites, deriveFlows(rec, sn.sites, sn.flows));
+    expect(agg.some((f) => f.kind === '에너지' && f.from === 'saeter' && f.to === 'gravel' && f.amount > 0)).toBe(true);
+    expect(agg.some((f) => f.kind === '자원' && f.from === 'gravel' && f.to === 'saeter')).toBe(true);
+  });
+  it('모자라는 곳은 받은 흐름으로 채워진다', () => {
+    const sn = tl.at(30 * 365.25);
+    const flows = deriveFlows(rec, sn.sites, sn.flows);
+    for (const x of sn.sites) {
+      const deficit = x.energyUseW - x.energyProdW;
+      if (deficit <= 0) continue;
+      const got = flows.filter((f) => f.kind === '에너지' && f.to === x.id).reduce((a, f) => a + f.amount, 0);
+      expect(got).toBeGreaterThan(deficit * 0.98);
+    }
   });
 });

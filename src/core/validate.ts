@@ -20,7 +20,7 @@ export function validateRecord(rec: PlayRecord): Issue[] {
   const warn = (path: string, msg: string) => issues.push({ level: 'warn', path, msg });
 
   if (rec.format !== 'seedship-play') err('format', `알 수 없는 형식: ${String(rec.format)}`);
-  if (rec.formatVersion !== 2) err('formatVersion', `지원하지 않는 버전: ${String(rec.formatVersion)}`);
+  if (rec.formatVersion !== 3) err('formatVersion', `지원하지 않는 버전: ${String(rec.formatVersion)}`);
   if (!Array.isArray(rec.segments) || rec.segments.length === 0) {
     err('segments', '구간이 없다');
     return issues;
@@ -119,6 +119,11 @@ function checkState(st: State, p: string, bodyIds: Set<string>, issues: Issue[])
   if (!near(siteSum('drones'), st.drones)) warn(`${p}.sites`, '거주지 드론 합이 전체 드론 수와 다르다');
   const eUse = st.sites.reduce((a, x) => a + x.energyUseW, 0);
   if (over(eUse, st.energyW)) err(`${p}.sites`, '거주지 에너지 소비 합이 생산보다 많다');
+  const rUse = st.sites.reduce((a, x) => a + x.resUseTpy, 0);
+  if (over(rUse, st.productionTpy)) err(`${p}.sites`, '거주지 자원 소비 합이 생산보다 많다');
+  const iUse = st.sites.reduce((a, x) => a + (x.indUseTpy ?? NaN), 0);
+  if (!(iUse >= 0)) err(`${p}.sites`, '거주지 산업 소비(indUseTpy)가 없거나 숫자가 아니다');
+  else if (over(iUse, st.industryOutTpy)) err(`${p}.sites`, '거주지 산업 소비 합이 생산보다 많다');
   for (const k of ['cohesion', 'morale'] as const) {
     const v = st.society[k];
     if (!(v >= 0 && v <= 1)) err(`${p}.society.${k}`, `0~1 밖이다: ${v}`);

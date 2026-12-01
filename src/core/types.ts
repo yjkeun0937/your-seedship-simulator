@@ -1,4 +1,4 @@
-// 플레이 기록 형식 (v2, 0.1.1)
+// 플레이 기록 형식 (v3, 0.1.2)
 // 한 판은 '구간'의 연속이다. 구간마다 사건 목록, 구간 끝 상태, 선택지가 있다.
 // 시간은 모두 '도착 후 경과 일수'(지구일)로 저장하고, 화면에서 AD와 개척력으로 바꾼다.
 
@@ -37,7 +37,7 @@ export interface Star {
   desc: string;
 }
 
-export type SiteKind = '거주지' | '기지' | '광산' | '발전소' | '정거장' | '조선소' | '공장';
+export type SiteKind = '거주지' | '기지' | '광산' | '발전소' | '정거장' | '조선소' | '공장' | '우주선';
 
 export interface Site {
   id: string;
@@ -58,6 +58,8 @@ export interface Site {
   resUseTpy: number;
   /** 산업 생산(t/년, 제조품) */
   indOutTpy: number;
+  /** 산업 생산물 소비(t/년) */
+  indUseTpy: number;
   /** 산업 설비 규모(t) */
   industryT: number;
   note?: string;
@@ -144,7 +146,7 @@ export interface Ending {
 
 export interface PlayRecord {
   format: 'seedship-play';
-  formatVersion: 2;
+  formatVersion: 3;
   id: string;
   title: string;
   status: 'finished' | 'in_progress';

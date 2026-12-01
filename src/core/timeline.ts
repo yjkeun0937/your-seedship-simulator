@@ -30,7 +30,7 @@ const lerpMap = (a: Record<string, number>, b: Record<string, number>, t: number
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) out[k] = lerpLog(a[k] ?? 0, b[k] ?? 0, t);
   return out;
 };
-const SITE_NUM = ['energyProdW', 'energyUseW', 'resProdTpy', 'resUseTpy', 'indOutTpy', 'industryT', 'drones'] as const;
+const SITE_NUM = ['energyProdW', 'energyUseW', 'resProdTpy', 'resUseTpy', 'indOutTpy', 'indUseTpy', 'industryT', 'drones'] as const;
 
 export class Timeline {
   readonly endDay: number;
@@ -97,6 +97,55 @@ export class Timeline {
     // 이번 구간에 사라지는 곳은 구간 끝까지 보인다.
     for (const sa of a.sites) if (!b.sites.some((s) => s.id === sa.id)) sites.push(sa);
 
+    // 생산은 전체 합계(양 끝 사이 로그 보간)에 맞춰 거주지 값을 비례 조정한다.
+    // 새 거주지가 구간 중간에 나타나도 합계가 출렁이지 않는다.
+    const norm = (k: 'energyProdW' | 'resProdTpy' | 'indOutTpy' | 'drones' | 'industryT', total: number) => {
+      const cur = sites.reduce((acc, x) => acc + x[k], 0);
+      if (cur > 0 && total > 0) for (const x of sites) x[k] *= total / cur;
+    };
+    norm('energyProdW', lerpLog(a.energyW, b.energyW, t));
+    norm('resProdTpy', lerpLog(a.productionTpy, b.productionTpy, t));
+    norm('indOutTpy', lerpLog(a.industryOutTpy, b.industryOutTpy, t));
+    norm('industryT', lerpLog(a.industryT, b.industryT, t));
+    norm('drones', lerpLog(a.drones, b.drones, t));
+    for (const x of sites) x.drones = Math.round(x.drones);
+
+    // 소비/생산 비율을 양 끝 상태 사이에서 보간해, 거주지 소비 합이 생산을 넘지 않게 맞춘다.
+    const ratio = (st: State, use: 'energyUseW' | 'resUseTpy' | 'indUseTpy', prod: 'energyProdW' | 'resProdTpy' | 'indOutTpy') => {
+      const u = st.sites.reduce((acc, x) => acc + (x[use] ?? 0), 0);
+      const p = st.sites.reduce((acc, x) => acc + x[prod], 0);
+      return p > 0 ? Math.min(1, u / p) : 0;
+    };
+    const fit = (use: 'energyUseW' | 'resUseTpy' | 'indUseTpy', prod: 'energyProdW' | 'resProdTpy' | 'indOutTpy') => {
+      const target = lerp(ratio(a, use, prod), ratio(b, use, prod), t) * sites.reduce((acc, x) => acc + x[prod], 0);
+      const cur = sites.reduce((acc, x) => acc + x[use], 0);
+      if (cur > 0 && target > 0) for (const x of sites) x[use] *= target / cur;
+    };
+    fit('energyUseW', 'energyProdW');
+    fit('resUseTpy', 'resProdTpy');
+    fit('indUseTpy', 'indOutTpy');
+
+    // 합계는 거주지 값의 합으로 맞춘다(보간 방식 차이로 생기는 어긋남을 없앤다).
+    const sumOf = (k: (typeof SITE_NUM)[number]) => sites.reduce((acc, x) => acc + x[k], 0);
+    const energyW = sumOf('energyProdW');
+    const productionTpy = sumOf('resProdTpy');
+    const industryOutTpy = sumOf('indOutTpy');
+    const scaleMap = (m: Record<string, number>, total: number) => {
+      const tot = Object.values(m).reduce((x, y) => x + y, 0);
+      if (tot <= 0) return m;
+      const f = total / tot;
+      const out: Record<string, number> = {};
+      for (const [k, v] of Object.entries(m)) out[k] = v * f;
+      return out;
+    };
+    const eUseA = lerpMap(a.energyUse, b.energyUse, t);
+    const rUseA = lerpMap(a.resourceUse, b.resourceUse, t);
+    const iUseA = lerpMap(a.industryUse, b.industryUse, t);
+    const shareOf = (m: Record<string, number>, prod: number) => Object.values(m).reduce((x, y) => x + y, 0) / Math.max(prod, 1e-12);
+    const eInterp = lerpLog(a.energyW, b.energyW, t);
+    const rInterp = lerpLog(a.productionTpy, b.productionTpy, t);
+    const iInterp = lerpLog(a.industryOutTpy, b.industryOutTpy, t);
+
     const visible = new Set(sites.map((s) => s.id));
     const flows = (t < 1 ? mergeFlows(a.flows, b.flows) : b.flows).filter((f) => visible.has(f.from) && visible.has(f.to));
 
@@ -111,14 +160,14 @@ export class Timeline {
         thawed: lerp(a.vital.thawed, b.vital.thawed, t),
         deaths: lerp(a.vital.deaths, b.vital.deaths, t),
       },
-      drones: Math.round(lerpLog(a.drones, b.drones, t)),
-      energyW: lerpLog(a.energyW, b.energyW, t),
-      productionTpy: lerpLog(a.productionTpy, b.productionTpy, t),
-      industryOutTpy: lerpLog(a.industryOutTpy, b.industryOutTpy, t),
-      industryT: lerpLog(a.industryT, b.industryT, t),
-      energyUse: lerpMap(a.energyUse, b.energyUse, t),
-      resourceUse: lerpMap(a.resourceUse, b.resourceUse, t),
-      industryUse: lerpMap(a.industryUse, b.industryUse, t),
+      drones: Math.round(sumOf('drones')),
+      energyW,
+      productionTpy,
+      industryOutTpy,
+      industryT: sumOf('industryT'),
+      energyUse: scaleMap(eUseA, energyW * Math.min(1, shareOf(eUseA, eInterp))),
+      resourceUse: scaleMap(rUseA, productionTpy * Math.min(1, shareOf(rUseA, rInterp))),
+      industryUse: scaleMap(iUseA, industryOutTpy * Math.min(1, shareOf(iUseA, iInterp))),
       society: {
         cohesion: lerp(a.society.cohesion, b.society.cohesion, t),
         morale: lerp(a.society.morale, b.society.morale, t),
