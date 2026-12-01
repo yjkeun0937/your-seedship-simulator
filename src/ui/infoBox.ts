@@ -1,6 +1,6 @@
 // 3D 화면 왼쪽 아래 정보 상자: 누른 천체나 구조물 하나의 상세 내용
 
-import type { PlayRecord, Site } from '../core/types';
+import { STAR_BODY, type PlayRecord, type Site } from '../core/types';
 import type { Snapshot } from '../core/timeline';
 import { fmtInt, fmtKo, fmtPower } from './dom';
 import { siteDetailHtml, sumSites } from './systemView';
@@ -28,7 +28,8 @@ export function infoTitle(rec: PlayRecord, sel: Selection): string {
 export function infoHtml(rec: PlayRecord, snap: Snapshot, sel: Selection): string {
   if (sel.type === 'star') {
     const st = rec.system.star;
-    return `<b>${esc(st.name)}</b> · ${esc(st.type)} 항성<br>질량 ${st.massSun} M☉ · 광도 ${st.lumSun} L☉<div class="tip-desc">${esc(st.desc)}</div>`;
+    const around = snap.sites.filter((x) => x.body === STAR_BODY);
+    return `<b>${esc(st.name)}</b> · ${esc(st.type)} 항성<br>질량 ${st.massSun} M☉ · 광도 ${st.lumSun} L☉<div class="tip-desc">${esc(st.desc)}</div>${around.length ? `<div class="tip-sub">항성 둘레 시설</div>${sitesTable(around)}` : ''}`;
   }
   if (sel.type === 'site') {
     const site = snap.sites.find((x) => x.id === sel.id);

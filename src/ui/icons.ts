@@ -12,6 +12,9 @@ export const SITE_ICON: Record<SiteKind, string> = {
   조선소: 'M5 17l7-12 7 12z M3 20h18 M12 9v5',
   공장: 'M3 20V11l5 3V11l5 3V7h8v13z',
   우주선: 'M3 12l5-3h9l4 3-4 3H8z M8 9l2-4h4l1 4 M8 15l2 4h4l1-4',
+  '우주 거주지': 'M12 4a8 8 0 1 0 0.01 0z M12 8a4 4 0 1 0 0.01 0z M12 4v4 M12 16v4 M4 12h4 M16 12h4',
+  '우주 엘리베이터': 'M12 21V3 M8 21h8 M9 4h6v3H9z M10 12h4v3h-4z',
+  '다이슨 스웜': 'M12 9a3 3 0 1 0 0.01 0z M3 12c3-5 15-5 18 0 M3 12c3 5 15 5 18 0 M7 5l1 1 M17 5l-1 1 M7 19l1-1 M17 19l-1-1',
 };
 
 export const EVENT_ICON: Record<EventKind, string> = {
@@ -60,9 +63,9 @@ export const STAT_NAME: Record<StatKey, string> = {
 export const STAT_COLOR: Record<StatKey, string> = {
   people: '#cfe3ff',
   drone: '#b9c7dc',
-  energy: '#ffd86b',
-  resource: '#c9a46b',
-  industry: '#9fd3e6',
+  energy: '#ffd23f',
+  resource: '#3fd0c9',
+  industry: '#ff9f5a',
 };
 
 export function statIcon(k: StatKey, size = 15): string {

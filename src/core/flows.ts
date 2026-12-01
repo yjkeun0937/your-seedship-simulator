@@ -3,7 +3,7 @@
 // - 보낼 곳을 고르는 순서: ① 기록에 적힌 경로 ② 같은 천체(위성·궤도 포함) ③ 궤도가 가까운 곳.
 // - 실제 수송 경로는 기록에 없으므로 '추정'이다. 그림과 상세 내역에도 그렇게 적는다.
 
-import type { Body, Flow, PlayRecord, Site } from './types';
+import { STAR_BODY, type Body, type Flow, type PlayRecord, type Site } from './types';
 
 export type FlowKind = '에너지' | '자원';
 
@@ -24,6 +24,7 @@ export function lineBodyId(rec: PlayRecord, bodyId: string): string {
 }
 
 function orbitOf(rec: PlayRecord, bodyId: string): number {
+  if (bodyId === STAR_BODY) return 0.05; // 항성 둘레
   const b: Body | undefined = rec.system.bodies.find((x) => x.id === lineBodyId(rec, bodyId));
   if (!b) return 1;
   if (b.orbitRangeAU) return Math.sqrt(b.orbitRangeAU[0] * b.orbitRangeAU[1]);

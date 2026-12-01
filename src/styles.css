@@ -14,10 +14,10 @@
   --c-earth: #9fc6ff;
   --c-intervene: #d6a2ff;
   --c-milestone: #ffd86b;
-  --c-flow-res: #c9a46b;
-  --c-flow-energy: #ffd86b;
-  --c-flow-people: #8fd9a8;
-  --c-flow-info: #9fc6ff;
+  --c-flow-res: #3fd0c9; /* 자원: 청록 */
+  --c-flow-energy: #ffd23f; /* 에너지: 노랑 */
+  --c-flow-people: #ff7ab8; /* 사람: 분홍 */
+  --c-flow-info: #b794f4; /* 정보: 보라 */
   --c-chart-1: #7fb8ff;
   --c-chart-2: #f39ac0;
   --c-chart-3: #c9a46b;
@@ -1204,6 +1204,35 @@ select {
 .system3d canvas.panning {
   cursor: move;
 }
+.system3d canvas.tilting {
+  cursor: ns-resize;
+}
+.flow-legend {
+  position: absolute;
+  z-index: 3;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  gap: 10px;
+  padding: 4px 10px;
+  font-size: 0.78em;
+  color: var(--muted);
+  background: rgba(8, 13, 24, 0.7);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  pointer-events: none;
+}
+.flow-legend[hidden] {
+  display: none;
+}
+.flow-legend i {
+  display: inline-block;
+  width: 16px;
+  height: 3px;
+  border-radius: 2px;
+  vertical-align: middle;
+  margin-right: 4px;
+}
 .arrow-overlay {
   position: absolute;
   inset: 0;
@@ -1311,8 +1340,20 @@ select {
   flex: 1;
   min-height: 0;
 }
+.stats-dock.open {
+  bottom: auto;
+  height: calc(50% - 10px);
+  min-height: 260px;
+}
+.stats-dock .tabs {
+  position: relative;
+  padding-right: 34px;
+}
+/* 펼침 단추는 언제나 통계 바의 오른쪽 끝 */
 .stats-dock .tabs .dock-toggle {
-  margin-left: 6px;
+  position: absolute;
+  top: 2px;
+  right: 2px;
 }
 .stats-dock:not(.open) .stats-body,
 .stats-dock:not(.open) .view-toggle {
@@ -1370,6 +1411,11 @@ select {
     bottom: 10px;
   }
   .stats-dock.open {
-    top: 10px;
+    top: auto;
+    bottom: 10px;
+    height: calc(55% - 10px);
+  }
+  .flow-legend {
+    display: none;
   }
 }

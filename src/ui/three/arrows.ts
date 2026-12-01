@@ -1,6 +1,7 @@
 // 이동 화살표: 화면 좌표에서 곡선을 고르고 SVG로 그린다.
 // 겹침을 줄이려고, 화살표마다 휘는 정도와 방향 후보 몇 가지를 시험해
-// 이미 그린 곡선과의 교차, 다른 천체에 가까이 지나감, 같은 두 점을 잇는 곡선과 겹침이 가장 적은 것을 고른다.
+// 이미 그린 곡선과의 교차, 다른 천체에 가까이 지나감이 가장 적은 것을 고른다.
+// 같은 두 점을 잇는 화살표 여럿은 한 곡선을 기준으로 나란히(평행하게) 그린다.
 
 import { s } from '../dom';
 import { attachTip } from '../tooltip';
@@ -68,19 +69,43 @@ function trim(pts: P[], a: ScreenNode, b: ScreenNode): P[] {
   return pts.slice(i0, i1 + 1);
 }
 
-const K = [0.22, 0.38, -0.22, 0.55, -0.38, 0.72, -0.55];
+const K = [0.18, 0.32, -0.18, 0.48, -0.32, 0.66, -0.48];
+const KIND_ORDER = ['에너지', '자원', '사람', '정보'];
+
+/** 곡선을 법선 방향으로 d만큼 평행 이동한다 */
+function offsetCurve(pts: P[], d: number): P[] {
+  if (Math.abs(d) < 0.01) return pts.map((p) => [p[0], p[1]] as P);
+  return pts.map((p, i) => {
+    const a = pts[Math.max(0, i - 1)];
+    const b = pts[Math.min(pts.length - 1, i + 1)];
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return [p[0] - ((b[1] - a[1]) / L) * d, p[1] + ((b[0] - a[0]) / L) * d] as P;
+  });
+}
+
+const widthOf = (ar: ArrowSpec, maxBy: Map<string, number>) => 1.3 + 3.2 * Math.sqrt(Math.max(0, ar.weight) / (maxBy.get(ar.group) || 1));
 
 export function drawArrows(layer: SVGGElement, arrows: ArrowSpec[], nodes: Map<string, ScreenNode>, center: P): void {
-  const placed: { pts: P[]; pair: string; k: number }[] = [];
+  const placed: P[][] = [];
   const maxBy = new Map<string, number>();
   for (const a of arrows) maxBy.set(a.group, Math.max(maxBy.get(a.group) ?? 0, a.weight));
-  const order = [...arrows].sort((p, q) => q.weight / (maxBy.get(q.group) || 1) - p.weight / (maxBy.get(p.group) || 1));
+  const rel = (a: ArrowSpec) => a.weight / (maxBy.get(a.group) || 1);
+
+  // 같은 두 점을 잇는 화살표(방향·종류가 달라도)는 한 묶음으로 나란히 그린다
+  const pairs = new Map<string, { a: string; b: string; list: ArrowSpec[] }>();
+  for (const ar of arrows) {
+    if (!nodes.has(ar.from) || !nodes.has(ar.to)) continue;
+    const [a, b] = [ar.from, ar.to].sort();
+    const key = `${a}|${b}`;
+    if (!pairs.has(key)) pairs.set(key, { a, b, list: [] });
+    pairs.get(key)!.list.push(ar);
+  }
+  const groups = [...pairs.values()].sort((p, q) => Math.max(...q.list.map(rel)) - Math.max(...p.list.map(rel)));
   const phase = -((performance.now() / 1000) % 1.2);
 
-  for (const ar of order) {
-    const A = nodes.get(ar.from);
-    const B = nodes.get(ar.to);
-    if (!A || !B) continue;
+  for (const g of groups) {
+    const A = nodes.get(g.a)!;
+    const B = nodes.get(g.b)!;
     const ax = A.x;
     const ay = A.y;
     const bx = B.x;
@@ -96,33 +121,47 @@ export function drawArrows(layer: SVGGElement, arrows: ArrowSpec[], nodes: Map<s
       nx = -nx;
       ny = -ny;
     }
-    const pair = [ar.from, ar.to].sort().join('|');
-    let best: { pts: P[]; score: number; k: number } | null = null;
+    // 묶음의 가운데 곡선을 고른다
+    let best: { pts: P[]; score: number } | null = null;
     for (const k of K) {
-      if (placed.some((p) => p.pair === pair && Math.abs(p.k - k) < 0.05)) continue;
       const c: P = [mx + nx * k * L, my + ny * k * L];
       const pts = quad([ax, ay], c, [bx, by], 24);
       let score = Math.abs(k) * 2;
       for (const p of placed) {
-        score += crossings(pts, p.pts) * 10;
-        if (meanDist(pts, p.pts) < 10) score += 12;
+        score += crossings(pts, p) * 10;
+        if (meanDist(pts, p) < 10) score += 12;
       }
       for (const [id, n] of nodes) {
-        if (id === ar.from || id === ar.to) continue;
+        if (id === g.a || id === g.b) continue;
         for (const q of pts) if (Math.hypot(q[0] - n.x, q[1] - n.y) < n.r + 10) score += 3;
       }
-      if (!best || score < best.score) best = { pts, score, k };
+      if (!best || score < best.score) best = { pts, score };
     }
     if (!best) continue;
-    placed.push({ pts: best.pts, pair, k: best.k });
-    const pts = trim(best.pts, A, B);
-    const d = 'M' + pts.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' L');
-    const w = 1.3 + 3.2 * Math.sqrt(Math.max(0, ar.weight) / (maxBy.get(ar.group) || 1));
-    layer.append(
-      s('path', { d, class: 'flow', stroke: ar.color, 'stroke-width': w.toFixed(2), 'marker-end': 'url(#m-arrow3d)', style: `animation-delay:${phase.toFixed(3)}s` }),
+
+    // 묶음 안 순서: 종류, 방향
+    const list = [...g.list].sort(
+      (p, q) => KIND_ORDER.indexOf(p.group) - KIND_ORDER.indexOf(q.group) || (p.from === g.a ? 0 : 1) - (q.from === g.a ? 0 : 1),
     );
-    const hit = s('path', { d, class: 'flow-hit' });
-    attachTip(hit, ar.tip);
-    layer.append(hit);
+    const widths = list.map((ar) => widthOf(ar, maxBy));
+    const GAP = 5;
+    const total = widths.reduce((s0, w) => s0 + w, 0) + GAP * (list.length - 1);
+    let cursor = -total / 2;
+    list.forEach((ar, i) => {
+      const off = cursor + widths[i] / 2;
+      cursor += widths[i] + GAP;
+      let pts = offsetCurve(best!.pts, off);
+      placed.push(pts);
+      const forward = ar.from === g.a;
+      if (!forward) pts = pts.slice().reverse();
+      pts = trim(pts, forward ? A : B, forward ? B : A);
+      const d = 'M' + pts.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' L');
+      layer.append(
+        s('path', { d, class: 'flow', stroke: ar.color, 'stroke-width': widths[i].toFixed(2), 'marker-end': 'url(#m-arrow3d)', style: `animation-delay:${phase.toFixed(3)}s` }),
+      );
+      const hit = s('path', { d, class: 'flow-hit' });
+      attachTip(hit, ar.tip);
+      layer.append(hit);
+    });
   }
 }

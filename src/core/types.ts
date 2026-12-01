@@ -46,7 +46,22 @@ export interface Star {
   desc: string;
 }
 
-export type SiteKind = '거주지' | '기지' | '광산' | '발전소' | '정거장' | '조선소' | '공장' | '우주선';
+export type SiteKind =
+  | '거주지'
+  | '기지'
+  | '광산'
+  | '발전소'
+  | '정거장'
+  | '조선소'
+  | '공장'
+  | '우주선'
+  // 0.1.4: 이야기 후반에 나올 수 있는 거대 구조물
+  | '우주 거주지'
+  | '우주 엘리베이터'
+  | '다이슨 스웜';
+
+/** 항성 둘레에 있는 시설(다이슨 스웜, 항성 궤도 거주지)의 body 값 */
+export const STAR_BODY = 'star';
 
 export interface Site {
   id: string;

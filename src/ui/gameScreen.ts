@@ -7,6 +7,8 @@
 
 import type { GameEvent, PlayRecord, Segment } from '../core/types';
 import { Timeline } from '../core/timeline';
+import type { Snapshot } from '../core/timeline';
+import { previewOn, setPreview, withPreview } from './three/preview';
 import { adDate, colonyLabel, DAYS_PER_YEAR, SPEED_DAYS_PER_SEC } from '../core/time';
 import { log } from '../core/log';
 import { loadSettings } from '../core/settings';
@@ -73,10 +75,24 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
 
   // ---------------------------------------------------------------- 맨 윗줄
   const menuBtn = h('button', { class: 'btn icon', 'aria-label': '메뉴', title: '메뉴' }, '☰');
+  // 구조물 미리보기(3D 화면 전용): 우주 거주지·우주 엘리베이터·다이슨 스웜을 화면에만 얹어 본다
+  let preview = previewOn();
+  const previewLabel = () => `구조물 미리보기 (${preview ? '켬' : '끔'})`;
+  const previewBtn: HTMLButtonElement = h('button', {
+    onclick: () => {
+      closeMenu();
+      preview = !preview;
+      setPreview(preview);
+      previewBtn.textContent = previewLabel();
+      render(true);
+    },
+  }, previewLabel());
+  const viewSnap = (snap: Snapshot) => (preview && layout === '3d' ? withPreview(rec, snap) : snap);
   const menu = h('div', { class: 'dropdown', hidden: true },
     h('button', { onclick: () => { closeMenu(); exit(); } }, '타이틀로 (리플레이는 저장할 것이 없다)'),
     h('button', { onclick: () => { closeMenu(); setSpeed(0); openSettings({ inGame: true }); } }, '설정'),
     h('button', { onclick: () => { closeMenu(); switchLayout(); } }, `화면 바꾸기 (지금: ${layout === '3d' ? '3D' : '일직선'})`),
+    layout === '3d' ? previewBtn : null,
     h('button', { onclick: () => { closeMenu(); openLogViewer(); } }, '로그 보기'),
     h('button', { onclick: () => { closeMenu(); showIssues(); } }, `기록 검산 결과 (${issues.length}건)`),
   );
@@ -233,7 +249,7 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     if (!infoBox || !infoBody) return;
     infoBox.hidden = !sel;
     if (sel) {
-      infoBody.innerHTML = infoHtml(rec, tl.at(day), sel);
+      infoBody.innerHTML = infoHtml(rec, viewSnap(tl.at(day)), sel);
       log.debug('app', '선택', sel);
     }
   }
@@ -424,7 +440,7 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     sumInd.textContent = `${fmtKo(snap.industryOutTpy)} t/년`;
     sumDrone.textContent = fmtKo(snap.drones);
     sys?.update(snap);
-    sys3d?.update(snap);
+    sys3d?.update(viewSnap(snap));
     segLabel.textContent = `구간 ${snap.segIndex + 1}/${rec.segments.length}`;
     scrubFill.style.width = `${(day / tl.endDay) * 100}%`;
     const now = performance.now();
@@ -433,7 +449,7 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
       lastStatsUpdate = now;
     }
     if (selection && infoBody && (force || now - lastInfo > 500)) {
-      infoBody.innerHTML = infoHtml(rec, snap, selection);
+      infoBody.innerHTML = infoHtml(rec, viewSnap(snap), selection);
       lastInfo = now;
     }
     if (!debugHud.hidden) debugHud.textContent = `day ${day.toFixed(1)} · seg ${snap.segIndex} · speed ${speed} · items ${shownItems}/${items.length}`;

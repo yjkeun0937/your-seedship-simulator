@@ -153,3 +153,18 @@ describe('흐름 추정과 합계', () => {
     }
   });
 });
+
+describe('거대 구조물(0.1.4)', () => {
+  it('항성 둘레 시설(body: star)을 허용하고 미리보기는 수치를 바꾸지 않는다', async () => {
+    const { withPreview } = await import('../src/ui/three/preview');
+    const r = structuredClone(sample) as unknown as PlayRecord;
+    const last = r.segments[r.segments.length - 1].endState;
+    last.sites.push({ ...last.sites[0], id: 'swarm1', name: '스웜', body: 'star', kind: '다이슨 스웜', orbital: true, feature: undefined });
+    expect(validateRecord(r).filter((i) => i.level === 'error' && i.msg.includes('없는 천체'))).toEqual([]);
+    const rec = sample as unknown as PlayRecord;
+    const snap = new Timeline(rec).at(400);
+    const pv = withPreview(rec, snap);
+    expect(pv.sites.length).toBeGreaterThan(snap.sites.length);
+    expect(deriveFlows(rec, pv.sites, pv.flows)).toEqual(deriveFlows(rec, snap.sites, snap.flows));
+  });
+});

@@ -37,11 +37,13 @@ function blobs(ctx: CanvasRenderingContext2D, w: number, h: number, r: () => num
     const cx = r() * w;
     const cy = h * (0.12 + r() * 0.76);
     const rad = minR + r() * (maxR - minR);
+    // 모양을 한 번 정해 두고 좌우로 이어 붙인다(같은 모양이어야 경계에 이음매가 생기지 않는다)
+    const radii = Array.from({ length: 10 }, () => rad * (0.7 + r() * 0.5));
     for (const dx of [0, -w, w]) {
       ctx.beginPath();
       for (let k = 0; k < 10; k++) {
         const a = (k / 10) * Math.PI * 2;
-        const rr = rad * (0.7 + r() * 0.5);
+        const rr = radii[k];
         const px = cx + dx + Math.cos(a) * rr * 1.6;
         const py = cy + Math.sin(a) * rr;
         if (k === 0) ctx.moveTo(px, py);
@@ -174,5 +176,19 @@ export function ringTexture(): THREE.CanvasTexture {
   ctx.beginPath();
   ctx.arc(256, 256, 240, 0, Math.PI * 2);
   ctx.stroke();
+  return tex(c);
+}
+
+/** 둥근 점(소행성대 알갱이를 확대해도 네모로 보이지 않게) */
+export function dotTexture(): THREE.CanvasTexture {
+  const [c, ctx] = canvas(64, 64);
+  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 30);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.6, 'rgba(235,228,215,0.95)');
+  g.addColorStop(1, 'rgba(200,190,175,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(32, 32, 30, 0, Math.PI * 2);
+  ctx.fill();
   return tex(c);
 }

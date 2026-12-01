@@ -85,7 +85,7 @@ export function sumSites(sites: Site[]): SiteTotals {
 
 export function siteDetailHtml(rec: PlayRecord, site: Site): string {
   const body = rec.system.bodies.find((b) => b.id === site.body);
-  return `<b>${esc(site.name)}</b> · ${esc(site.kind)}${site.orbital ? ' (궤도)' : ''}<br>위치: ${esc(body?.name ?? site.body)}
+  return `<b>${esc(site.name)}</b> · ${esc(site.kind)}${site.orbital ? ' (궤도)' : ''}<br>위치: ${esc(body?.name ?? (site.body === 'star' ? `${rec.system.star.name} 둘레` : site.body))}
   <table class="tip-table">
     <tr><td>인원</td><td>${site.population > 0 ? fmtInt(site.population) + '명' : '없음'}</td></tr>
     <tr><td>드론</td><td>${fmtKo(site.drones)}기</td></tr>
