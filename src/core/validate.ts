@@ -1,5 +1,5 @@
-// 플레이 기록 검산 (코드 검산의 0.1 버전)
-// 0.2부터는 AI가 만든 구간을 이 검사에 통과시킨 뒤에 재생한다.
+// 플레이 기록 검산(판 전체). AI가 만든 구간 하나하나의 검산은 engine/check.ts가 맡고,
+// 이 검사는 저장된 기록이 재생 가능한지를 본다.
 
 import { STAR_BODY, type PlayRecord, type Segment, type State } from './types';
 import { DAYS_PER_YEAR } from './time';
@@ -81,7 +81,9 @@ export function validateRecord(rec: PlayRecord): Issue[] {
       if (!allowed.includes(n)) err(`${p}.choice`, `선택안이 ${n}개다(설정: ${rec.settings.optionCount})`);
       const ids = new Set(c.options.map((o) => o.id));
       if (ids.size !== n) err(`${p}.choice`, '선택안 id가 겹친다');
-      if (!ids.has(c.chosen)) err(`${p}.choice`, `고른 선택안 ${c.chosen}이 없다`);
+      // 진행 중인 판의 마지막 선택지는 아직 고르지 않았을 수 있다
+      const pending = isLast && rec.status === 'in_progress' && c.chosen === '';
+      if (!pending && !ids.has(c.chosen)) err(`${p}.choice`, `고른 선택안 ${c.chosen}이 없다`);
     } else if (!isLast) {
       warn(`${p}`, '마지막이 아닌 구간에 선택지가 없다');
     }
@@ -97,7 +99,7 @@ export function validateRecord(rec: PlayRecord): Issue[] {
   return issues;
 }
 
-function checkState(st: State, p: string, bodyIds: Set<string>, issues: Issue[], featureIds: Set<string>): void {
+export function checkState(st: State, p: string, bodyIds: Set<string>, issues: Issue[], featureIds: Set<string>): void {
   const err = (path: string, msg: string) => issues.push({ level: 'error', path, msg });
   const warn = (path: string, msg: string) => issues.push({ level: 'warn', path, msg });
   const pop = st.population;

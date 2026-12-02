@@ -11,8 +11,10 @@ export interface Settings {
   /** 리플레이에서 선택지 카드를 보여 주는 시간(초) */
   choiceHoldSec: number;
   fontScale: 1 | 1.15 | 1.3;
-  /** 항성계 화면 방식: 3D(0.1.3) 또는 일직선(0.1.2) */
-  screenLayout: '3d' | 'line';
+  /** 방치했을 때 자동 결정 방식: 확률 결정(선택안별 가능성 p로 주사위) 또는 AI 추천(항상 첫 번째 안) */
+  autoDecide: 'prob' | 'ai';
+  /** 선택안별 다음 구간 미리 생성: 플랜 기본값(유료 켬·무료 끔), 켬, 끔 */
+  pregenerate: 'plan' | 'on' | 'off';
 }
 
 export const CHOICE_HOLD_STEPS = [5, 10, 20];
@@ -25,7 +27,8 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultSpeed: 2,
   choiceHoldSec: 10,
   fontScale: 1,
-  screenLayout: '3d',
+  autoDecide: 'prob',
+  pregenerate: 'plan',
 };
 
 const KEY = 'seedship.settings.v1';
@@ -50,7 +53,9 @@ export function normalize(s: Settings): Settings {
   if (out.optionCount !== '2' && out.optionCount !== '2-3') out.optionCount = DEFAULT_SETTINGS.optionCount;
   if (![1, 2, 3].includes(out.defaultSpeed)) out.defaultSpeed = DEFAULT_SETTINGS.defaultSpeed;
   if (![1, 1.15, 1.3].includes(out.fontScale)) out.fontScale = 1;
-  if (out.screenLayout !== '3d' && out.screenLayout !== 'line') out.screenLayout = '3d';
+  if (out.autoDecide !== 'prob' && out.autoDecide !== 'ai') out.autoDecide = 'prob';
+  if (!['plan', 'on', 'off'].includes(out.pregenerate)) out.pregenerate = 'plan';
+  delete (out as Partial<Settings> & { screenLayout?: unknown }).screenLayout; // 0.2에서 없앤 항목
   if (!CHOICE_HOLD_STEPS.includes(out.choiceHoldSec)) out.choiceHoldSec = DEFAULT_SETTINGS.choiceHoldSec;
   return out;
 }

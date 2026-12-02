@@ -1,9 +1,11 @@
 // 설정 메뉴
-// - AI 선택: 0.2에서 연결한다(지금은 자리만).
-// - 선택지 수, 구간 길이: 새 게임의 기본값. 게임 중에는 바꿀 수 없다.
+// - AI: 지금 쓰는 AI와 모델. 'AI 설정'에서 제공자·플랜·키를 바꾼다.
+// - 진행 방식(선택지 수, 구간 길이, 자동 결정 방식, 미리 생성): 새 게임의 기본값. 게임 중에는 바꿀 수 없다.
 // - 로그: 디버그 모드, 보기, 내보내기.
 
 import { downloadLog, log } from '../core/log';
+import { freeCallsLeft, isReady, loadAi, modelNameOf, PROVIDERS } from '../ai/config';
+import { openAiSettings } from './aiSettingsView';
 import { applyFontScale, CHOICE_HOLD_STEPS, loadSettings, saveSettings, SEGMENT_YEAR_STEPS, type Settings } from '../core/settings';
 import { h } from './dom';
 import { openLogViewer } from './logViewer';
@@ -35,11 +37,7 @@ export function openSettings(opts: { inGame?: boolean; onChange?: (s: Settings) 
   const lockNote = opts.inGame ? h('p', { class: 'note' }, '게임 중에는 바꿀 수 없다. 다음 새 게임부터 적용된다.') : null;
 
   m.body.append(
-    section(
-      'AI',
-      h('p', { class: 'muted' }, 'AI 선택은 0.2에서 연결한다. 고르면 “xxx 모델이 사용됩니다”라고 알려 준다.'),
-      h('div', { class: 'row gap' }, h('select', { disabled: true }, h('option', {}, '연결 안 됨 (0.2 예정)'))),
-    ),
+    section('AI', aiSummary(() => m.close())),
     section(
       '진행 방식 (새 게임 기본값)',
       lockNote,
@@ -49,13 +47,18 @@ export function openSettings(opts: { inGame?: boolean; onChange?: (s: Settings) 
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, '구간 길이'),
         yearSelect(st.segmentMinYears, (v) => { st.segmentMinYears = v; save(); }), ' ~ ',
         yearSelect(st.segmentMaxYears, (v) => { st.segmentMaxYears = v; save(); })),
+      h('div', { class: 'field' }, h('span', { class: 'field-label' }, '자동 결정'),
+        radio('auto', 'prob', st.autoDecide, '확률 결정', (v) => { st.autoDecide = v; save(); }, !!opts.inGame),
+        radio('auto', 'ai', st.autoDecide, 'AI 추천', (v) => { st.autoDecide = v; save(); }, !!opts.inGame)),
+      h('p', { class: 'muted small' }, '선택지를 그냥 두면 자동으로 정해진다. 확률 결정은 AI가 붙인 선택안별 가능성으로 주사위를 굴리고, AI 추천은 늘 첫 번째 안(AI 추천안)으로 간다.'),
+      h('div', { class: 'field' }, h('span', { class: 'field-label' }, '미리 생성'),
+        radio('pre', 'plan', st.pregenerate, '플랜 기본값', (v) => { st.pregenerate = v; save(); }, !!opts.inGame),
+        radio('pre', 'on', st.pregenerate, '켬', (v) => { st.pregenerate = v; save(); }, !!opts.inGame),
+        radio('pre', 'off', st.pregenerate, '끔', (v) => { st.pregenerate = v; save(); }, !!opts.inGame)),
+      h('p', { class: 'muted small' }, '켜면 선택지가 나올 때 선택안마다 다음 구간을 미리 만들어 기다림이 준다. 대신 AI 호출이 선택안 수만큼 는다. 플랜 기본값은 유료 켬, 무료 끔.'),
     ),
     section(
       '화면',
-      h('div', { class: 'field' }, h('span', { class: 'field-label' }, '항성계 화면'),
-        radio('layout', '3d', st.screenLayout, '3D (0.1.3)', (v) => { st.screenLayout = v; save(); }),
-        radio('layout', 'line', st.screenLayout, '일직선 (0.1.2)', (v) => { st.screenLayout = v; save(); })),
-      opts.inGame ? h('p', { class: 'note' }, '항성계 화면은 메뉴의 ‘화면 바꾸기’로 바로 바꿀 수 있다.') : null,
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, '기본 배속'),
         radio('spd', 1, st.defaultSpeed, '1배', (v) => { st.defaultSpeed = v; save(); }),
         radio('spd', 2, st.defaultSpeed, '2배', (v) => { st.defaultSpeed = v; save(); }),
@@ -76,6 +79,21 @@ export function openSettings(opts: { inGame?: boolean; onChange?: (s: Settings) 
         h('button', { class: 'btn', onclick: () => downloadLog() }, 'JSONL로 내보내기')),
     ),
   );
+}
+
+function aiSummary(closeSettings: () => void): HTMLElement {
+  const c = loadAi();
+  const left = freeCallsLeft(c);
+  const btn = h('button', { class: 'btn' }, 'AI 설정');
+  btn.addEventListener('click', () => {
+    closeSettings();
+    openAiSettings();
+  });
+  return h('div', {},
+    h('p', {}, `${PROVIDERS[c.provider].name} · ${PROVIDERS[c.provider].plans[c.plan].label} — `, h('b', {}, modelNameOf(c)), ' 모델이 사용됩니다.'),
+    !isReady(c) ? h('p', { class: 'note' }, '키가 없다. AI 설정에서 키를 넣거나 모의 AI를 고른다.') : null,
+    left !== null ? h('p', { class: 'muted small' }, `오늘 남은 무료 호출 약 ${left}회(이 브라우저에서 센 값)`) : null,
+    btn);
 }
 
 function section(title: string, ...children: (Node | null)[]): HTMLElement {

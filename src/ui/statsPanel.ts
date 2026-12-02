@@ -122,6 +122,11 @@ export class StatsPanel {
     this.setView('추이');
   }
 
+  /** 0.2: 실시간 플레이에서 구간이 붙을 때마다 타임라인을 바꾼다 */
+  setTimeline(tl: Timeline): void {
+    this.tl = tl;
+  }
+
   select(t: Tab): void {
     this.tab = t;
     this.tabButtons.forEach((b, k) => b.setAttribute('aria-selected', String(k === t)));

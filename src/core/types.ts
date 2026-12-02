@@ -1,6 +1,8 @@
 // 플레이 기록 형식 (v3, 0.1.2)
 // 한 판은 '구간'의 연속이다. 구간마다 사건 목록, 구간 끝 상태, 선택지가 있다.
 // 시간은 모두 '도착 후 경과 일수'(지구일)로 저장하고, 화면에서 AD와 개척력으로 바꾼다.
+// 0.2: AI가 만든 구간을 위해 선택 항목을 더했다(environment, facts, anchors, ledger, ai, dice, 선택안의 p).
+//      모두 선택 항목이라 형식 번호는 3 그대로다.
 
 export type EventKind =
   | '사건'
@@ -123,9 +125,68 @@ export interface State {
   energyUse: Record<string, number>;
   resourceUse: Record<string, number>;
   industryUse: Record<string, number>;
-  society: { cohesion: number; morale: number };
+  society: { cohesion: number; morale: number; axes?: Record<string, number> };
   sites: Site[];
   flows: Flow[];
+  /** 0.2: 천체마다 바뀌는 환경(대기·기압·온도·생물권). 천체 id → 항목. 적지 않은 천체는 앞 값을 잇는다. */
+  environment?: Record<string, BodyEnv>;
+}
+
+/** 천체의 현재 환경. 값은 숫자나 짧은 말(예: { o2_bar: 0.02, temp_c: 21, life: '미생물 매트' }) */
+export type BodyEnv = Record<string, number | string>;
+
+/** 사건 문장에 쓴 수치(상태 경로 + 값). 코드가 그날의 상태와 대조한다. */
+export interface Fact {
+  path: string;
+  value: number | string;
+}
+
+/** 보간 기준점: facts의 작은 차이를 맞추려고 코드가 넣는다. key는 보간 가능한 합계·인구 경로 */
+export interface Anchor {
+  day: number;
+  key: AnchorKey;
+  value: number;
+}
+
+export type AnchorKey =
+  | 'population.adults'
+  | 'population.children'
+  | 'population.elderly'
+  | 'population.dormant'
+  | 'energyW'
+  | 'productionTpy'
+  | 'industryOutTpy'
+  | 'industryT'
+  | 'drones';
+
+/** 대장: 히스토리를 접어도 지워지지 않는 집단·인물·프로젝트·기술 변화·열린 실 */
+export interface Ledger {
+  groups: LedgerItem[];
+  people: LedgerItem[];
+  projects: LedgerItem[];
+  tech_changes: LedgerItem[];
+  threads: LedgerItem[];
+}
+
+export interface LedgerItem {
+  id: string;
+  name?: string;
+  [k: string]: unknown;
+}
+
+/** 이 구간을 만든 AI 호출의 기록(분석용) */
+export interface SegmentAi {
+  provider: string;
+  model: string;
+  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number };
+  costUsd: number;
+  ms: number;
+  /** 규칙 위반으로 다시 요청한 횟수(0 또는 1) */
+  retries: number;
+  /** 두 번째도 어겨 코드가 수치를 고쳤는가 */
+  repaired?: boolean;
+  /** 검산 경고 수 */
+  warnings?: number;
 }
 
 export interface GameEvent {
@@ -135,22 +196,35 @@ export interface GameEvent {
   text: string;
   sites?: string[];
   /** 주사위 판정이 있었던 사건 */
-  roll?: { category: string; value: number; result: '성공' | '실패' };
+  roll?: { category: string; value: number; result: '성공' | '실패'; die?: string };
+  /** 0.2: 문장에 쓴 수치 */
+  facts?: Fact[];
+  /** 0.2: 등장 인물(대장 id) */
+  people?: string[];
 }
 
 export interface ChoiceOption {
   id: string;
   label: string;
   hint: string;
+  /** 0.2: 개척민이 이 안을 고를 가능성(합 1). 자동 결정이 '확률 결정'일 때 쓴다. */
+  p?: number;
+  /** 0.2: 사회 성향 4축 친화도(-2~+2) */
+  axes?: Record<string, number>;
 }
 
 export interface Choice {
   question: string;
-  weight: '일상' | '중대' | '비가역';
+  weight: '일상' | '사소' | '중요' | '중대' | '비가역';
   options: ChoiceOption[];
   chosen: string;
   /** 방치해서 자동으로 결정되었는가 */
   auto: boolean;
+  /** 0.2: AI 추천안(항상 첫 번째 선택안) */
+  recommended?: string;
+  /** 0.2: 자동 결정 방식. 확률 결정이면 굴린 값도 남긴다. */
+  autoRule?: 'prob' | 'ai';
+  autoRoll?: number;
 }
 
 export interface Segment {
@@ -162,6 +236,44 @@ export interface Segment {
   choice?: Choice;
   /** 이 구간을 만든 모델(샘플은 '샘플') */
   model: string;
+  /** 0.2: 보간 기준점 */
+  anchors?: Anchor[];
+  /** 0.2: 구간 끝 대장 */
+  ledger?: Ledger;
+  /** 0.2: AI 호출 기록 */
+  ai?: SegmentAi;
+  /** 0.2: 이 구간에 쓴 주사위(R1~) */
+  dice?: number[];
+}
+
+export interface WorldInfo {
+  ship: {
+    colonists: number;
+    embryos: number;
+    wombs: number;
+    power: string;
+    printers: string;
+    drones: number;
+    ai: string;
+    researchRate: { human: number; ai: number };
+  };
+  conditions: { grade: string; D: number };
+  arrivalCards: { card: string; text: string }[];
+  derived: { initialDoublingDays: number; childRatioCap: number; yearsToAdult: number };
+  /** 천체별 물리 보조값(중력, 지표→궤도 Δv, 자원, 폐열 상한) */
+  bodies?: Record<string, Record<string, unknown>>;
+}
+
+export interface Usage {
+  calls: number;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  costUsd: number;
+  /** 쓰이지 않은 분기에 든 비용 */
+  unusedCostUsd: number;
+  ms: number;
 }
 
 export interface Ending {
@@ -181,7 +293,17 @@ export interface PlayRecord {
     optionCount: '2' | '2-3';
     segmentYears: [number, number];
     maxYears: number;
+    /** 0.2: 방치했을 때 자동 결정 방식 */
+    autoDecide?: 'prob' | 'ai';
+    /** 0.2: 선택안별 다음 구간 미리 생성 */
+    pregenerate?: boolean;
   };
+  /** 0.2: AI로 만든 판이면 그 판의 AI(처음 고른 것) */
+  ai?: { provider: string; plan: string; model: string };
+  /** 0.2: 세계 설정(프롬프트 B에 들어가는 개척선·조건·물리 보조값) */
+  world?: WorldInfo;
+  /** 0.2: 이 판의 AI 사용량 합계(쓰이지 않은 분기 포함) */
+  usage?: Usage;
   start: {
     shipName: string;
     departureAD: number;

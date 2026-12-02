@@ -1,0 +1,174 @@
+// 모의 AI: 키 없이 게임 흐름(생성 → 검산 → 재생 → 선택 → 다음 구간)을 시험하는 글쓴이.
+// 규칙을 지키는 JSON Lines를 코드로 만든다. 이야기는 단조롭지만 수치는 상태 규칙을 따른다.
+// 'flaky'면 처음 시도의 약 40%에서 일부러 규칙을 어겨 다시 요청 흐름을 시험한다.
+
+import type { Ledger, PlayRecord, Site, State } from '../core/types';
+import { adDate, DAYS_PER_YEAR } from '../core/time';
+import { seeded, thresholds } from './dice';
+import type { SegmentPlan } from './prompt';
+
+interface MockCtx {
+  rec: PlayRecord;
+  base: State;
+  ledger: Ledger;
+  plan: SegmentPlan;
+}
+
+const QUESTIONS: { q: string; w: string; opts: [string, string][] }[] = [
+  { q: '남은 동면인을 언제 깨울 것인가?', w: '중대', opts: [['생명유지 설비가 늘어나는 대로 깨운다', '일손이 빨리 늘지만 설비 고장 하나가 모두를 위협한다'], ['한 해에 정해진 수만 나눠 깨운다', '안전하지만 첫 몇 해의 일손이 모자란다'], ['모두 깨울 때까지 거주지 확장에만 매달린다', '해동은 늦어지지만 그 뒤의 삶이 넉넉하다']] },
+  { q: '인공자궁 출산 속도를 어떻게 둘 것인가?', w: '중대', opts: [['양육 비율 상한까지 늘린다', '인구 기반이 빨리 생기지만 양육 부담이 커진다'], ['한 해 몇십 명으로 천천히 늘린다', '사회는 안정되지만 인구 정체가 길어진다'], ['당분간 출산을 멈추고 산업에 집중한다', '설비는 빨리 늘지만 다음 세대가 늦어진다']] },
+  { q: '새 거점을 어디에 열 것인가?', w: '중요', opts: [['위성에 발사 기지를 연다', '궤도 진출이 쉬워지지만 초기 비용이 크다'], ['행성 표면에 두 번째 마을을 연다', '삶터가 넓어지지만 우주 진출은 늦어진다'], ['소행성대에 무인 광산을 연다', '금속이 넉넉해지지만 사람의 손이 닿지 않는다']] },
+  { q: '관리 AI에게 얼마나 많은 결정을 맡길 것인가?', w: '중요', opts: [['일상 운영은 AI에게 맡긴다', '사람은 큰 결정에 집중하지만 AI 의존이 커진다'], ['모든 결정을 사람이 승인한다', '느리지만 공동체의 합의가 단단해진다']] },
+  { q: '산업 설비 복제 속도를 어떻게 둘 것인가?', w: '사소', opts: [['최대 속도로 복제한다', '성장이 빠르지만 정비가 밀린다'], ['정비 주기를 지키며 복제한다', '느리지만 고장이 적다'], ['복제를 잠시 멈추고 연구 설비를 짓는다', '당장은 정체되지만 기술이 앞선다']] },
+];
+
+const NEW_SITES: { body: string; name: string; kind: Site['kind']; feature?: string; orbital?: boolean; note: string }[] = [
+  { body: 'didim', name: '디딤 기지', kind: '기지', note: '저중력 위성의 발사 기지' },
+  { body: 'saeter', name: '물마루', kind: '거주지', note: '바닷가 두 번째 마을' },
+  { body: 'gravel', name: '첫돌', kind: '광산', feature: 'soeal', note: '금속 소행성 무인 광산' },
+  { body: 'bulssi', name: '불씨 집광 기지', kind: '발전소', note: '햇빛이 강한 안쪽 행성의 집광 발전소' },
+  { body: 'saeter', name: '궤도 정거장', kind: '정거장', orbital: true, note: '새터 궤도의 조립 정거장' },
+];
+
+export function mockSegmentText(ctx: MockCtx, attempt: number, flaky: boolean): string {
+  const { rec, base, plan } = ctx;
+  const rnd = seeded(plan.dice[0] * 0.7 + plan.dice[1] * 0.3 + plan.index * 0.013);
+  const years = (plan.endDay - plan.startDay) / DAYS_PER_YEAR;
+  const date = (d: number) => adDate(rec.start.arrivalDate, d);
+  const st: State = structuredClone(base);
+  const p = st.population;
+  const lines: string[] = [];
+  const events: Record<string, unknown>[] = [];
+
+  // ------------------------------------------------ 인구
+  const thaw = Math.min(p.dormant, Math.round(140 * years));
+  p.dormant -= thaw;
+  p.adults += thaw;
+  st.vital.thawed += thaw;
+  const yearsIn = plan.startDay / DAYS_PER_YEAR;
+  const grow = yearsIn > 18 ? Math.min(p.children, Math.round(p.children * (years / 18))) : 0;
+  p.children -= grow;
+  p.adults += grow;
+  const cap = 2 * (p.adults + p.elderly);
+  const wombs = rec.world?.ship.wombs ?? 40;
+  const womb = Math.max(0, Math.min(Math.floor((wombs * years) / 0.75), cap - p.children));
+  const natural = yearsIn > 12 ? Math.max(0, Math.min(Math.round(p.adults * 0.012 * years), cap - p.children - womb)) : 0;
+  p.children += womb + natural;
+  st.vital.birthsWomb += womb;
+  st.vital.birthsNatural += natural;
+  const aging = yearsIn > 35 ? Math.round(p.adults * 0.01 * years) : 0;
+  p.adults -= aging;
+  p.elderly += aging;
+  const deathsAdults = Math.round(p.adults * 0.002 * years + rnd() * 2);
+  const deathsOld = Math.round(p.elderly * 0.04 * years);
+  p.adults = Math.max(0, p.adults - deathsAdults);
+  p.elderly = Math.max(0, p.elderly - deathsOld);
+  st.vital.deaths += deathsAdults + deathsOld;
+
+  // ------------------------------------------------ 산업 성장(배가 시간이 점점 길어진다)
+  // 배가 시간이 구간마다 길어지고, 한 구간의 성장은 2.5배를 넘지 않는다(모의 AI라 단순화)
+  const dbl = Math.min(400, 160 + plan.index * 25);
+  const g = Math.min(2.5, Math.pow(2, (plan.endDay - plan.startDay) / dbl));
+  for (const s of st.sites) {
+    for (const k of ['drones', 'energyProdW', 'energyUseW', 'resProdTpy', 'resUseTpy', 'indOutTpy', 'indUseTpy', 'industryT'] as const) s[k] *= g;
+    s.drones = Math.round(s.drones);
+  }
+  for (const m of [st.energyUse, st.resourceUse, st.industryUse]) for (const k of Object.keys(m)) m[k] *= g * 0.98;
+
+  // ------------------------------------------------ 새 거점(네 구간마다 하나)
+  let newSite: Site | null = null;
+  const used = new Set(st.sites.map((s) => s.name));
+  if (plan.index % 4 === 2) {
+    const pick = NEW_SITES.find((x) => !used.has(x.name));
+    if (pick) {
+      const home = st.sites.find((s) => s.kind === '거주지') ?? st.sites[0];
+      const share = 0.12;
+      newSite = {
+        id: `site-${plan.index}`,
+        name: pick.name,
+        body: pick.body,
+        kind: pick.kind,
+        ...(pick.orbital ? { orbital: true } : {}),
+        ...(pick.feature ? { feature: pick.feature } : {}),
+        population: pick.kind === '광산' || pick.kind === '발전소' ? 0 : 20,
+        drones: Math.round(home.drones * share),
+        energyProdW: home.energyProdW * share,
+        energyUseW: home.energyUseW * share,
+        resProdTpy: home.resProdTpy * share,
+        resUseTpy: home.resUseTpy * share,
+        indOutTpy: home.indOutTpy * share,
+        indUseTpy: home.indUseTpy * share,
+        industryT: home.industryT * share,
+        note: pick.note,
+      };
+      for (const k of ['drones', 'energyProdW', 'energyUseW', 'resProdTpy', 'resUseTpy', 'indOutTpy', 'indUseTpy', 'industryT'] as const) home[k] *= 1 - share;
+      home.drones = Math.round(home.drones);
+      st.sites.push(newSite);
+      st.flows.push({ from: newSite.id, to: home.id, kind: '자원', scale: 1 });
+    }
+  }
+  // 거점 인구 = 깨어 있는 인구
+  const awake = p.adults + p.children + p.elderly;
+  const fixed = st.sites.filter((s) => s.kind !== '거주지' && s !== st.sites[0]).reduce((a, s) => a + s.population, 0);
+  st.sites[0].population = Math.max(0, awake - fixed);
+
+  // ------------------------------------------------ 사건
+  const th = thresholds(rec.world?.conditions.D ?? 0);
+  if (plan.index === 0) {
+    events.push({ type: 'event', date: date(plan.startDay), kind: '이정표', title: '도착', text: `${rec.start.shipName}가 ${rec.start.voyageYears}년의 항해를 마치고 궤도에 들어섰다. 관리 AI 등대가 동면 포드를 점검하기 시작했다.`, roll: null, facts: [] });
+  }
+  const r1 = plan.dice[0];
+  const ok = r1 < th.유력;
+  events.push({
+    type: 'event',
+    date: date(plan.startDay + (plan.endDay - plan.startDay) * 0.3),
+    kind: '사건',
+    title: ok ? '정비 점검 통과' : '생명유지 설비 고장',
+    text: ok ? '연례 정비 점검에서 큰 결함이 나오지 않았다. 설비 복제는 예정대로 이어졌다.' : '생명유지 설비의 펌프 하나가 멈췄다. 예비 부품으로 사흘 만에 고쳤지만 정비 일정이 밀렸다.',
+    sites: [st.sites[0].id],
+    roll: { category: '유력', die: 'R1', value: r1, result: ok ? '성공' : '실패' },
+    facts: [],
+  });
+  if (newSite) {
+    events.push({ type: 'event', date: date(plan.startDay + (plan.endDay - plan.startDay) * 0.6), kind: '이정표', title: `${newSite.name} 개설`, text: `${newSite.note}인 ${newSite.name}를 열었다.`, sites: [newSite.id], roll: null, facts: [] });
+  }
+  if (womb + natural > 0) {
+    events.push({ type: 'event', date: date(plan.startDay + (plan.endDay - plan.startDay) * 0.75), kind: '탄생·사망', title: '새 아이들', text: `이번 시기에 ${womb + natural}명이 태어나고 ${deathsAdults + deathsOld}명이 세상을 떠났다.`, roll: null, facts: [] });
+  }
+  events.push({
+    type: 'event',
+    date: date(plan.endDay - 1),
+    kind: '추세',
+    title: '설비의 복제',
+    text: `산업 설비가 약 ${dbl}일마다 두 배가 되었다. 깨어 있는 사람은 ${awake}명이 되었다.`,
+    roll: null,
+    facts: [{ path: 'population.awake', value: awake }],
+  });
+  for (const e of events) lines.push(JSON.stringify(e));
+
+  // ------------------------------------------------ 일부러 어기기(재요청 시험)
+  const broken = flaky && attempt === 0 && rnd() < 0.4;
+  const out = structuredClone(st);
+  if (broken) {
+    if (rnd() < 0.5) out.population.children = Math.ceil(2 * (out.population.adults + out.population.elderly) + 40);
+    else out.sites[0].energyUseW = out.sites[0].energyProdW * 3;
+  }
+  const { energyW: _e, productionTpy: _p, industryOutTpy: _i, industryT: _t, drones: _d, ...rest } = out;
+  void _e; void _p; void _i; void _t; void _d;
+  lines.push(JSON.stringify({ type: 'state', ...rest, sites: out.sites.map((s) => (s === newSite || s.id === newSite?.id ? { ...s, new: true } : s)) }));
+
+  const add = plan.index === 0 ? [{ kind: 'people', id: 'p-deungdae', name: '등대', role: '관리 AI', status: '가동' }] : [];
+  lines.push(JSON.stringify({ type: 'ledger', add, update: [], remove: [] }));
+
+  // ------------------------------------------------ 선택지 또는 결말
+  if (plan.lastSegment) {
+    lines.push(JSON.stringify({ type: 'ending', ending: '기록 상한', title: `${Math.round(plan.endDay / DAYS_PER_YEAR)}년의 기록`, text: '기록이 상한에 닿았다. 개척민의 이야기는 이어지지만 이 연대기는 여기서 덮는다.' }));
+  } else {
+    const q = QUESTIONS[(plan.index + Math.floor(rnd() * 3)) % QUESTIONS.length];
+    const n = plan.optionCount === '2' ? 2 : Math.min(q.opts.length, rnd() < 0.5 ? 2 : 3);
+    const ps = n === 2 ? [0.6, 0.4] : [0.5, 0.3, 0.2];
+    const options = q.opts.slice(0, n).map((o, i) => ({ id: 'ABC'[i], label: o[0], hint: o[1], p: ps[i], axes: { 보존_확장: i === 0 ? 1 : -1, 신중_모험: 0, 합의_위임: 0, 인간_AI: 0 } }));
+    lines.push(JSON.stringify({ type: 'choice', weight: q.w, question: q.q, options }));
+  }
+  return lines.join('\n');
+}

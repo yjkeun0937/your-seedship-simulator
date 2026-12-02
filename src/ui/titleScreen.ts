@@ -20,9 +20,9 @@ export function mountTitle(root: HTMLElement, opts: TitleOptions): () => void {
     <path d="M178 30 L184 30"/></g>
     <path d="M8 30 L0 27 L0 33 Z" fill="#ffb56c"/></svg>`;
 
-  const newBtn = h('button', { class: 'btn big', disabled: true, title: '0.3에서 열린다' }, '새로 하기', h('small', {}, '0.3에서 열립니다'));
+  const newBtn = h('button', { class: 'btn big primary' }, '새로 하기', h('small', {}, '케이론 시작 조건으로 새 이야기'));
   newBtn.addEventListener('click', opts.onNew);
-  const contBtn = h('button', { class: 'btn big primary' }, '이어서 하기', h('small', {}, '샘플 리플레이 보기'));
+  const contBtn = h('button', { class: 'btn big' }, '이어서 하기', h('small', {}, '지난 이야기와 샘플 리플레이'));
   contBtn.addEventListener('click', opts.onContinue);
   const setBtn = h('button', { class: 'btn big' }, '설정');
   setBtn.addEventListener('click', opts.onSettings);
@@ -37,7 +37,7 @@ export function mountTitle(root: HTMLElement, opts: TitleOptions): () => void {
       h('p', { class: 'title-version' }, `시제품 v${VERSION}`)));
   clear(root);
   root.append(screen);
-  contBtn.focus();
+  newBtn.focus();
 
   const stop = startStarfield(canvas);
   return stop;

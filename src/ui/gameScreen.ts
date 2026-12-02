@@ -1,9 +1,10 @@
-// 게임 화면(리플레이 전용)
-// 맨 윗줄: 메뉴, 정보 요약 바, (3D) 이동 화살표 켜기/끄기, 시간 버튼, 전체 화면
-// 화면 방식 두 가지(비교용):
-//   3D(0.1.3): 재생 막대 아래 전체가 3D 항성계. 왼쪽 위 이벤트 바(최신 1개, 펼치기), 오른쪽 위 통계 바(접힘/펼침),
-//              왼쪽 아래 정보 상자(누른 천체·구조물).
-//   일직선(0.1.2): 가운데 일직선 항성계 + 재생 막대, 아래 이벤트 패널과 통계 패널.
+// 게임 화면: 리플레이와 실시간 플레이(0.2) 공용
+// 맨 윗줄: 메뉴, 정보 요약 바, AI 사용량(AI 판), 이동 화살표 켜기/끄기, 시간 버튼, 전체 화면
+// 재생 막대 아래 전체가 3D 항성계. 왼쪽 위 이벤트 바(최신 1개, 펼치기), 오른쪽 위 통계 바(접힘/펼침),
+// 왼쪽 아래 정보 상자(누른 천체·구조물), 아래 가운데 진행 상태 줄(실시간 플레이: 생성 중·오류).
+//
+// 실시간 플레이: 세션이 구간을 만들 때마다 타임라인이 늘어난다. 재생이 생성된 끝에 닿으면 기다리고,
+// 선택지 카드에서 고르거나(표시 시간이 지나면 자동 결정) 다음 구간이 붙으면 이어서 재생한다.
 
 import type { GameEvent, PlayRecord, Segment } from '../core/types';
 import { Timeline } from '../core/timeline';
@@ -15,7 +16,6 @@ import { loadSettings } from '../core/settings';
 import { validateRecord } from '../core/validate';
 import { clear, fmtDelta, fmtInt, fmtKo, fmtPower, h } from './dom';
 import { EVENT_COLOR, EVENT_ICON, iconSvg, statIcon, STAT_NAME, type StatKey } from './icons';
-import { SystemView } from './systemView';
 import type { Selection, SystemView3D } from './three/system3d';
 import { infoHtml } from './infoBox';
 import { StatsPanel } from './statsPanel';
@@ -24,13 +24,17 @@ import { openLogViewer } from './logViewer';
 import { attachTip, hideTip } from './tooltip';
 import { dateDetail, droneDetail, energyDetail, industryDetail, populationDetail, resourceDetail } from './topDetails';
 import { openModal } from './modal';
+import type { GameSession } from '../engine/session';
+import { freeCallsLeft, loadAi, PROVIDERS } from '../ai/config';
+import { openAiSettings } from './aiSettingsView';
+import { esc } from './tooltip';
 
 export interface GameScreenOptions {
   record: PlayRecord;
   onExit: () => void;
-  /** 화면 방식을 바꿔 다시 연다(지금 시점을 넘긴다) */
-  onSwitchLayout?: (day: number) => void;
   initialDay?: number;
+  /** 0.2: 실시간 플레이 세션(없으면 리플레이) */
+  session?: GameSession;
 }
 
 const ARROWS_KEY = 'seedship.arrows';
@@ -39,17 +43,17 @@ type Speed = 0 | 1 | 2 | 3;
 
 export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () => void {
   const rec = opts.record;
+  const live = opts.session ?? null;
   const settings = loadSettings();
-  const tl = new Timeline(rec);
-  const issues = validateRecord(rec);
-  log.info('replay', '리플레이 시작', {
+  let tl = new Timeline(rec);
+  let issues = validateRecord(rec);
+  log.info('replay', live ? '실시간 플레이 시작' : '리플레이 시작', {
     game: rec.id,
     segments: rec.segments.length,
     years: +(tl.endDay / DAYS_PER_YEAR).toFixed(1),
     issues: { error: issues.filter((i) => i.level === 'error').length, warn: issues.filter((i) => i.level === 'warn').length },
   });
 
-  const layout = settings.screenLayout;
   let day = Math.max(0, Math.min(opts.initialDay ?? 0, tl.endDay - 0.01));
   let speed: Speed = opts.initialDay ? 0 : settings.defaultSpeed;
   let lastSpeed: Exclude<Speed, 0> = settings.defaultSpeed;
@@ -60,18 +64,28 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
   let lastT = performance.now();
   let lastStatsUpdate = 0;
   let holdTimer = 0;
+  /** 선택지 자동 결정까지 남은 시간(초). 재생 중일 때만 줄어든다. */
+  let holdLeft = 0;
+  /** 실시간 플레이: 생성된 끝에 닿아 다음 구간을 기다리는 중 */
+  let waiting = false;
 
   // 모든 사건과 선택 기록을 한 줄로 펼친다(구간 순서 = 날짜 순서). 선택은 구간 끝에 놓인다.
-  const allEvents: { ev: GameEvent; seg: Segment }[] = [];
+  // 아직 고르지 않은 선택지는 넣지 않는다(고르면 그 자리에 들어간다).
+  let allEvents: { ev: GameEvent; seg: Segment }[] = [];
   type Item = { day: number; ev?: GameEvent; choiceOf?: Segment };
-  const items: Item[] = [];
-  for (const seg of rec.segments) {
-    for (const ev of seg.events) {
-      allEvents.push({ ev, seg });
-      items.push({ day: ev.day, ev });
+  let items: Item[] = [];
+  function buildItems() {
+    allEvents = [];
+    items = [];
+    for (const seg of rec.segments) {
+      for (const ev of seg.events) {
+        allEvents.push({ ev, seg });
+        items.push({ day: ev.day, ev });
+      }
+      if (seg.choice?.chosen) items.push({ day: seg.endDay, choiceOf: seg });
     }
-    if (seg.choice) items.push({ day: seg.endDay, choiceOf: seg });
   }
+  buildItems();
 
   // ---------------------------------------------------------------- 맨 윗줄
   const menuBtn = h('button', { class: 'btn icon', 'aria-label': '메뉴', title: '메뉴' }, '☰');
@@ -87,14 +101,17 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
       render(true);
     },
   }, previewLabel());
-  const viewSnap = (snap: Snapshot) => (preview && layout === '3d' ? withPreview(rec, snap) : snap);
+  const viewSnap = (snap: Snapshot) => (preview ? withPreview(rec, snap) : snap);
+  const issuesBtn = h('button', { onclick: () => { closeMenu(); showIssues(); } }, `기록 검산 결과 (${issues.length}건)`);
+  const finishBtn = live ? h('button', { onclick: () => { closeMenu(); finishGame(); } }, '이 판 여기서 끝내기') : null;
   const menu = h('div', { class: 'dropdown', hidden: true },
-    h('button', { onclick: () => { closeMenu(); exit(); } }, '타이틀로 (리플레이는 저장할 것이 없다)'),
+    h('button', { onclick: () => { closeMenu(); exit(); } }, live ? '타이틀로 (기록은 자동 저장된다)' : '타이틀로 (리플레이는 저장할 것이 없다)'),
+    finishBtn,
     h('button', { onclick: () => { closeMenu(); setSpeed(0); openSettings({ inGame: true }); } }, '설정'),
-    h('button', { onclick: () => { closeMenu(); switchLayout(); } }, `화면 바꾸기 (지금: ${layout === '3d' ? '3D' : '일직선'})`),
-    layout === '3d' ? previewBtn : null,
+    live ? h('button', { onclick: () => { closeMenu(); openAiSettings({ onClose: (c) => { live.setConfig(c); drawAi(); } }); } }, 'AI 설정 (키 바꾸기)') : null,
+    previewBtn,
     h('button', { onclick: () => { closeMenu(); openLogViewer(); } }, '로그 보기'),
-    h('button', { onclick: () => { closeMenu(); showIssues(); } }, `기록 검산 결과 (${issues.length}건)`),
+    issuesBtn,
   );
   menuBtn.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -153,22 +170,28 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     sys3d?.setArrows(on);
   }
 
-  const top = h('header', { class: 'top-bar' }, h('div', { class: 'menu-wrap' }, menuBtn, menu), summary, layout === '3d' ? arrowBtn : null, timeBox, fsBtn);
+  // AI 사용량(AI로 만든 판)
+  const aiChip = h('span', { class: 'sum hoverable ai-chip', hidden: !(live || rec.usage) });
+  attachTip(aiChip, () => aiDetail());
+  const top = h('header', { class: 'top-bar' }, h('div', { class: 'menu-wrap' }, menuBtn, menu), summary, aiChip, arrowBtn, timeBox, fsBtn);
 
   // ---------------------------------------------------------------- 가운데
-  const sys = layout === 'line' ? new SystemView(rec) : null;
   let sys3d: SystemView3D | null = null;
   let selection: Selection | null = null;
   const segLabel = h('span', { class: 'seg-label' });
   const scrub = h('div', { class: 'scrub', title: '눌러서 그 시점으로 이동' });
   const scrubFill = h('div', { class: 'scrub-fill' });
   scrub.append(scrubFill);
-  for (const seg of rec.segments) {
-    if (!seg.choice) continue;
-    const m = h('i', { class: `scrub-mark${seg.choice.auto ? ' auto' : ''}`, style: `left:${(seg.endDay / tl.endDay) * 100}%` });
-    m.title = `선택지: ${seg.choice.question}`;
-    scrub.append(m);
+  function drawMarks() {
+    scrub.querySelectorAll('.scrub-mark').forEach((x) => x.remove());
+    for (const seg of rec.segments) {
+      if (!seg.choice) continue;
+      const m = h('i', { class: `scrub-mark${seg.choice.auto ? ' auto' : ''}`, style: `left:${(seg.endDay / tl.endDay) * 100}%` });
+      m.title = `선택지: ${seg.choice.question}`;
+      scrub.append(m);
+    }
   }
+  drawMarks();
   scrub.addEventListener('click', (e) => {
     const r = scrub.getBoundingClientRect();
     seek(((e.clientX - r.left) / r.width) * tl.endDay);
@@ -188,13 +211,12 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
   let lastInfo = 0;
   let flashTimer = 0;
 
+  // 실시간 플레이: 진행 상태 줄(생성 중·오류)
+  const liveBar = h('div', { class: 'live-bar', hidden: true, role: 'status', 'aria-live': 'polite' });
+  let liveSince = 0;
+
   let screen: HTMLElement;
-  if (layout === 'line') {
-    const middle = h('section', { class: 'middle' }, sys!.el, scrubRow);
-    const evPanel = h('section', { class: 'panel event-panel', 'aria-label': '이벤트' }, h('h3', { class: 'panel-title' }, '이벤트'), evList);
-    const bottom = h('section', { class: 'bottom' }, evPanel, stats.el);
-    screen = h('div', { class: 'game-screen' }, top, middle, bottom, overlay, debugHud);
-  } else {
+  {
     // 이벤트 바(왼쪽 위): 평소에는 최신 1개, ▼로 화면 아래까지 펼친다
     const evToggle = h('button', { class: 'dock-toggle', title: '펼치기/접기', 'aria-label': '이벤트 펼치기' }, '▼');
     evDock = h('section', { class: 'dock event-dock', 'aria-label': '이벤트' },
@@ -223,7 +245,7 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     infoClose.addEventListener('click', () => select(null));
     infoBox = h('section', { class: 'info-box', hidden: true, 'aria-label': '정보' }, infoClose, infoBody);
 
-    const stage = h('div', { class: 'stage' }, h('div', { class: 'stage-loading' }, '3D 항성계를 불러오는 중…'), evDock, statsDock, infoBox);
+    const stage = h('div', { class: 'stage' }, h('div', { class: 'stage-loading' }, '3D 항성계를 불러오는 중…'), evDock, statsDock, infoBox, liveBar);
     screen = h('div', { class: 'game-screen g3d' }, top, scrubRow, stage, overlay, debugHud);
     import('./three/system3d')
       .then((m) => {
@@ -236,7 +258,7 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
       .catch((err) => {
         log.error('app', '3D 화면을 열지 못했다', { err: String(err) });
         const ld = stage.querySelector('.stage-loading');
-        if (ld) ld.textContent = '3D 화면을 열지 못했다. 메뉴의 ‘화면 바꾸기’로 일직선 화면을 쓸 수 있다.';
+        if (ld) ld.textContent = '3D 화면을 열지 못했다. 브라우저의 WebGL 설정을 확인한다.';
       });
   }
   clear(root);
@@ -254,11 +276,88 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     }
   }
 
-  function switchLayout() {
-    if (!opts.onSwitchLayout) return;
-    const d = day;
-    cleanup();
-    opts.onSwitchLayout(d);
+  // ---------------------------------------------------------------- 실시간 플레이
+  function onNewSegment() {
+    tl = new Timeline(rec);
+    buildItems();
+    drawMarks();
+    stats.setTimeline(tl);
+    issues = validateRecord(rec);
+    issuesBtn.textContent = `기록 검산 결과 (${issues.length}건)`;
+    if (waiting) {
+      waiting = false;
+      if (speed === 0) setSpeed(lastSpeed);
+    }
+    drawLive();
+    drawAi();
+    render(true);
+  }
+
+  function drawLive() {
+    if (!live) return;
+    const st = live.status;
+    const atEnd = day >= tl.endDay - 0.02;
+    clear(liveBar);
+    liveBar.className = 'live-bar';
+    if (st.kind === 'generating') {
+      if (!liveSince) liveSince = performance.now();
+      liveBar.hidden = !(atEnd || waiting);
+      liveBar.append(h('span', { class: 'spinner small', 'aria-hidden': 'true' }), h('span', { class: 'live-label' }, st.label), h('span', { class: 'muted live-sec' }));
+      return;
+    }
+    liveSince = 0;
+    if (st.kind === 'error') {
+      liveBar.hidden = false;
+      liveBar.classList.add('error');
+      const retry = h('button', { class: 'btn small primary' }, '다시 시도');
+      retry.addEventListener('click', () => live.retry());
+      const ai = h('button', { class: 'btn small' }, 'AI 설정');
+      ai.addEventListener('click', () => openAiSettings({ onClose: (c) => { live.setConfig(c); drawAi(); } }));
+      const fin = h('button', { class: 'btn small ghost' }, '이 판 끝내기');
+      fin.addEventListener('click', () => finishGame());
+      const wait = st.retryAfterSec ? ` (${st.retryAfterSec}초 뒤 풀림)` : '';
+      liveBar.append(
+        h('div', { class: 'live-err' }, h('b', {}, st.message + wait), st.detail ? h('small', { class: 'muted' }, st.detail.slice(0, 300)) : null),
+        h('div', { class: 'row gap' }, retry, ai, fin));
+      return;
+    }
+    liveBar.hidden = true;
+  }
+
+  function finishGame() {
+    if (!live) return;
+    live.finish();
+  }
+
+  // ---------------------------------------------------------------- AI 사용량
+  const fmtTok = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(Math.round(n)));
+  function drawAi() {
+    const u = rec.usage;
+    if (!u) return;
+    aiChip.hidden = false;
+    aiChip.textContent = `AI ${fmtTok(u.input + u.cacheRead + u.cacheWrite + u.output)} · $${u.costUsd.toFixed(u.costUsd < 1 ? 3 : 2)}`;
+  }
+  function aiDetail(): string {
+    const u = rec.usage;
+    if (!u) return '';
+    const models = [...new Set(rec.segments.map((x) => x.model).filter(Boolean))];
+    const segs = rec.segments.filter((x) => x.ai);
+    const retried = segs.filter((x) => x.ai!.retries > 0).length;
+    const repaired = segs.filter((x) => x.ai!.repaired).length;
+    const cfg = live?.config ?? loadAi();
+    const left = live ? freeCallsLeft(cfg) : null;
+    const row = (k: string, v: string) => `<tr><td>${k}</td><td>${v}</td></tr>`;
+    return `<b>AI 사용량</b> · 이번 판<table class="tip-table">
+      ${row('제공자', esc(rec.ai ? PROVIDERS[rec.ai.provider as 'claude']?.name ?? rec.ai.provider : '-'))}
+      ${row('모델', esc(models.join(', ') || rec.ai?.model || '-'))}
+      ${row('호출', `${u.calls}회 (구간 ${segs.length}개, 다시 요청 ${retried}, 코드 보정 ${repaired})`)}
+      ${row('입력', `${fmtTok(u.input)} 토큰`)}
+      ${row('캐시 읽기 · 쓰기', `${fmtTok(u.cacheRead)} · ${fmtTok(u.cacheWrite)} 토큰`)}
+      ${row('출력', `${fmtTok(u.output)} 토큰`)}
+      ${row('추정 비용', `$${u.costUsd.toFixed(4)}${u.unusedCostUsd > 0 ? ` (쓰이지 않은 분기 $${u.unusedCostUsd.toFixed(4)})` : ''}`)}
+      ${row('평균 응답', segs.length ? `${(u.ms / Math.max(1, u.calls) / 1000).toFixed(1)}초` : '-')}
+      ${left !== null ? row('오늘 남은 무료 호출', `약 ${left}회`) : ''}
+    </table><div class="tip-desc">추정 비용은 모델표의 단가로 계산한 값이다. 실제 청구액은 제공자 화면에서 확인한다.</div>`;
   }
 
   // ---------------------------------------------------------------- 동작
@@ -344,6 +443,7 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
   }
 
   function openChoice(seg: Segment) {
+    if (live && !seg.choice!.chosen) return openLiveChoice(seg);
     const c = seg.choice!;
     choiceOpenFor = seg.index;
     log.info('replay', '선택지 표시', { segment: seg.index, chosen: c.chosen, auto: c.auto });
@@ -370,6 +470,54 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     }, settings.choiceHoldSec * 1000);
   }
 
+  /** 실시간 플레이의 선택지: 고르거나, 재생 중에 표시 시간이 지나면 자동 결정 */
+  function openLiveChoice(seg: Segment) {
+    const c = seg.choice!;
+    choiceOpenFor = seg.index;
+    holdLeft = settings.choiceHoldSec;
+    const rule = rec.settings.autoDecide ?? 'prob';
+    log.info('replay', '선택지 표시(실시간)', { segment: seg.index, options: c.options.length, rule });
+    const pick = (id: string | null) => {
+      if (c.chosen || choiceOpenFor !== seg.index) return;
+      holdLeft = 0;
+      card.querySelectorAll('button').forEach((b) => ((b as HTMLButtonElement).disabled = true));
+      void live!.choose(id);
+      // 고른 결과를 카드에 잠깐 보여 준다
+      const chosen = c.chosen;
+      card.querySelectorAll('.option').forEach((el) => el.classList.add((el as HTMLElement).dataset.id === chosen ? 'chosen' : 'not-taken'));
+      note.textContent = id ? '선택했다.' : `자동 결정: ${c.options.find((o) => o.id === chosen)?.label ?? chosen}${rule === 'prob' && c.autoRoll !== undefined ? ` (주사위 ${c.autoRoll.toFixed(2)})` : ''}`;
+      window.setTimeout(() => {
+        if (choiceOpenFor === seg.index) closeChoice();
+      }, id ? 500 : 1600);
+    };
+    const note = h('span', { class: 'choice-note muted' }, `그대로 두면 ${rule === 'prob' ? '선택안별 가능성으로 주사위를 굴려' : 'AI 추천안으로'} 자동 결정한다(재생 중일 때 ${settings.choiceHoldSec}초).`);
+    const bar = h('i', {});
+    const card = h('div', { class: 'choice-card live', role: 'dialog', 'aria-label': '선택지' },
+      h('div', { class: 'choice-meta' },
+        h('span', { class: `weight w-${c.weight}` }, c.weight),
+        h('span', {}, `구간 ${seg.index + 1} 끝 · ${colonyLabel(seg.endDay)}`)),
+      h('h2', {}, c.question),
+      ...c.options.map((o) => {
+        const btn = h('button', { class: 'option pickable', 'data-id': o.id },
+          h('div', { class: 'opt-head' }, h('b', {}, `${o.id}. ${o.label}`),
+            o.id === (c.recommended ?? 'A') ? h('span', { class: 'opt-tag rec' }, 'AI 추천') : null,
+            rule === 'prob' && o.p !== undefined ? h('span', { class: 'opt-tag' }, `가능성 ${Math.round(o.p * 100)}%`) : null),
+          h('p', {}, o.hint));
+        btn.addEventListener('click', () => pick(o.id));
+        return btn;
+      }),
+      h('div', { class: 'choice-foot' }, h('div', { class: 'hold-bar js' }, bar), note));
+    (card as HTMLElement & { _tick?: (dt: number) => void })._tick = (dt: number) => {
+      if (c.chosen) return;
+      if (speed !== 0) holdLeft -= dt;
+      bar.style.width = `${Math.max(0, (holdLeft / settings.choiceHoldSec) * 100)}%`;
+      if (holdLeft <= 0) pick(null);
+    };
+    clear(overlay);
+    overlay.append(card);
+    (card.querySelector('.option') as HTMLButtonElement | null)?.focus();
+  }
+
   function closeChoice() {
     window.clearTimeout(holdTimer);
     choiceOpenFor = -1;
@@ -381,6 +529,7 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
 
   function showEnding() {
     ended = true;
+    select(null);
     const series = tl.series(tl.endDay, 300);
     const maxPop = Math.max(...series.map((x) => x.awake));
     const last = tl.at(tl.endDay);
@@ -392,9 +541,9 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     const metric = (k: string, v: string) => h('div', { class: 'metric' }, h('small', {}, k), h('b', {}, v));
     clear(overlay);
     overlay.append(h('div', { class: 'ending-card', role: 'dialog' },
-      h('small', { class: 'muted' }, rec.ending?.type ?? '끝'),
-      h('h2', {}, rec.ending?.title ?? '이야기의 끝'),
-      h('p', {}, rec.ending?.text ?? ''),
+      h('small', { class: 'muted' }, rec.ending?.type ?? (rec.status === 'in_progress' ? '진행 중' : '끝')),
+      h('h2', {}, rec.ending?.title ?? (rec.status === 'in_progress' ? '진행 중에 멈춘 판' : '이야기의 끝')),
+      h('p', {}, rec.ending?.text ?? (rec.status === 'in_progress' ? '이 판은 여기까지 만들어졌다. 저장한 판을 이어서 생성하는 기능은 0.4에서 열린다.' : '')),
       h('h3', {}, '연대기 지표'),
       h('div', { class: 'metrics' },
         metric('생존 기간', `${(tl.endDay / DAYS_PER_YEAR).toFixed(0)}년`),
@@ -423,6 +572,7 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     ended = false;
     clear(overlay);
     day = Math.max(0, Math.min(target, tl.endDay - 0.01));
+    waiting = false;
     // 이동한 지점 이전의 선택지는 이미 본 것으로 친다
     log.info('replay', '위치 이동', { day: Math.floor(day) });
     syncEvents(true);
@@ -439,9 +589,8 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     sumRes.textContent = `${fmtKo(snap.productionTpy)} t/년`;
     sumInd.textContent = `${fmtKo(snap.industryOutTpy)} t/년`;
     sumDrone.textContent = fmtKo(snap.drones);
-    sys?.update(snap);
     sys3d?.update(viewSnap(snap));
-    segLabel.textContent = `구간 ${snap.segIndex + 1}/${rec.segments.length}`;
+    segLabel.textContent = `구간 ${snap.segIndex + 1}/${rec.segments.length}${live && !rec.ending ? '+' : ''}`;
     scrubFill.style.width = `${(day / tl.endDay) * 100}%`;
     const now = performance.now();
     if ((force || now - lastStatsUpdate > 400) && (!statsDock || statsDock.classList.contains('open'))) {
@@ -452,18 +601,25 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
       infoBody.innerHTML = infoHtml(rec, viewSnap(snap), selection);
       lastInfo = now;
     }
-    if (!debugHud.hidden) debugHud.textContent = `day ${day.toFixed(1)} · seg ${snap.segIndex} · speed ${speed} · items ${shownItems}/${items.length}`;
+    if (!debugHud.hidden) debugHud.textContent = `day ${day.toFixed(1)} · seg ${snap.segIndex} · speed ${speed} · items ${shownItems}/${items.length}${live ? ` · ${live.status.kind}${waiting ? ' · 대기' : ''}` : ''}`;
+    if (live && liveSince && !liveBar.hidden) {
+      const sec = liveBar.querySelector('.live-sec');
+      if (sec) sec.textContent = `${Math.round((now - liveSince) / 1000)}초`;
+    }
   }
 
   function frame(t: number) {
     const dt = Math.min(0.25, (t - lastT) / 1000);
     lastT = t;
+    const card = overlay.firstElementChild as (HTMLElement & { _tick?: (dt: number) => void }) | null;
+    card?._tick?.(dt);
     if (speed !== 0 && choiceOpenFor < 0 && !ended) {
       const next = day + SPEED_DAYS_PER_SEC[speed] * dt;
       // 이번 프레임 안에 구간이 끝나고 선택지가 있으면 거기서 멈춘다
       const segIdx = tl.segmentIndexAt(day);
       const seg = rec.segments[segIdx];
-      if (seg.choice && day < seg.endDay && next >= seg.endDay) {
+      const pendingNoLive = !live && seg.choice && !seg.choice.chosen; // 리플레이에서 고르지 않은 마지막 선택지는 건너뛴다
+      if (seg.choice && !pendingNoLive && day < seg.endDay && next >= seg.endDay) {
         day = seg.endDay;
         syncEvents(false);
         render(true);
@@ -472,7 +628,14 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
         day = tl.endDay;
         syncEvents(false);
         render(true);
-        showEnding();
+        if (live && !rec.ending) {
+          // 다음 구간을 기다린다
+          if (!waiting) {
+            log.info('replay', '다음 구간 대기', { day: Math.floor(day), status: live.status.kind });
+            waiting = true;
+            drawLive();
+          }
+        } else showEnding();
       } else {
         day = next;
         syncEvents(false);
@@ -490,14 +653,45 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
       setSpeed(speed === 0 ? lastSpeed : 0);
     } else if (e.key === '1' || e.key === '2' || e.key === '3') setSpeed(Number(e.key) as Speed);
     else if (e.key === 'f' || e.key === 'F') toggleFullscreen();
-    else if ((e.key === 'a' || e.key === 'A') && layout === '3d') setArrows(!arrowsOn);
+    else if (e.key === 'a' || e.key === 'A') setArrows(!arrowsOn);
     else if (e.key === 'Escape' && selection) select(null);
-    else if (e.key === 'Enter' && choiceOpenFor >= 0) closeChoice();
+    else if (e.key === 'Enter' && choiceOpenFor >= 0 && !(live && pendingAt(choiceOpenFor))) closeChoice();
   }
   document.addEventListener('keydown', onKey);
   const unsubLog = log.onEntry(() => {
     debugHud.hidden = !log.debugMode;
   });
+
+  function pendingAt(i: number): boolean {
+    const c = rec.segments[i]?.choice;
+    return !!c && !c.chosen;
+  }
+
+  // 세션 이벤트
+  const unsubSeg = live?.onSegment(() => onNewSegment()) ?? (() => {});
+  const unsubLive = live?.onChange(() => {
+    drawLive();
+    drawAi();
+    if (live.status.kind === 'ended' && !ended) {
+      // '이 판 끝내기' 또는 결말: 지금까지 만든 끝으로 가서 결말을 보여 준다
+      tl = new Timeline(rec);
+      buildItems();
+      drawMarks();
+      stats.setTimeline(tl);
+      if (waiting || finishing()) {
+        clear(overlay);
+        choiceOpenFor = -1;
+        day = tl.endDay;
+        syncEvents(false);
+        render(true);
+        showEnding();
+      }
+    }
+  }) ?? (() => {});
+  /** '이 판 끝내기'를 눌렀으면 결말 카드를 바로 보여 준다 */
+  function finishing(): boolean {
+    return rec.ending?.type === '중단';
+  }
 
   function exit() {
     cleanup();
@@ -510,7 +704,9 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     document.removeEventListener('keydown', onKey);
     document.removeEventListener('click', closeMenu);
     unsubLog();
-    sys?.destroy();
+    unsubSeg();
+    unsubLive();
+    live?.destroy();
     sys3d?.destroy();
     window.clearTimeout(flashTimer);
     hideTip();
@@ -519,6 +715,8 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
 
   setSpeed(speed);
   syncEvents(true);
+  drawAi();
+  drawLive();
   render(true);
   raf = requestAnimationFrame((t) => {
     lastT = t;

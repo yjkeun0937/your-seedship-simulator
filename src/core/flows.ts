@@ -75,19 +75,3 @@ export function deriveFlows(rec: PlayRecord, sites: Site[], declared: Flow[]): D
   const tr = total('자원');
   return out.filter((f) => f.amount >= (f.kind === '에너지' ? te : tr) * 0.005);
 }
-
-/** 선 위 천체끼리 묶은 흐름(같은 천체 안의 흐름은 뺀다) */
-export function aggregateByBody(rec: PlayRecord, sites: Site[], flows: DerivedFlow[]): DerivedFlow[] {
-  const byId = new Map(sites.map((s) => [s.id, s]));
-  const m = new Map<string, DerivedFlow>();
-  for (const f of flows) {
-    const a = lineBodyId(rec, byId.get(f.from)!.body);
-    const b = lineBodyId(rec, byId.get(f.to)!.body);
-    if (a === b) continue;
-    const k = `${a}>${b}>${f.kind}`;
-    const cur = m.get(k);
-    if (cur) cur.amount += f.amount;
-    else m.set(k, { from: a, to: b, kind: f.kind, amount: f.amount, declared: f.declared });
-  }
-  return [...m.values()];
-}

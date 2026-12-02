@@ -2,7 +2,7 @@
 // 구간 끝 상태들 사이를 보간한다: 인구는 직선, 에너지·생산·산업은 로그(지수 성장).
 // 거주지·기지는 그 거주지를 처음 언급한 사건이 지나간 뒤, 언급이 없으면 구간이 끝날 때 나타난다.
 
-import type { PlayRecord, Site, State, Flow, Vital } from './types';
+import type { AnchorKey, BodyEnv, PlayRecord, Site, State, Flow, Vital } from './types';
 
 export interface Snapshot {
   day: number;
@@ -21,6 +21,8 @@ export interface Snapshot {
   society: State['society'];
   sites: Site[];
   flows: Flow[];
+  /** 0.2: 천체별 현재 환경 */
+  environment: Record<string, BodyEnv>;
 }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -51,6 +53,28 @@ export class Timeline {
     }
   }
 
+  /**
+   * 구간 i 안에서 key 값의 보간. 기준점(anchors)이 있으면 그 점들을 차례로 지난다.
+   * logScale이면 로그 보간(지수 성장), 아니면 직선 보간.
+   */
+  private curve(i: number, key: AnchorKey, d: number, va: number, vb: number, logScale: boolean): number {
+    const seg = this.rec.segments[i];
+    const pts: [number, number][] = [[seg.startDay, va]];
+    for (const an of (seg.anchors ?? []).filter((x) => x.key === key).sort((x, y) => x.day - y.day)) {
+      if (an.day > seg.startDay && an.day < seg.endDay) pts.push([an.day, an.value]);
+    }
+    pts.push([seg.endDay, vb]);
+    for (let k = 0; k < pts.length - 1; k++) {
+      const [d0, v0] = pts[k];
+      const [d1, v1] = pts[k + 1];
+      if (d <= d1 || k === pts.length - 2) {
+        const tt = d1 > d0 ? Math.max(0, Math.min(1, (d - d0) / (d1 - d0))) : 1;
+        return logScale ? lerpLog(v0, v1, tt) : lerp(v0, v1, tt);
+      }
+    }
+    return vb;
+  }
+
   segmentIndexAt(day: number): number {
     const segs = this.rec.segments;
     for (let i = 0; i < segs.length; i++) if (day < segs[i].endDay) return i;
@@ -65,12 +89,9 @@ export class Timeline {
     const b = seg.endState;
     const t = (d - seg.startDay) / (seg.endDay - seg.startDay);
 
-    const population = {
-      adults: Math.round(lerp(a.population.adults, b.population.adults, t)),
-      children: Math.round(lerp(a.population.children, b.population.children, t)),
-      dormant: Math.round(lerp(a.population.dormant, b.population.dormant, t)),
-      elderly: Math.round(lerp(a.population.elderly, b.population.elderly, t)),
-    };
+    const pc = (k: 'adults' | 'children' | 'dormant' | 'elderly') =>
+      Math.round(this.curve(i, `population.${k}`, d, a.population[k], b.population[k], false));
+    const population = { adults: pc('adults'), children: pc('children'), dormant: pc('dormant'), elderly: pc('elderly') };
     const awake = population.adults + population.children + population.elderly;
 
     // 거주지: 시작 상태 + 이미 나타난 새 거주지. 수치는 보간.
@@ -103,11 +124,14 @@ export class Timeline {
       const cur = sites.reduce((acc, x) => acc + x[k], 0);
       if (cur > 0 && total > 0) for (const x of sites) x[k] *= total / cur;
     };
-    norm('energyProdW', lerpLog(a.energyW, b.energyW, t));
-    norm('resProdTpy', lerpLog(a.productionTpy, b.productionTpy, t));
-    norm('indOutTpy', lerpLog(a.industryOutTpy, b.industryOutTpy, t));
-    norm('industryT', lerpLog(a.industryT, b.industryT, t));
-    norm('drones', lerpLog(a.drones, b.drones, t));
+    const eInterp = this.curve(i, 'energyW', d, a.energyW, b.energyW, true);
+    const rInterp = this.curve(i, 'productionTpy', d, a.productionTpy, b.productionTpy, true);
+    const iInterp = this.curve(i, 'industryOutTpy', d, a.industryOutTpy, b.industryOutTpy, true);
+    norm('energyProdW', eInterp);
+    norm('resProdTpy', rInterp);
+    norm('indOutTpy', iInterp);
+    norm('industryT', this.curve(i, 'industryT', d, a.industryT, b.industryT, true));
+    norm('drones', this.curve(i, 'drones', d, a.drones, b.drones, true));
     for (const x of sites) x.drones = Math.round(x.drones);
 
     // 소비/생산 비율을 양 끝 상태 사이에서 보간해, 거주지 소비 합이 생산을 넘지 않게 맞춘다.
@@ -142,9 +166,6 @@ export class Timeline {
     const rUseA = lerpMap(a.resourceUse, b.resourceUse, t);
     const iUseA = lerpMap(a.industryUse, b.industryUse, t);
     const shareOf = (m: Record<string, number>, prod: number) => Object.values(m).reduce((x, y) => x + y, 0) / Math.max(prod, 1e-12);
-    const eInterp = lerpLog(a.energyW, b.energyW, t);
-    const rInterp = lerpLog(a.productionTpy, b.productionTpy, t);
-    const iInterp = lerpLog(a.industryOutTpy, b.industryOutTpy, t);
 
     const visible = new Set(sites.map((s) => s.id));
     const flows = (t < 1 ? mergeFlows(a.flows, b.flows) : b.flows).filter((f) => visible.has(f.from) && visible.has(f.to));
@@ -171,9 +192,11 @@ export class Timeline {
       society: {
         cohesion: lerp(a.society.cohesion, b.society.cohesion, t),
         morale: lerp(a.society.morale, b.society.morale, t),
+        ...(b.society.axes ? { axes: b.society.axes } : {}),
       },
       sites,
       flows,
+      environment: lerpEnv(a.environment ?? {}, b.environment ?? {}, t),
     };
   }
 
@@ -184,6 +207,23 @@ export class Timeline {
     for (let k = 0; k <= n; k++) out.push(this.at((end * k) / n));
     return out;
   }
+}
+
+/** 환경 보간: 숫자는 직선으로, 말은 구간 절반을 지나면 바뀐다 */
+function lerpEnv(a: Record<string, BodyEnv>, b: Record<string, BodyEnv>, t: number): Record<string, BodyEnv> {
+  const out: Record<string, BodyEnv> = {};
+  for (const id of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const ea = a[id] ?? {};
+    const eb = b[id] ?? ea;
+    const e: BodyEnv = {};
+    for (const k of new Set([...Object.keys(ea), ...Object.keys(eb)])) {
+      const va = ea[k] ?? eb[k];
+      const vb = eb[k] ?? ea[k];
+      e[k] = typeof va === 'number' && typeof vb === 'number' ? lerp(va, vb, t) : t < 0.5 ? va : vb;
+    }
+    out[id] = e;
+  }
+  return out;
 }
 
 function mergeFlows(a: Flow[], b: Flow[]): Flow[] {

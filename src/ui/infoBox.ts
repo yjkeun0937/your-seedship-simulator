@@ -3,7 +3,7 @@
 import { STAR_BODY, type PlayRecord, type Site } from '../core/types';
 import type { Snapshot } from '../core/timeline';
 import { fmtInt, fmtKo, fmtPower } from './dom';
-import { siteDetailHtml, sumSites } from './systemView';
+import { siteDetailHtml, sumSites } from './siteDetail';
 import type { Selection } from './three/system3d';
 import { esc } from './tooltip';
 
@@ -16,6 +16,32 @@ function sitesTable(sites: Site[]): string {
     ${sites.map((x) => row(x.name, x.kind, sumSites([x]))).join('')}
     ${sites.length > 1 ? row('합계', '', sumSites(sites), 'tot-row') : ''}
   </table>`;
+}
+
+const ENV_LABEL: Record<string, [string, string]> = {
+  pressure_bar: ['기압', ' bar'],
+  n2_pct: ['질소', '%'],
+  o2_pct: ['산소', '%'],
+  o2_bar: ['산소 분압', ' bar'],
+  co2_pct: ['이산화탄소', '%'],
+  temp_c: ['평균 기온', '°C'],
+  ocean_pct: ['바다', '%'],
+  ozone: ['오존층', ''],
+  life: ['생물권', ''],
+};
+
+/** 0.2: 천체의 현재 환경(도착 당시 설명보다 우선) */
+function envTable(env: Record<string, number | string> | undefined): string {
+  if (!env || !Object.keys(env).length) return '';
+  const fmt = (v: number | string) =>
+    typeof v === 'number' ? (Number.isInteger(v) || Math.abs(v) >= 100 ? String(Math.round(v)) : Math.abs(v) >= 1 ? v.toFixed(1) : v === 0 ? '0' : v.toPrecision(2)) : v;
+  const items = Object.entries(env)
+    .map(([k, v]) => {
+      const [name, unit] = ENV_LABEL[k] ?? [k, ''];
+      return `<span>${esc(name)} <b>${esc(String(fmt(v)))}${unit}</b></span>`;
+    })
+    .join('');
+  return `<div class="tip-sub">현재 환경</div><div class="env-chips">${items}</div>`;
 }
 
 export function infoTitle(rec: PlayRecord, sel: Selection): string {
@@ -54,6 +80,7 @@ export function infoHtml(rec: PlayRecord, snap: Snapshot, sel: Selection): strin
     b.features?.length ? `큰 소행성: ${b.features.map((f) => esc(f.name)).join(', ')}` : '',
   ].filter(Boolean);
   return `<b>${esc(b.name)}</b> · ${esc(b.typeLabel)}${orbit ? ` · ${orbit}` : ''}${extra.length ? `<br>${extra.join(' · ')}` : ''}
-    <div class="tip-desc">${esc(b.desc)}</div>
+    ${envTable(snap.environment?.[b.id])}
+    <div class="tip-desc">${snap.environment?.[b.id] ? '도착 당시: ' : ''}${esc(b.desc)}</div>
     <div class="tip-sub">${b.kind === '소행성대' ? '소행성대 시설' : '표면 시설'}</div>${sitesTable(b.kind === '소행성대' ? snap.sites.filter((x) => x.body === b.id) : sites)}`;
 }

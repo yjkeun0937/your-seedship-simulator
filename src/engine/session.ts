@@ -1,0 +1,413 @@
+// 한 판의 진행: 구간 계획 → 프롬프트 → AI 호출 → 검산(위반이면 한 번 다시 요청, 그래도 어기면 코드가 수치를 고침) → 기록에 붙이기.
+// 선택지가 나오면 플레이어의 선택(또는 자동 결정)을 기다리고, 미리 생성이 켜져 있으면 선택안별 다음 구간을 미리 만든다.
+
+import type { Choice, Ending, Ledger, PlayRecord, Segment, SegmentAi, State } from '../core/types';
+import { DAYS_PER_YEAR } from '../core/time';
+import { log, type AiCallData } from '../core/log';
+import { modelOf, type AiConfig } from '../ai/config';
+import { AiError, AI_ERROR_TEXT, callAi, type AiMessage, type Tokens } from '../ai/providers';
+import { buildPrompt, type SegmentPlan } from './prompt';
+import { retryInstruction } from './promptText';
+import { parseJsonLines } from './parse';
+import { checkSegment, emptyLedger, type CheckResult } from './check';
+import { rollDice } from './dice';
+import { mockSegmentText } from './mock';
+import { saveRecord } from '../core/store';
+
+export type SessionStatus =
+  | { kind: 'generating'; label: string }
+  | { kind: 'ready' }
+  | { kind: 'error'; message: string; detail?: string; aiKind?: AiError['kind']; retryAfterSec?: number }
+  | { kind: 'ended' };
+
+/** 검산을 끝내 통과하지 못했을 때 */
+export class GenError extends Error {
+  constructor(message: string, readonly detail: string[]) {
+    super(message);
+  }
+}
+
+interface GenResult {
+  segment: Segment;
+  ending?: Ending;
+  ai: SegmentAi;
+}
+
+const MAX_TOKENS = 16000;
+const RAW_LIMIT = 60_000;
+
+export class GameSession {
+  status: SessionStatus = { kind: 'ready' };
+  private listeners = new Set<() => void>();
+  private segListeners = new Set<(seg: Segment) => void>();
+  private branches = new Map<string, Promise<GenResult | Error>>();
+  private abort = new AbortController();
+  private retryFn: (() => void) | null = null;
+  private destroyed = false;
+
+  constructor(
+    readonly rec: PlayRecord,
+    private cfg: AiConfig,
+  ) {}
+
+  onChange(l: () => void): () => void {
+    this.listeners.add(l);
+    return () => this.listeners.delete(l);
+  }
+
+  onSegment(l: (seg: Segment) => void): () => void {
+    this.segListeners.add(l);
+    return () => this.segListeners.delete(l);
+  }
+
+  private set(st: SessionStatus) {
+    this.status = st;
+    this.listeners.forEach((l) => l());
+  }
+
+  get pendingChoice(): Choice | null {
+    const last = this.rec.segments[this.rec.segments.length - 1];
+    return last?.choice && !last.choice.chosen ? last.choice : null;
+  }
+
+  get ended(): boolean {
+    return this.rec.status === 'finished';
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    this.abort.abort();
+  }
+
+  // ---------------------------------------------------------------- 시작·선택·재시도
+
+  /** 첫 구간을 만든다 */
+  async start(): Promise<void> {
+    if (this.rec.segments.length) return;
+    await this.advance(undefined);
+  }
+
+  /** 선택(optionId가 없으면 자동 결정). 다음 구간이 붙거나 오류가 나면 끝난다. */
+  async choose(optionId: string | null): Promise<void> {
+    const last = this.rec.segments[this.rec.segments.length - 1];
+    const c = last?.choice;
+    if (!c || c.chosen) return;
+    if (optionId) {
+      c.chosen = optionId;
+      c.auto = false;
+    } else {
+      const rule = this.rec.settings.autoDecide ?? 'prob';
+      c.auto = true;
+      c.autoRule = rule;
+      if (rule === 'ai') c.chosen = c.recommended ?? c.options[0].id;
+      else {
+        const roll = Math.random();
+        c.autoRoll = Number(roll.toFixed(3));
+        let acc = 0;
+        c.chosen = c.options[c.options.length - 1].id;
+        for (const o of c.options) {
+          acc += o.p ?? 1 / c.options.length;
+          if (roll < acc) {
+            c.chosen = o.id;
+            break;
+          }
+        }
+      }
+    }
+    log.info('ai', c.auto ? '자동 결정' : '플레이어 선택', { game: this.rec.id, segment: last.index, chosen: c.chosen, rule: c.autoRule, roll: c.autoRoll });
+    void this.save();
+    await this.advance(c.chosen);
+  }
+
+  /** AI 설정을 바꿨을 때(키 갱신 등). 바뀐 모델은 구간마다 기록된다. */
+  setConfig(cfg: AiConfig): void {
+    this.cfg = cfg;
+  }
+
+  get config(): AiConfig {
+    return this.cfg;
+  }
+
+  retry(): void {
+    const f = this.retryFn;
+    this.retryFn = null;
+    f?.();
+  }
+
+  /** '이 판 여기서 끝내기' */
+  finish(): void {
+    this.abort.abort();
+    this.abort = new AbortController();
+    const last = this.rec.segments[this.rec.segments.length - 1];
+    if (last?.choice && !last.choice.chosen) delete last.choice;
+    this.discardBranches(null);
+    this.rec.ending = { type: '중단', title: '여기서 멈춘 이야기', text: '관전자가 이 연대기를 여기서 덮었다. 개척민의 삶은 기록 밖에서 이어진다.' };
+    this.rec.status = 'finished';
+    log.info('ai', '판 끝내기', { game: this.rec.id, segments: this.rec.segments.length });
+    void this.save();
+    this.set({ kind: 'ended' });
+  }
+
+  // ---------------------------------------------------------------- 진행
+
+  private async advance(chosen: string | undefined): Promise<void> {
+    const run = async () => {
+      try {
+        let res: GenResult | Error | undefined;
+        if (chosen && this.branches.has(chosen)) {
+          this.set({ kind: 'generating', label: '미리 만든 다음 구간을 확인하는 중' });
+          res = await this.branches.get(chosen)!;
+          if (res instanceof Error) log.warn('ai', '미리 만든 분기가 실패해 다시 만든다', { branch: chosen, err: res.message });
+        }
+        this.discardBranches(chosen ?? null);
+        if (!res || res instanceof Error) {
+          const plan = this.planNext();
+          this.set({ kind: 'generating', label: `구간 ${plan.index + 1} 생성 중` });
+          res = await this.generate(plan, chosen ? 'main' : 'first');
+        }
+        if (this.destroyed) return;
+        this.append(res);
+      } catch (e) {
+        if (this.destroyed || (e instanceof AiError && e.kind === 'aborted')) return;
+        this.retryFn = () => void run();
+        this.set(errorStatus(e));
+      }
+    };
+    await run();
+  }
+
+  /** 다음 구간 계획: 길이(설정 범위 안에서 무작위), 주사위, 방금의 선택 */
+  planNext(branchChoice?: string): SegmentPlan {
+    const segs = this.rec.segments;
+    const last = segs[segs.length - 1];
+    const startDay = last ? last.endDay : 0;
+    const [minY, maxY] = this.rec.settings.segmentYears;
+    const years = minY + Math.random() * (maxY - minY);
+    const limit = this.rec.settings.maxYears * DAYS_PER_YEAR;
+    let endDay = Math.round(startDay + years * DAYS_PER_YEAR);
+    let lastSegment = false;
+    if (endDay >= limit - 30) {
+      endDay = Math.round(limit);
+      lastSegment = true;
+    }
+    const c = last?.choice;
+    const chosenId = branchChoice ?? c?.chosen;
+    const opt = c?.options.find((o) => o.id === chosenId);
+    return {
+      index: segs.length,
+      startDay,
+      endDay,
+      dice: rollDice(10),
+      ...(c && opt ? { lastChoice: { question: c.question, label: opt.label, auto: branchChoice ? false : c.auto, weight: c.weight } } : {}),
+      optionCount: this.rec.settings.optionCount,
+      lastSegment,
+    };
+  }
+
+  private baseState(): State {
+    const segs = this.rec.segments;
+    return segs.length ? segs[segs.length - 1].endState : this.rec.initialState;
+  }
+
+  private baseLedger(): Ledger {
+    const segs = this.rec.segments;
+    for (let i = segs.length - 1; i >= 0; i--) if (segs[i].ledger) return segs[i].ledger!;
+    return emptyLedger();
+  }
+
+  /** AI를 불러 한 구간을 만든다. 규칙 위반이면 한 번 다시 요청하고, 그래도 어기면 코드가 수치를 고친다. */
+  async generate(plan: SegmentPlan, branch: string): Promise<GenResult> {
+    const rec = this.rec;
+    const base = this.baseState();
+    const ledger = this.baseLedger();
+    const history = rec.segments.filter((s) => s.choice?.chosen || !s.choice);
+    const prompt = buildPrompt(rec, base, ledger, history, plan);
+    const ctx = { rec, base, baseLedger: ledger, plan, history };
+    const messages: AiMessage[] = [{ role: 'user', content: prompt.user }];
+    const total: Tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    let cost = 0;
+    let ms = 0;
+    let model = modelOf(this.cfg);
+    let retries = 0;
+    let result: CheckResult | null = null;
+    const signal = this.abort.signal;
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const resp = await this.callWithServerRetry({
+        system: prompt.system,
+        messages,
+        maxTokens: MAX_TOKENS,
+        attempt,
+        signal,
+        mock: (a) => mockSegmentText({ rec, base, ledger, plan }, a, this.cfg.plan === 'flaky'),
+      }, plan, branch, attempt);
+      total.input += resp.tokens.input;
+      total.output += resp.tokens.output;
+      total.cacheRead += resp.tokens.cacheRead;
+      total.cacheWrite += resp.tokens.cacheWrite;
+      cost += resp.costUsd;
+      ms += resp.ms;
+      model = resp.model;
+      const parsed = parseJsonLines(resp.text);
+      result = checkSegment(parsed.objects, ctx, false);
+      const errs = [...parsed.errors, ...result.fatal, ...result.errors];
+      log.info('validate', `구간 ${plan.index + 1} 검산(${attempt === 0 ? '첫 시도' : '다시 요청'})`, {
+        game: rec.id, segment: plan.index, branch, errors: errs.length, warnings: result.warnings.length,
+      });
+      if (errs.length) log.warn('validate', `구간 ${plan.index + 1} 규칙 위반 ${errs.length}건`, { branch, errors: errs.slice(0, 20) });
+      if (!errs.length) break;
+      if (attempt === 0) {
+        retries = 1;
+        messages.push({ role: 'assistant', content: resp.text }, { role: 'user', content: retryInstruction(errs.slice(0, 15)) });
+        continue;
+      }
+      // 두 번째도 어겼다: 고칠 수 있는 것은 코드가 고친다
+      if (result.fatal.length || !parsed.objects.length) throw new GenError('AI 출력을 기록으로 옮기지 못했다', [...parsed.errors, ...result.fatal]);
+      result = checkSegment(parsed.objects, ctx, true);
+      if (!result.segment) throw new GenError('AI 출력을 기록으로 옮기지 못했다', result.fatal);
+      log.warn('validate', `구간 ${plan.index + 1}: 코드가 수치를 고쳤다`, { branch, repairs: result.repairs });
+    }
+    if (!result?.segment) throw new GenError('AI 출력을 기록으로 옮기지 못했다', result?.fatal ?? []);
+    if (result.warnings.length) log.info('validate', `구간 ${plan.index + 1} 경고 ${result.warnings.length}건`, { branch, warnings: result.warnings.slice(0, 30) });
+    const seg = result.segment;
+    seg.model = model;
+    const ai: SegmentAi = {
+      provider: this.cfg.provider,
+      model,
+      tokens: total,
+      costUsd: cost,
+      ms,
+      retries,
+      ...(result.repairs.length ? { repaired: true } : {}),
+      warnings: result.warnings.length,
+    };
+    seg.ai = ai;
+    return { segment: seg, ending: result.ending, ai };
+  }
+
+  /** 서버 혼잡·연결 실패는 3초 뒤 한 번 더 시도한다(규칙 위반 재요청과는 별개) */
+  private async callWithServerRetry(req: Parameters<typeof callAi>[1], plan: SegmentPlan, branch: string, attempt: number) {
+    for (let k = 0; ; k++) {
+      try {
+        const r = await callAi(this.cfg, req);
+        this.account(r.tokens, r.costUsd, r.ms, plan, branch, attempt, r.model, true);
+        log.debug('ai', 'AI 원문', {
+          segment: plan.index,
+          branch,
+          prompt: req.messages[req.messages.length - 1].content.slice(0, RAW_LIMIT),
+          response: r.text.slice(0, RAW_LIMIT),
+        });
+        return r;
+      } catch (e) {
+        const err = e instanceof AiError ? e : new AiError('network', String(e));
+        if (err.kind !== 'aborted') {
+          const partial = (e as { partial?: { tokens: Tokens } }).partial;
+          this.account(partial?.tokens ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, 0, 0, plan, branch, attempt, modelOf(this.cfg), false, err);
+        }
+        if (k === 0 && (err.kind === 'server' || err.kind === 'network')) {
+          await new Promise((r) => setTimeout(r, 3000));
+          if (req.signal?.aborted) throw new AiError('aborted', '취소');
+          continue;
+        }
+        throw err;
+      }
+    }
+  }
+
+  private account(t: Tokens, cost: number, ms: number, plan: SegmentPlan, branch: string, attempt: number, model: string, ok: boolean, err?: AiError) {
+    const u = (this.rec.usage ??= { calls: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0, unusedCostUsd: 0, ms: 0 });
+    u.calls++;
+    u.input += t.input;
+    u.output += t.output;
+    u.cacheRead += t.cacheRead;
+    u.cacheWrite += t.cacheWrite;
+    u.costUsd += cost;
+    u.ms += ms;
+    const data: AiCallData = {
+      provider: this.cfg.provider,
+      model,
+      game: this.rec.id,
+      segment: plan.index,
+      branch,
+      tokens: t,
+      ms,
+      costUsd: Number(cost.toFixed(6)),
+      retries: attempt,
+      ok,
+      ...(err ? { error: `${err.kind}: ${err.message}` } : {}),
+    };
+    if (ok) log.info('ai', 'AI 호출', data);
+    else log.error('ai', 'AI 호출 실패', data);
+    this.listeners.forEach((l) => l());
+  }
+
+  private append(res: GenResult): void {
+    const rec = this.rec;
+    const seg = res.segment;
+    rec.segments.push(seg);
+    let ending = res.ending;
+    const p = seg.endState.population;
+    if (!ending && p.adults + p.children + p.elderly + p.dormant === 0) {
+      ending = { type: '전멸', title: '마지막 기록', text: '살아남은 사람이 없다. 이 연대기는 여기서 끝난다.' };
+    }
+    if (!ending && seg.endDay >= rec.settings.maxYears * DAYS_PER_YEAR - 1) {
+      ending = { type: '기록 상한', title: `${rec.settings.maxYears}년의 기록`, text: '기록이 상한에 닿았다. 개척민의 이야기는 이어지지만 이 연대기는 여기서 덮는다.' };
+    }
+    if (ending) {
+      delete seg.choice;
+      rec.ending = ending;
+      rec.status = 'finished';
+    }
+    log.info('ai', `구간 ${seg.index + 1} 추가`, { game: rec.id, days: [Math.round(seg.startDay), Math.round(seg.endDay)], events: seg.events.length, ending: ending?.type });
+    void this.save();
+    this.segListeners.forEach((l) => l(seg));
+    if (ending) {
+      this.set({ kind: 'ended' });
+      return;
+    }
+    this.set({ kind: 'ready' });
+    if (rec.settings.pregenerate && seg.choice) this.pregenerate(seg.choice);
+  }
+
+  /** 선택안별 다음 구간을 미리 만든다 */
+  private pregenerate(c: Choice): void {
+    for (const o of c.options) {
+      const plan = this.planNext(o.id);
+      const p = this.generate(plan, `pre-${o.id}`).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
+      this.branches.set(o.id, p);
+    }
+    log.info('ai', '선택안별 다음 구간 미리 생성 시작', { game: this.rec.id, segment: this.rec.segments.length, branches: c.options.map((o) => o.id) });
+  }
+
+  /** 고르지 않은 분기의 비용을 '쓰이지 않은 분기'로 셈하고 버린다 */
+  private discardBranches(keep: string | null): void {
+    for (const [id, p] of this.branches) {
+      if (id === keep) continue;
+      void p.then((r) => {
+        if (!(r instanceof Error) && this.rec.usage) {
+          this.rec.usage.unusedCostUsd += r.ai.costUsd;
+          void this.save();
+        }
+      });
+    }
+    this.branches.clear();
+  }
+
+  async save(): Promise<void> {
+    try {
+      await saveRecord(this.rec);
+    } catch (e) {
+      log.error('app', '기록 저장 실패', { err: String(e) });
+    }
+  }
+}
+
+function errorStatus(e: unknown): SessionStatus {
+  if (e instanceof AiError) {
+    return { kind: 'error', message: AI_ERROR_TEXT[e.kind], detail: e.message, aiKind: e.kind, retryAfterSec: e.retryAfterSec };
+  }
+  if (e instanceof GenError) {
+    return { kind: 'error', message: '두 번 시도했지만 AI 출력을 기록으로 옮기지 못했다.', detail: e.detail.slice(0, 8).join('\n') };
+  }
+  return { kind: 'error', message: '알 수 없는 오류로 구간을 만들지 못했다.', detail: String((e as Error)?.message ?? e) };
+}

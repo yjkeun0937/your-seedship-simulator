@@ -1,0 +1,747 @@
+// AI가 쓴 구간을 기록 형식(v3)으로 옮기고 검산한다.
+//
+// 검산 결과는 세 가지다.
+//   - errors: 규칙 위반. 처음이면 이 목록을 붙여 한 번 다시 요청한다.
+//   - warnings: 로그에만 남긴다(다시 요청하지 않는다).
+//   - fatal: 상태나 선택지 줄이 없는 등 코드가 고칠 수 없는 문제.
+// 두 번째도 errors가 남으면 repair=true로 다시 불러, 수치만 규칙 범위로 잘라 맞추고 문장은 그대로 쓴다.
+// (기획서 AI 생성 프롬프트 탭 8절. 숫자는 그 절의 규칙 번호)
+
+import type { AnchorKey, Anchor, BodyEnv, Choice, ChoiceOption, Ending, EventKind, Fact, GameEvent, Ledger, LedgerItem, PlayRecord, Segment, Site, SiteKind, State } from '../core/types';
+import { STAR_BODY } from '../core/types';
+import { checkState, type Issue } from '../core/validate';
+import { DAYS_PER_YEAR, parseDate } from '../core/time';
+import { Timeline } from '../core/timeline';
+import { CATEGORIES, thresholds, type Category } from './dice';
+import type { SegmentPlan } from './prompt';
+
+export interface CheckContext {
+  rec: PlayRecord;
+  /** 이번 구간 시작 상태 */
+  base: State;
+  baseLedger: Ledger;
+  plan: SegmentPlan;
+  /** 앞에서 이미 쓴 구간(사실상 rec.segments, 아직 선택이 안 된 마지막 구간 제외 X) */
+  history: Segment[];
+}
+
+export interface CheckResult {
+  segment: Segment | null;
+  ending?: Ending;
+  ledger: Ledger;
+  errors: string[];
+  warnings: string[];
+  fatal: string[];
+  /** 코드가 고친 것(repair 모드) */
+  repairs: string[];
+}
+
+const EVENT_KINDS: EventKind[] = ['사건', '결정', '추세', '탄생·사망', '지구 소식', '이정표'];
+const SITE_KINDS: SiteKind[] = ['거주지', '기지', '광산', '발전소', '정거장', '조선소', '공장', '우주선', '우주 거주지', '우주 엘리베이터', '다이슨 스웜'];
+const WEIGHTS = ['사소', '중요', '중대', '비가역'] as const;
+const LEDGER_KINDS: (keyof Ledger)[] = ['groups', 'people', 'projects', 'tech_changes', 'threads'];
+const MAX_PEOPLE = 12;
+const MS_PER_DAY = 86_400_000;
+
+const num = (v: unknown, d = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
+const isNum = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+const str = (v: unknown): string => (typeof v === 'string' ? v : v == null ? '' : String(v));
+const numMap = (v: unknown): Record<string, number> => {
+  const out: Record<string, number> = {};
+  if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (isNum(x) && (x as number) >= 0) out[k] = x as number;
+  return out;
+};
+const sum = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0);
+
+export function emptyLedger(): Ledger {
+  return { groups: [], people: [], projects: [], tech_changes: [], threads: [] };
+}
+
+export function checkSegment(objects: Record<string, unknown>[], ctx: CheckContext, repair = false): CheckResult {
+  const { rec, base, plan } = ctx;
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const fatal: string[] = [];
+  const repairs: string[] = [];
+  const fix = (msg: string) => repairs.push(msg);
+
+  const events = objects.filter((o) => o.type === 'event');
+  const stateObj = objects.find((o) => o.type === 'state');
+  const ledgerObj = objects.find((o) => o.type === 'ledger');
+  const choiceObj = objects.find((o) => o.type === 'choice');
+  const endingObj = objects.find((o) => o.type === 'ending');
+
+  // ---------------------------------------------------------------- 대장
+  const ledger = applyLedger(ctx.baseLedger, ledgerObj, errors, warnings, repair, fix);
+
+  // ---------------------------------------------------------------- 상태
+  if (!stateObj) {
+    fatal.push('state 줄이 없다');
+    return { segment: null, ledger, errors, warnings, fatal, repairs };
+  }
+  const bodyIds = new Set([...rec.system.bodies.map((b) => b.id), STAR_BODY]);
+  const featureIds = new Set(rec.system.bodies.flatMap((b) => (b.features ?? []).map((f) => `${b.id}/${f.id}`)));
+  const end = toState(stateObj, base, bodyIds, errors, warnings, repair, fix);
+
+  const years = (plan.endDay - plan.startDay) / DAYS_PER_YEAR;
+  checkPopulation(base, end, rec, years, errors, warnings, repair, fix);
+  checkIndustry(base, end, plan.endDay - plan.startDay, errors, repair, fix);
+
+  // 기록 검산(합계·소비 ≤ 생산·거점 참조 등)
+  const issues: Issue[] = [];
+  checkState(end, 'state', bodyIds, issues, featureIds);
+  for (const i of issues) {
+    if (i.level === 'warn') {
+      warnings.push(`${i.path}: ${i.msg}`);
+      continue;
+    }
+    if (!repair) errors.push(i.msg);
+  }
+  if (repair && issues.some((i) => i.level === 'error')) repairState(end, bodyIds, featureIds, fix);
+  // 거점 인구의 합은 깨어 있는 인구에 맞춘다(화면용, 다시 요청하지 않는다)
+  fitSitePopulation(end, warnings);
+
+  // ---------------------------------------------------------------- 사건
+  const known = new Set([...base.sites.map((s) => s.id), ...end.sites.map((s) => s.id)]);
+  const peopleIds = new Set(ledger.people.map((p) => p.id));
+  const evs: GameEvent[] = [];
+  const th = thresholds(rec.world?.conditions.D ?? 0);
+  events.forEach((o, k) => {
+    const label = `사건 ${k + 1}(${str(o.title) || '제목 없음'})`;
+    let day = dateToDay(rec.start.arrivalDate, str(o.date));
+    if (!Number.isFinite(day)) {
+      if (repair) {
+        day = plan.startDay;
+        fix(`${label}: 날짜를 구간 시작일로`);
+      } else return void errors.push(`${label}: 날짜 "${str(o.date)}"를 읽을 수 없다(YYYY-MM-DD)`);
+    }
+    if (day < plan.startDay - 1 || day > plan.endDay + 1) {
+      if (repair) {
+        day = Math.max(plan.startDay, Math.min(plan.endDay, day));
+        fix(`${label}: 날짜를 구간 안으로`);
+      } else return void errors.push(`${label}: 날짜 ${str(o.date)}가 구간 밖이다`);
+    }
+    day = Math.max(plan.startDay, Math.min(plan.endDay, day));
+    let kind = str(o.kind) as EventKind;
+    if (!EVENT_KINDS.includes(kind)) {
+      if (repair) {
+        fix(`${label}: 종류 "${kind}"를 "사건"으로`);
+        kind = '사건';
+      } else errors.push(`${label}: 알 수 없는 종류 "${kind}"`);
+    }
+    const title = str(o.title).trim();
+    const text = str(o.text).trim();
+    if (!title || !text) {
+      if (repair) return void fix(`${label}: 제목이나 본문이 없어 뺐다`);
+      return void errors.push(`${label}: 제목이나 본문이 비었다`);
+    }
+    const ev: GameEvent = { day, kind, title, text };
+    const sites = Array.isArray(o.sites) ? o.sites.map(str).filter(Boolean) : [];
+    const badSites = sites.filter((s) => !known.has(s));
+    if (badSites.length) {
+      if (repair) fix(`${label}: 없는 거점 ${badSites.join(', ')} 참조를 뺐다`);
+      else errors.push(`${label}: 상태에 없는 거점 id ${badSites.join(', ')}를 가리킨다`);
+    }
+    const okSites = sites.filter((s) => known.has(s));
+    if (okSites.length) ev.sites = okSites;
+    const people = Array.isArray(o.people) ? o.people.map(str).filter(Boolean) : [];
+    const badPeople = people.filter((p) => !peopleIds.has(p));
+    if (badPeople.length) {
+      if (repair) fix(`${label}: 대장에 없는 인물 ${badPeople.join(', ')} 참조를 뺐다`);
+      else errors.push(`${label}: 대장에 없는 인물 id ${badPeople.join(', ')}를 가리킨다(새 인물은 ledger add에 넣는다)`);
+    }
+    const okPeople = people.filter((p) => peopleIds.has(p));
+    if (okPeople.length) ev.people = okPeople;
+    // 6. 주사위
+    const r = o.roll as Record<string, unknown> | null | undefined;
+    if (r && typeof r === 'object') {
+      const roll = checkRoll(r, plan.dice, th, label, errors, repair, fix);
+      if (roll) ev.roll = roll;
+    }
+    if (Array.isArray(o.facts)) {
+      const facts: Fact[] = o.facts
+        .filter((f): f is Record<string, unknown> => !!f && typeof f === 'object')
+        .map((f) => ({ path: str(f.path), value: isNum(f.value) ? (f.value as number) : str(f.value) }))
+        .filter((f) => f.path);
+      if (facts.length) ev.facts = facts;
+    }
+    evs.push(ev);
+  });
+  if (evs.length && evs.some((e, i) => i > 0 && e.day < evs[i - 1].day)) {
+    warnings.push('사건이 날짜순이 아니어서 코드가 정렬했다');
+    evs.sort((a, b) => a.day - b.day);
+  }
+  if (!evs.length) {
+    if (repair) {
+      evs.push({ day: plan.endDay, kind: '추세', title: '조용한 시기', text: '기록할 만한 큰 일 없이 시간이 흘렀다.' });
+      fix('사건이 없어 추세 사건 하나를 넣었다');
+    } else errors.push('사건이 하나도 없다(3~12개)');
+  } else if (evs.length < 3 || evs.length > 12) warnings.push(`사건 수 ${evs.length}개(권장 3~12개)`);
+
+  // ---------------------------------------------------------------- 선택지·결말
+  let ending: Ending | undefined;
+  if (endingObj) {
+    ending = { type: str(endingObj.ending) || '결말', title: str(endingObj.title) || '이야기의 끝', text: str(endingObj.text) };
+  }
+  let choice: Choice | undefined;
+  if (!ending) {
+    if (!choiceObj) {
+      if (repair) {
+        choice = fallbackChoice(plan.optionCount);
+        fix('선택지가 없어 코드가 기본 선택지를 넣었다');
+      } else errors.push('choice 줄이 없다');
+    } else choice = toChoice(choiceObj, plan.optionCount, errors, warnings, repair, fix);
+  }
+
+  const segment: Segment = {
+    index: plan.index,
+    startDay: plan.startDay,
+    endDay: plan.endDay,
+    events: evs,
+    endState: end,
+    ...(choice ? { choice } : {}),
+    model: '',
+    ledger,
+    dice: plan.dice,
+  };
+
+  // ---------------------------------------------------------------- facts (8, 10)
+  checkFacts(segment, ctx, errors, warnings, repair, fix);
+
+  return { segment, ending, ledger, errors, warnings, fatal, repairs };
+}
+
+// ================================================================ 세부
+
+export function dateToDay(arrival: string, date: string): number {
+  const m = /^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?/.exec(date.trim());
+  if (!m) return NaN;
+  const iso = `${m[1]}-${m[2].padStart(2, '0')}-${(m[3] ?? '15').padStart(2, '0')}`;
+  return (parseDate(iso) - parseDate(arrival)) / MS_PER_DAY;
+}
+
+function toState(o: Record<string, unknown>, base: State, bodyIds: Set<string>, errors: string[], warnings: string[], repair: boolean, fix: (m: string) => void): State {
+  const pop = (o.population ?? {}) as Record<string, unknown>;
+  const vital = (o.vital ?? {}) as Record<string, unknown>;
+  const population = {
+    adults: Math.round(num(pop.adults, base.population.adults)),
+    children: Math.round(num(pop.children, base.population.children)),
+    elderly: Math.round(num(pop.elderly, base.population.elderly)),
+    dormant: Math.round(num(pop.dormant, base.population.dormant)),
+  };
+  for (const k of Object.keys(population) as (keyof typeof population)[]) {
+    if (population[k] < 0) {
+      if (repair) {
+        population[k] = 0;
+        fix(`population.${k} 음수를 0으로`);
+      } else errors.push(`population.${k}가 음수다`);
+    }
+  }
+  const v = {
+    birthsWomb: Math.round(num(vital.birthsWomb, base.vital.birthsWomb)),
+    birthsNatural: Math.round(num(vital.birthsNatural, base.vital.birthsNatural)),
+    thawed: Math.round(num(vital.thawed, base.vital.thawed)),
+    deaths: Math.round(num(vital.deaths, base.vital.deaths)),
+  };
+  for (const k of Object.keys(v) as (keyof typeof v)[]) {
+    if (v[k] < base.vital[k]) {
+      if (repair) {
+        v[k] = base.vital[k];
+        fix(`vital.${k}가 줄어 앞 값으로`);
+      } else errors.push(`vital.${k}는 누적값인데 ${base.vital[k]}에서 ${v[k]}로 줄었다`);
+    }
+  }
+  const rawSites = Array.isArray(o.sites) ? (o.sites as Record<string, unknown>[]) : [];
+  if (!rawSites.length) {
+    if (repair) fix('sites가 비어 앞 구간 거점을 그대로 썼다');
+    else errors.push('sites가 비었다(모든 거점을 다시 적어야 한다)');
+  }
+  const baseById = new Map(base.sites.map((s) => [s.id, s]));
+  const sites: Site[] = (rawSites.length ? rawSites : (base.sites as unknown as Record<string, unknown>[])).map((x) => {
+    const id = str(x.id);
+    const prev = baseById.get(id);
+    let kind = str(x.kind) as SiteKind;
+    if (!SITE_KINDS.includes(kind)) {
+      warnings.push(`거점 ${id}의 종류 "${kind}"를 모른다. ${prev?.kind ?? '기지'}로 둔다`);
+      kind = prev?.kind ?? '기지';
+    }
+    const s: Site = {
+      id,
+      name: str(x.name) || prev?.name || id,
+      body: str(x.body) || prev?.body || '',
+      kind,
+      population: Math.max(0, Math.round(num(x.population))),
+      drones: Math.max(0, Math.round(num(x.drones))),
+      energyProdW: Math.max(0, num(x.energyProdW)),
+      energyUseW: Math.max(0, num(x.energyUseW)),
+      resProdTpy: Math.max(0, num(x.resProdTpy)),
+      resUseTpy: Math.max(0, num(x.resUseTpy)),
+      indOutTpy: Math.max(0, num(x.indOutTpy)),
+      indUseTpy: Math.max(0, num(x.indUseTpy)),
+      industryT: Math.max(0, num(x.industryT)),
+    };
+    if (x.orbital === true || (x.orbital === undefined && prev?.orbital)) s.orbital = true;
+    const feat = str(x.feature) || prev?.feature;
+    if (feat) s.feature = feat;
+    const note = str(x.note) || prev?.note;
+    if (note) s.note = note;
+    if (!prev && x.new !== true) warnings.push(`새 거점 ${id}에 new 표시가 없다`);
+    return s;
+  });
+  const env: Record<string, BodyEnv> = structuredClone(base.environment ?? {});
+  if (o.environment && typeof o.environment === 'object') {
+    for (const [bid, e] of Object.entries(o.environment as Record<string, unknown>)) {
+      if (!bodyIds.has(bid)) {
+        if (repair) fix(`environment의 없는 천체 ${bid}를 뺐다`);
+        else errors.push(`environment에 없는 천체 id ${bid}가 있다`);
+        continue;
+      }
+      if (!e || typeof e !== 'object') continue;
+      const merged: BodyEnv = { ...(env[bid] ?? {}) };
+      for (const [k, val] of Object.entries(e as Record<string, unknown>)) {
+        if (typeof val === 'number' || typeof val === 'string') merged[k] = val;
+      }
+      env[bid] = merged;
+    }
+  }
+  const soc = (o.society ?? {}) as Record<string, unknown>;
+  const clamp01 = (x: number, k: string) => {
+    if (x >= 0 && x <= 1) return x;
+    if (!repair) errors.push(`society.${k}는 0~1이어야 한다(${x})`);
+    else fix(`society.${k}를 0~1로`);
+    return Math.max(0, Math.min(1, x));
+  };
+  const axes = soc.axes && typeof soc.axes === 'object' ? numMapSigned(soc.axes) : base.society.axes;
+  const flows = (Array.isArray(o.flows) ? (o.flows as Record<string, unknown>[]) : [])
+    .map((f) => ({ from: str(f.from), to: str(f.to), kind: str(f.kind) as State['flows'][number]['kind'], scale: Math.max(1, Math.min(3, Math.round(num(f.scale, 1)))) }))
+    .filter((f) => ['자원', '에너지', '사람', '정보'].includes(f.kind));
+  const st: State = {
+    population,
+    vital: v,
+    drones: 0,
+    energyW: 0,
+    productionTpy: 0,
+    industryOutTpy: 0,
+    industryT: 0,
+    energyUse: numMap(o.energyUse),
+    resourceUse: numMap(o.resourceUse),
+    industryUse: numMap(o.industryUse),
+    society: {
+      cohesion: clamp01(num(soc.cohesion, base.society.cohesion), 'cohesion'),
+      morale: clamp01(num(soc.morale, base.society.morale), 'morale'),
+      ...(axes ? { axes } : {}),
+    },
+    sites,
+    flows,
+    environment: env,
+  };
+  recomputeTotals(st);
+  return st;
+}
+
+function numMapSigned(v: object): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [k, x] of Object.entries(v)) if (isNum(x)) out[k] = Math.max(-1, Math.min(1, x as number));
+  return out;
+}
+
+/** 합계는 거점 값을 더해 코드가 구한다 */
+export function recomputeTotals(st: State): void {
+  const s = (k: 'energyProdW' | 'resProdTpy' | 'indOutTpy' | 'industryT' | 'drones') => st.sites.reduce((a, x) => a + x[k], 0);
+  st.energyW = s('energyProdW');
+  st.productionTpy = s('resProdTpy');
+  st.industryOutTpy = s('indOutTpy');
+  st.industryT = s('industryT');
+  st.drones = Math.round(s('drones'));
+}
+
+/** 4. 인구 규칙: 양육 비율, 인공자궁 출산 상한, 인구 보존 */
+function checkPopulation(base: State, end: State, rec: PlayRecord, years: number, errors: string[], warnings: string[], repair: boolean, fix: (m: string) => void): void {
+  const p = end.population;
+  const cap = (rec.world?.derived.childRatioCap ?? 2) * (p.adults + p.elderly);
+  const wombs = rec.world?.ship.wombs ?? 40;
+  const wombCap = Math.ceil((wombs * years) / 0.75 * 1.05) + 1;
+  const dWomb = end.vital.birthsWomb - base.vital.birthsWomb;
+  if (dWomb > wombCap) {
+    if (repair) {
+      const over = dWomb - wombCap;
+      end.vital.birthsWomb -= over;
+      p.children = Math.max(0, p.children - over);
+      fix(`인공자궁 출산을 상한 ${wombCap}명으로 줄였다`);
+    } else errors.push(`이번 구간 인공자궁 출생 ${dWomb}명이 상한(인공자궁 ${wombs}대 × ${years.toFixed(2)}년 ÷ 0.75 ≈ ${wombCap}명)을 넘는다`);
+  }
+  if (p.children > cap + 0.5) {
+    if (repair) {
+      const over = Math.ceil(p.children - cap);
+      p.children -= over;
+      const fromWomb = Math.min(over, end.vital.birthsWomb - base.vital.birthsWomb);
+      end.vital.birthsWomb -= Math.max(0, fromWomb);
+      end.vital.birthsNatural -= Math.max(0, Math.min(over - Math.max(0, fromWomb), end.vital.birthsNatural - base.vital.birthsNatural));
+      fix(`아동을 양육 비율 상한 ${Math.floor(cap)}명으로 줄였다`);
+    } else errors.push(`아동 ${p.children}명이 양육 비율 상한((성인+노년)×2 = ${Math.floor(cap)}명)을 넘는다`);
+  }
+  const total = (x: State) => x.population.adults + x.population.children + x.population.elderly + x.population.dormant;
+  const births = end.vital.birthsWomb + end.vital.birthsNatural - base.vital.birthsWomb - base.vital.birthsNatural;
+  const deaths = end.vital.deaths - base.vital.deaths;
+  const expected = total(base) + births - deaths;
+  const actual = total(end);
+  if (Math.abs(actual - expected) > Math.max(2, expected * 0.01)) {
+    if (repair) {
+      p.adults = Math.max(0, p.adults + (expected - actual));
+      fix(`인구 보존이 맞도록 성인 수를 ${expected - actual > 0 ? '+' : ''}${expected - actual}명 고쳤다`);
+    } else errors.push(`인구 보존이 맞지 않는다: 시작 ${total(base)} + 출생 ${births} − 사망 ${deaths} = ${expected}명이어야 하는데 끝 상태는 ${actual}명이다`);
+  }
+  const dThaw = end.vital.thawed - base.vital.thawed;
+  const dDorm = base.population.dormant - p.dormant;
+  if (Math.abs(dThaw - dDorm) > Math.max(2, dDorm * 0.05)) warnings.push(`해동 누적 증가 ${dThaw}명과 동면 감소 ${dDorm}명이 다르다`);
+}
+
+/** 5. 산업 배가 시간 하한(70일) */
+function checkIndustry(base: State, end: State, days: number, errors: string[], repair: boolean, fix: (m: string) => void): void {
+  if (base.industryT <= 0) return;
+  const maxRatio = Math.pow(2, days / 70) * 1.05;
+  const ratio = end.industryT / base.industryT;
+  if (ratio > maxRatio) {
+    if (repair) {
+      const f = (base.industryT * maxRatio) / end.industryT;
+      for (const s of end.sites) s.industryT *= f;
+      recomputeTotals(end);
+      fix(`산업 설비 증가를 배가 시간 70일 상한으로 줄였다`);
+    } else errors.push(`산업 설비가 ${ratio.toExponential(2)}배로 늘었다. ${days.toFixed(0)}일 동안 배가 시간 70일 하한으로는 최대 ${maxRatio.toExponential(2)}배다`);
+  }
+}
+
+/** repair 모드: 소비가 생산을 넘거나 없는 천체·흐름을 가리키는 것을 고친다 */
+function repairState(st: State, bodyIds: Set<string>, featureIds: Set<string>, fix: (m: string) => void): void {
+  const before = st.sites.length;
+  st.sites = st.sites.filter((s, i, arr) => bodyIds.has(s.body) && arr.findIndex((x) => x.id === s.id) === i);
+  if (st.sites.length !== before) fix('없는 천체에 있거나 id가 겹치는 거점을 뺐다');
+  for (const s of st.sites) if (s.feature && !featureIds.has(`${s.body}/${s.feature}`)) delete s.feature;
+  const ids = new Set(st.sites.map((s) => s.id));
+  st.flows = st.flows.filter((f) => ids.has(f.from) && ids.has(f.to));
+  recomputeTotals(st);
+  const capSites = (use: 'energyUseW' | 'resUseTpy' | 'indUseTpy', prod: number, name: string) => {
+    const u = st.sites.reduce((a, x) => a + x[use], 0);
+    if (u > prod && u > 0) {
+      const f = (prod * 0.99) / u;
+      for (const x of st.sites) x[use] *= f;
+      fix(`거점 ${name} 소비 합을 생산 이하로 줄였다`);
+    }
+  };
+  capSites('energyUseW', st.energyW, '에너지');
+  capSites('resUseTpy', st.productionTpy, '자원');
+  capSites('indUseTpy', st.industryOutTpy, '산업');
+  const capMap = (m: Record<string, number>, prod: number, name: string) => {
+    const u = sum(m);
+    if (u > prod && u > 0) {
+      const f = (prod * 0.99) / u;
+      for (const k of Object.keys(m)) m[k] *= f;
+      fix(`용도별 ${name} 소비 합을 생산 이하로 줄였다`);
+    }
+  };
+  capMap(st.energyUse, st.energyW, '에너지');
+  capMap(st.resourceUse, st.productionTpy, '자원');
+  capMap(st.industryUse, st.industryOutTpy, '산업');
+}
+
+function fitSitePopulation(st: State, warnings: string[]): void {
+  const awake = st.population.adults + st.population.children + st.population.elderly;
+  const sitePop = st.sites.reduce((a, x) => a + x.population, 0);
+  if (sitePop === awake || !st.sites.length) return;
+  if (sitePop > 0) {
+    const f = awake / sitePop;
+    let acc = 0;
+    st.sites.forEach((s) => {
+      s.population = Math.round(s.population * f);
+      acc += s.population;
+    });
+    // 반올림 차이는 가장 큰 거점에
+    const big = st.sites.reduce((a, b) => (b.population > a.population ? b : a), st.sites[0]);
+    big.population += awake - acc;
+  } else {
+    const home = st.sites.find((s) => s.kind === '거주지') ?? st.sites[0];
+    home.population = awake;
+  }
+  if (Math.abs(sitePop - awake) > Math.max(2, awake * 0.02)) warnings.push(`거점 인구 합 ${sitePop}명을 깨어 있는 인구 ${awake}명에 맞췄다`);
+}
+
+function checkRoll(r: Record<string, unknown>, dice: number[], th: Record<Category, number>, label: string, errors: string[], repair: boolean, fix: (m: string) => void): GameEvent['roll'] | null {
+  let category = str(r.category) as Category;
+  if (!CATEGORIES.includes(category)) {
+    if (repair) {
+      fix(`${label}: 판정 범주 "${category}"를 "반반"으로`);
+      category = '반반';
+    } else {
+      errors.push(`${label}: 판정 범주 "${str(r.category)}"는 없다(거의확실·유력·반반·희박·기적)`);
+      return null;
+    }
+  }
+  const m = /^R(\d+)$/.exec(str(r.die));
+  let value = num(r.value, NaN);
+  let die = m ? Number(m[1]) : NaN;
+  if (!(die >= 1 && die <= dice.length)) {
+    // 주사위 번호가 없으면 값으로 찾는다
+    const idx = dice.findIndex((d) => Math.abs(d - value) < 0.006);
+    if (idx >= 0) die = idx + 1;
+    else if (repair) {
+      die = 1;
+      fix(`${label}: 주사위 번호가 없어 R1로`);
+    } else {
+      errors.push(`${label}: 주사위 번호(die)가 없거나 목록에 없다`);
+      return null;
+    }
+  }
+  if (!(Math.abs(dice[die - 1] - value) < 0.006)) {
+    if (!repair) errors.push(`${label}: R${die}의 값은 ${dice[die - 1].toFixed(2)}인데 ${Number.isFinite(value) ? value : '없음'}으로 적었다`);
+    else fix(`${label}: 주사위 값을 R${die}=${dice[die - 1].toFixed(2)}로`);
+    value = dice[die - 1];
+  }
+  const should: '성공' | '실패' = value < th[category] ? '성공' : '실패';
+  const said = str(r.result);
+  if (said !== should) {
+    if (!repair) errors.push(`${label}: ${category}(기준 ${th[category]})에 주사위 ${value.toFixed(2)}이면 "${should}"인데 "${said}"로 적었다`);
+    else fix(`${label}: 판정 결과를 "${should}"로`);
+  }
+  return { category, value: dice[die - 1], result: should, die: `R${die}` };
+}
+
+function toChoice(o: Record<string, unknown>, optionCount: '2' | '2-3', errors: string[], warnings: string[], repair: boolean, fix: (m: string) => void): Choice | undefined {
+  const question = str(o.question).trim();
+  let weight = str(o.weight) as Choice['weight'] | '사소' | '비가역';
+  if (!WEIGHTS.includes(weight as (typeof WEIGHTS)[number])) {
+    warnings.push(`선택지 무게 "${weight}"를 몰라 "중요"로 둔다`);
+    weight = '중요';
+  }
+  let options: ChoiceOption[] = (Array.isArray(o.options) ? (o.options as Record<string, unknown>[]) : [])
+    .filter((x) => x && typeof x === 'object')
+    .map((x) => ({
+      id: str(x.id),
+      label: str(x.label).trim(),
+      hint: str(x.hint).trim(),
+      p: num(x.p, NaN),
+      ...(x.axes && typeof x.axes === 'object' ? { axes: numMap2(x.axes) } : {}),
+    }));
+  if (!question || options.some((x) => !x.label)) {
+    if (!repair) {
+      errors.push('선택지 질문이나 선택안 label이 비었다');
+      return undefined;
+    }
+    options = options.filter((x) => x.label);
+    fix('비어 있는 선택안을 뺐다');
+  }
+  const allowed = optionCount === '2' ? [2] : [2, 3];
+  if (!allowed.includes(options.length)) {
+    if (!repair) errors.push(`선택안이 ${options.length}개다(${optionCount === '2' ? '정확히 2개' : '2~3개'}여야 한다)`);
+    else {
+      const max = optionCount === '2' ? 2 : 3;
+      if (options.length > max) options = options.slice(0, max);
+      while (options.length < 2) options.push({ id: '', label: '지금 하던 방식을 유지한다', hint: '큰 변화 없이 다음 몇 해를 보낸다', p: 0.3 });
+      fix(`선택안 수를 ${options.length}개로 맞췄다`);
+    }
+  }
+  if (!question && repair) fix('질문이 비어 기본 질문을 넣었다');
+  // id는 A, B, C로 다시 붙인다. 첫 번째가 AI 추천안이다.
+  const ids = ['A', 'B', 'C'];
+  options.forEach((x, i) => (x.id = ids[i]));
+  // p: 없거나 합이 1이 아니면 코드가 맞춘다
+  const ps = options.map((x) => x.p ?? NaN);
+  if (ps.some((p) => !(p >= 0))) {
+    warnings.push('선택안 p가 없거나 잘못되어 코드가 정했다');
+    const def = options.length === 2 ? [0.6, 0.4] : [0.5, 0.3, 0.2];
+    options.forEach((x, i) => (x.p = def[i]));
+  } else {
+    const tot = ps.reduce((a, b) => a + b, 0);
+    if (tot <= 0) options.forEach((x) => (x.p = 1 / options.length));
+    else if (Math.abs(tot - 1) > 0.01) {
+      warnings.push(`선택안 p의 합이 ${tot.toFixed(2)}라 1로 맞췄다`);
+      options.forEach((x) => (x.p = (x.p as number) / tot));
+    }
+  }
+  if (options.length && options.slice(1).some((x) => (x.p ?? 0) > (options[0].p ?? 0) + 1e-9)) warnings.push('추천안 A의 p가 가장 크지 않다');
+  return {
+    question: question || '앞으로 몇 해의 우선순위를 어떻게 둘 것인가?',
+    weight: weight as Choice['weight'],
+    options,
+    chosen: '',
+    auto: false,
+    recommended: 'A',
+  };
+}
+
+function numMap2(v: object): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [k, x] of Object.entries(v)) if (isNum(x)) out[k] = x as number;
+  return out;
+}
+
+export function fallbackChoice(optionCount: '2' | '2-3'): Choice {
+  const options: ChoiceOption[] = [
+    { id: 'A', label: '지금 하던 방식을 이어 간다', hint: '익숙한 길이라 안정적이지만 새 기회를 놓칠 수 있다', p: 0.6 },
+    { id: 'B', label: '속도를 늦추고 정비와 비축에 힘쓴다', hint: '위기에 강해지지만 성장이 더뎌진다', p: 0.4 },
+  ];
+  void optionCount;
+  return { question: '앞으로 몇 해의 우선순위를 어떻게 둘 것인가?', weight: '중요', options, chosen: '', auto: false, recommended: 'A' };
+}
+
+/** 대장 적용: add/update/remove */
+function applyLedger(base: Ledger, o: Record<string, unknown> | undefined, errors: string[], warnings: string[], repair: boolean, fix: (m: string) => void): Ledger {
+  const led: Ledger = structuredClone(base);
+  if (!o) {
+    warnings.push('ledger 줄이 없다(대장 변경 없음으로 본다)');
+    return led;
+  }
+  const all = () => LEDGER_KINDS.flatMap((k) => led[k]);
+  for (const raw of Array.isArray(o.add) ? (o.add as Record<string, unknown>[]) : []) {
+    if (!raw || typeof raw !== 'object') continue;
+    const kind = str(raw.kind) as keyof Ledger;
+    const id = str(raw.id);
+    if (!LEDGER_KINDS.includes(kind) || !id) {
+      if (repair) fix(`대장 항목 ${id || '(id 없음)'}의 종류 "${kind}"가 없어 뺐다`);
+      else errors.push(`ledger add 항목 ${id || '(id 없음)'}: kind는 groups·people·projects·tech_changes·threads 중 하나이고 id가 있어야 한다`);
+      continue;
+    }
+    const item: LedgerItem = { ...raw, id } as LedgerItem;
+    delete (item as Record<string, unknown>).kind;
+    const prev = led[kind].findIndex((x) => x.id === id);
+    if (prev >= 0) led[kind][prev] = { ...led[kind][prev], ...item };
+    else led[kind].push(item);
+  }
+  for (const raw of Array.isArray(o.update) ? (o.update as Record<string, unknown>[]) : []) {
+    if (!raw || typeof raw !== 'object') continue;
+    const id = str(raw.id);
+    const target = all().find((x) => x.id === id);
+    if (!target) {
+      warnings.push(`ledger update: 없는 항목 ${id}`);
+      continue;
+    }
+    Object.assign(target, raw, { id });
+    delete (target as Record<string, unknown>).kind;
+  }
+  for (const raw of Array.isArray(o.remove) ? o.remove : []) {
+    const id = str(typeof raw === 'object' && raw ? (raw as Record<string, unknown>).id : raw);
+    for (const k of LEDGER_KINDS) led[k] = led[k].filter((x) => x.id !== id);
+  }
+  // 인물은 최대 12명: 넘치면 생존하지 않는 사람부터, 그다음 오래된 사람부터 접는다
+  if (led.people.length > MAX_PEOPLE) {
+    const alive = (x: LedgerItem) => !/사망|떠남|은퇴/.test(str(x.status));
+    const out = led.people.length - MAX_PEOPLE;
+    const order = [...led.people.filter((x) => !alive(x)), ...led.people.filter(alive)].slice(0, out).map((x) => x.id);
+    led.people = led.people.filter((x) => !order.includes(x.id));
+    warnings.push(`인물 원장이 ${MAX_PEOPLE}명을 넘어 ${out}명을 접었다`);
+  }
+  return led;
+}
+
+// ---------------------------------------------------------------- facts
+
+const ANCHORABLE: AnchorKey[] = ['population.adults', 'population.children', 'population.elderly', 'population.dormant', 'energyW', 'productionTpy', 'industryOutTpy', 'industryT', 'drones'];
+
+function checkFacts(seg: Segment, ctx: CheckContext, errors: string[], warnings: string[], repair: boolean, fix: (m: string) => void): void {
+  const facts = seg.events.flatMap((e) => (e.facts ?? []).map((f) => ({ e, f })));
+  const textNums = seg.events.length > 0;
+  if (!facts.length && !textNums) return;
+  // 임시 기록으로 그날의 상태를 구한다
+  const tmp: PlayRecord = { ...ctx.rec, segments: [...ctx.history, seg] };
+  const tl = new Timeline(tmp);
+  const base = ctx.base;
+  const anchors: Anchor[] = [];
+  for (const { e, f } of facts) {
+    if (typeof f.value !== 'number') continue;
+    const snap = tl.at(e.day);
+    const got = valueAt(snap, f.path);
+    if (got === undefined) {
+      warnings.push(`facts 경로를 모른다: ${f.path}`);
+      continue;
+    }
+    const rel = Math.abs(f.value - got) / Math.max(Math.abs(got), 1);
+    if (rel <= 0.02 || Math.abs(f.value - got) <= 1) continue;
+    const key = f.path as AnchorKey;
+    if (ANCHORABLE.includes(key)) {
+      const va = valueAtState(base, key);
+      const vb = valueAtState(seg.endState, key);
+      const lo = Math.min(va, vb) * 0.5;
+      const hi = Math.max(va, vb) * 1.5 + 2;
+      if (f.value >= lo && f.value <= hi) {
+        anchors.push({ day: e.day, key, value: f.value });
+        continue; // 작은 차이: 보간 기준점으로 맞춘다
+      }
+    } else if (f.path === 'population.awake') {
+      // 깨어 있는 인구는 성인 기준점으로 맞춘다
+      const diff = f.value - got;
+      if (Math.abs(diff) <= Math.max(5, got * 0.3)) {
+        anchors.push({ day: e.day, key: 'population.adults', value: Math.max(0, snap.population.adults + diff) });
+        continue;
+      }
+    } else if (rel <= 0.5) {
+      warnings.push(`"${e.title}"의 ${f.path}=${f.value}가 상태(${round(got)})와 조금 다르다`);
+      continue;
+    }
+    const msg = `"${e.title}"의 facts ${f.path}=${f.value}가 그날 상태 ${round(got)}와 크게 다르다`;
+    if (repair) {
+      e.facts = (e.facts ?? []).filter((x) => x !== f);
+      fix(`${msg} → facts를 뺐다(문장은 그대로)`);
+    } else errors.push(msg);
+  }
+  if (anchors.length) seg.anchors = anchors;
+  // 10. 문장 속 '숫자+명'을 상태와 대조해 경고만 남긴다
+  const tl2 = anchors.length ? new Timeline({ ...ctx.rec, segments: [...ctx.history, seg] }) : tl;
+  const b0 = base.vital;
+  const awake0 = base.population.adults + base.population.children + base.population.elderly;
+  const ve = seg.endState.vital;
+  for (const e of seg.events) {
+    const snap = tl2.at(e.day);
+    const births = (v: { birthsWomb: number; birthsNatural: number }) => v.birthsWomb + v.birthsNatural;
+    const pool = [
+      snap.awake, snap.population.adults, snap.population.children, snap.population.elderly, snap.population.dormant,
+      snap.vital.deaths, births(snap.vital), snap.vital.thawed,
+      ...snap.sites.map((s) => s.population),
+      ...(e.facts ?? []).map((f) => (typeof f.value === 'number' ? f.value : NaN)),
+      // 이번 구간 동안의 변화량(출생·사망·해동·인구 증감)도 맞는 값으로 본다
+      births(ve) - births(b0), ve.deaths - b0.deaths, ve.thawed - b0.thawed, ve.birthsWomb - b0.birthsWomb,
+      births(snap.vital) - births(b0), snap.vital.deaths - b0.deaths, snap.vital.thawed - b0.thawed, Math.abs(snap.awake - awake0),
+    ];
+    for (const m of e.text.matchAll(/(\d[\d,]*)\s*명/g)) {
+      const n = Number(m[1].replace(/,/g, ''));
+      if (!(n >= 20)) continue;
+      const ok = pool.some((v) => Number.isFinite(v) && Math.abs(v - n) <= Math.max(2, v * 0.1));
+      if (!ok) warnings.push(`"${e.title}" 문장의 ${n}명이 그날 상태의 인구 값과 맞는 것이 없다`);
+    }
+  }
+}
+
+function round(v: number): string {
+  return Math.abs(v) >= 1000 ? v.toPrecision(3) : String(Math.round(v * 100) / 100);
+}
+
+function valueAtState(st: State, key: AnchorKey): number {
+  if (key.startsWith('population.')) return st.population[key.slice(11) as keyof State['population']];
+  return st[key as 'energyW'];
+}
+
+function valueAt(snap: ReturnType<Timeline['at']>, path: string): number | undefined {
+  const parts = path.split('.');
+  if (parts[0] === 'population') {
+    if (parts[1] === 'awake') return snap.awake;
+    const v = snap.population[parts[1] as keyof typeof snap.population];
+    return typeof v === 'number' ? v : undefined;
+  }
+  if (parts[0] === 'vital') {
+    const v = snap.vital[parts[1] as keyof typeof snap.vital];
+    return typeof v === 'number' ? v : undefined;
+  }
+  if (['energyW', 'productionTpy', 'industryOutTpy', 'industryT', 'drones'].includes(parts[0]) && parts.length === 1) return snap[parts[0] as 'energyW'];
+  if (parts[0] === 'sites' && parts.length === 3) {
+    const s = snap.sites.find((x) => x.id === parts[1]);
+    const v = s?.[parts[2] as keyof Site];
+    return typeof v === 'number' ? v : undefined;
+  }
+  if (parts[0] === 'environment' && parts.length === 3) {
+    const v = snap.environment[parts[1]]?.[parts[2]];
+    return typeof v === 'number' ? v : undefined;
+  }
+  if (parts[0] === 'society' && parts.length === 2) {
+    const v = snap.society[parts[1] as 'cohesion'];
+    return typeof v === 'number' ? v : undefined;
+  }
+  return undefined;
+}

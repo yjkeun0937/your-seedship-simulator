@@ -1,0 +1,63 @@
+{
+  "note": "모델표 (0.2, 2026-12 기준). 모델 이름은 자주 바뀌므로 버전마다 갱신한다. price는 100만 토큰당 USD(추정 비용 계산용). Gemini는 '-latest' 별칭을 써서 구글이 최신 모델로 이어 준다. 실제로 쓰인 모델 버전은 응답에서 읽어 기록한다.",
+  "providers": {
+    "claude": {
+      "name": "Claude (Anthropic)",
+      "keyUrl": "https://console.anthropic.com/settings/keys",
+      "keyPrefix": "sk-ant-",
+      "plans": {
+        "paid": {
+          "label": "유료 (API 결제)",
+          "model": "claude-sonnet-5-5",
+          "modelName": "Claude Sonnet 5.5",
+          "price": { "input": 2.0, "output": 10.0, "cacheRead": 0.2, "cacheWrite": 2.5 },
+          "pregenerateDefault": true
+        }
+      }
+    },
+    "gemini": {
+      "name": "Gemini (Google)",
+      "keyUrl": "https://aistudio.google.com/apikey",
+      "keyPrefix": "AIza",
+      "plans": {
+        "free": {
+          "label": "무료 (AI Studio 무료 키)",
+          "model": "gemini-flash-lite-latest",
+          "modelName": "Gemini Flash-Lite (최신)",
+          "price": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+          "dailyLimit": 500,
+          "pregenerateDefault": false,
+          "note": "무료 등급은 입력 내용을 구글이 제품 개선에 쓸 수 있다."
+        },
+        "paid": {
+          "label": "유료 (결제 등록한 키)",
+          "model": "gemini-flash-latest",
+          "modelName": "Gemini Flash (최신)",
+          "price": { "input": 1.5, "output": 9.0, "cacheRead": 0.15, "cacheWrite": 0 },
+          "pregenerateDefault": true
+        }
+      }
+    },
+    "mock": {
+      "name": "모의 AI (시험용, 키 없음)",
+      "keyUrl": "",
+      "keyPrefix": "",
+      "plans": {
+        "normal": {
+          "label": "정상",
+          "model": "mock-normal",
+          "modelName": "모의 AI",
+          "price": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+          "pregenerateDefault": false
+        },
+        "flaky": {
+          "label": "가끔 규칙 위반 (재요청 시험)",
+          "model": "mock-flaky",
+          "modelName": "모의 AI (가끔 규칙 위반)",
+          "price": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+          "pregenerateDefault": false
+        }
+      }
+    }
+  }
+}

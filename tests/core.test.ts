@@ -5,7 +5,7 @@ import { validateRecord } from '../src/core/validate';
 import { adDate, colonyDate, colonyLabel } from '../src/core/time';
 import { Timeline } from '../src/core/timeline';
 import { maskSecrets } from '../src/core/log';
-import { aggregateByBody, deriveFlows } from '../src/core/flows';
+import { deriveFlows, lineBodyId } from '../src/core/flows';
 
 const rec = sample as unknown as PlayRecord;
 const clone = (): PlayRecord => JSON.parse(JSON.stringify(rec));
@@ -138,9 +138,10 @@ describe('흐름 추정과 합계', () => {
   });
   it('9.7년: 새터에서 자갈띠로 에너지가 흐른다', () => {
     const sn = tl.at(9.7 * 365.25);
-    const agg = aggregateByBody(rec, sn.sites, deriveFlows(rec, sn.sites, sn.flows));
-    expect(agg.some((f) => f.kind === '에너지' && f.from === 'saeter' && f.to === 'gravel' && f.amount > 0)).toBe(true);
-    expect(agg.some((f) => f.kind === '자원' && f.from === 'gravel' && f.to === 'saeter')).toBe(true);
+    const bodyOf = (id: string) => lineBodyId(rec, sn.sites.find((s) => s.id === id)!.body);
+    const flows = deriveFlows(rec, sn.sites, sn.flows).map((f) => ({ ...f, from: bodyOf(f.from), to: bodyOf(f.to) }));
+    expect(flows.some((f) => f.kind === '에너지' && f.from === 'saeter' && f.to === 'gravel' && f.amount > 0)).toBe(true);
+    expect(flows.some((f) => f.kind === '자원' && f.from === 'gravel' && f.to === 'saeter')).toBe(true);
   });
   it('모자라는 곳은 받은 흐름으로 채워진다', () => {
     const sn = tl.at(30 * 365.25);
