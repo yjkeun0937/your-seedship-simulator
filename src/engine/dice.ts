@@ -15,8 +15,16 @@ export function thresholds(D: number): Record<Category, number> {
   return out;
 }
 
-export function rollDice(n = 10, rnd: () => number = Math.random): number[] {
-  return Array.from({ length: n }, () => Number(rnd().toFixed(2)));
+/**
+ * 주사위를 굴린다. 0.2.3a: 값이 성공 기준과 정확히 같으면('작으면 성공'인데 AI는 같으면 성공으로 읽는다)
+ * 로그에서 한 판에 3번의 재요청이 났으므로, 기준과 같은 값은 0.01 비켜 둔다.
+ */
+export function rollDice(n = 10, rnd: () => number = Math.random, avoid: number[] = []): number[] {
+  return Array.from({ length: n }, () => {
+    let v = Number(rnd().toFixed(2));
+    if (avoid.some((a) => Math.abs(a - v) < 0.005)) v = Number((v >= 0.5 ? v - 0.01 : v + 0.01).toFixed(2));
+    return v;
+  });
 }
 
 /** 같은 dice에서 같은 값이 나오도록 쓰는 작은 난수(모의 AI용) */

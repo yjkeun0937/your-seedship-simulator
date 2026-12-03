@@ -92,8 +92,15 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
   fitSitePopulation(end, warnings);
 
   // 기록 검산(합계·소비 ≤ 생산·거점 참조 등)
-  const issues: Issue[] = [];
+  let issues: Issue[] = [];
   checkState(end, 'state', bodyIds, issues, featureIds);
+  // 0.2.3a: '용도·소비 합이 생산보다 많다'는 장부 숫자만의 문제라(글과 무관) 다시 요청하지 않고 코드가 맞춘다.
+  // 로그 25구간 중 5구간이 이것 때문에 다시 요청했다.
+  if (!repair && issues.some((i) => i.level === 'error' && SUM_OVER.test(i.msg))) {
+    capUses(end, fix);
+    issues = [];
+    checkState(end, 'state', bodyIds, issues, featureIds);
+  }
   for (const i of issues) {
     if (i.level === 'warn') {
       warnings.push(`${i.path}: ${i.msg}`);
@@ -128,10 +135,10 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
     day = Math.max(plan.startDay, Math.min(plan.endDay, day));
     let kind = str(o.kind) as EventKind;
     if (!EVENT_KINDS.includes(kind)) {
-      if (repair) {
-        fix(`${label}: 종류 "${kind}"를 "사건"으로`);
-        kind = '사건';
-      } else errors.push(`${label}: 알 수 없는 종류 "${kind}"`);
+      // 0.2.3a: 글자가 깨진 종류(예: "탄생·사궁과 보건 관리")는 제목과 문장으로 짐작해 고친다(다시 요청하지 않음)
+      const guess: EventKind = /출생|태어|출산|탄생|사망|노화|성인식|성년/.test(`${str(o.title)}${kind}`) ? '탄생·사망' : '사건';
+      fix(`${label}: 종류 "${kind}"를 "${guess}"로`);
+      kind = guess;
     }
     const title = plainNumbers(str(o.title).trim());
     const text = plainNumbers(str(o.text).trim());
@@ -373,10 +380,9 @@ function checkPopulation(ctx: CheckContext, end: State, years: number, errors: s
   const wombCap = Math.ceil((wombs * years) / 0.75 * 1.05) + 1;
   const dWomb = end.vital.birthsWomb - base.vital.birthsWomb;
   if (dWomb > wombCap) {
-    if (repair) {
-      end.vital.birthsWomb -= dWomb - wombCap;
-      fix(`인공자궁 출산을 상한 ${wombCap}명으로 줄였다`);
-    } else errors.push(`이번 구간 인공자궁 출생 ${dWomb}명이 상한(인공자궁 ${wombs}대 × ${years.toFixed(2)}년 ÷ 0.75 ≈ ${wombCap}명)을 넘는다`);
+    // 0.2.3a: 상한은 물리 한계(인공자궁 대수 × 기간)라 숫자만 줄이고 다시 요청하지 않는다(로그 3회)
+    end.vital.birthsWomb -= dWomb - wombCap;
+    fix(`인공자궁 출산 ${dWomb}명을 상한 ${wombCap}명(인공자궁 ${wombs}대 × ${years.toFixed(2)}년 ÷ 0.75)으로 줄였다`);
   }
   // 해동과 동면: 동면 감소 = 해동 + 동면 중 사망
   const dThaw = end.vital.thawed - base.vital.thawed;
@@ -465,6 +471,8 @@ function checkIndustry(base: State, end: State, days: number, minDoubling: numbe
  * 실패한 판정이 하나도 없으면 규칙 위반으로 본다. repair 모드에서는 거점 경제 수치를 같은 배율로 키운다.
  * 전력이 설비 1톤당 0.3~3 kW를 벗어나면 경고만 남긴다.
  */
+const LOSS_WORDS = /손실|파괴|붕괴|소실|상실|잃|유실|피해|폭발|전소|마비|궤멸|무너|침몰|추락|폐쇄|가동 중단|잿더미/;
+
 function checkGrowth(ctx: CheckContext, end: State, evs: GameEvent[], errors: string[], warnings: string[], repair: boolean, fix: (m: string) => void): void {
   const { rec, base, plan } = ctx;
   if (base.industryT <= 0) return;
@@ -487,6 +495,28 @@ function checkGrowth(ctx: CheckContext, end: State, evs: GameEvent[], errors: st
       fix(`산업 성장을 기준의 가장 느린 값(${g.minRatio.toFixed(2)}배)으로 키웠다`);
     } else errors.push(msg);
   }
+  // 0.2.3a: 설비·전력이 절반 아래로 줄면 자릿수 실수일 수 있다. 로그에서 설비가 1.3e13 → 1.8e12 t로 줄었는데
+  // 같은 구간의 실패한 판정 하나 때문에 그대로 통과했다. 줄어든 원인(실패한 판정 + 손실 서술)이 없으면 규칙 위반.
+  const eRatio = base.energyW > 0 ? end.energyW / base.energyW : 1;
+  if (ratio < 0.5 || eRatio < 0.5) {
+    const loss = evs.some((e) => e.roll?.result === '실패' && LOSS_WORDS.test(`${e.title}${e.text}`));
+    if (!loss) {
+      const msg = `설비가 ${ratio.toFixed(2)}배, 전력이 ${eRatio.toFixed(2)}배로 절반 아래로 줄었다. 자릿수 실수가 아닌지 확인하라(전 구간 industryT ${base.industryT.toExponential(2)} t, 전력 ${base.energyW.toExponential(2)} W). 정말 큰 재난이면 실패한 판정 사건으로 손실을 쓴다`;
+      if (repair) {
+        const fi = ratio < 0.5 ? (base.industryT * 0.5) / Math.max(end.industryT, 1) : 1;
+        const fe = eRatio < 0.5 ? (base.energyW * 0.5) / Math.max(end.energyW, 1) : 1;
+        for (const x of end.sites) {
+          for (const k of ['resProdTpy', 'resUseTpy', 'indOutTpy', 'indUseTpy', 'industryT', 'drones'] as const) x[k] *= fi;
+          for (const k of ['energyProdW', 'energyUseW'] as const) x[k] *= fe;
+          x.drones = Math.round(x.drones);
+        }
+        for (const m of [end.resourceUse, end.industryUse]) for (const k of Object.keys(m)) m[k] *= fi;
+        for (const k of Object.keys(end.energyUse)) end.energyUse[k] *= fe;
+        recomputeTotals(end);
+        fix('손실 근거 없이 절반 아래로 줄어든 설비·전력을 직전의 절반으로 되돌렸다');
+      } else errors.push(msg);
+    }
+  }
   // 한 천체 지표 거점의 전력 합은 폐열 상한을 넘지 못한다
   for (const [body, cap] of heatCaps(rec)) {
     const e = end.sites.filter((x) => x.body === body && !x.orbital).reduce((a, x) => a + x.energyProdW, 0);
@@ -501,6 +531,8 @@ function checkGrowth(ctx: CheckContext, end: State, evs: GameEvent[], errors: st
 }
 
 /** repair 모드: 소비가 생산을 넘거나 없는 천체·흐름을 가리키는 것을 고친다 */
+const SUM_OVER = /합이 생산\(.*\)보다 많다|합이 생산보다 많다/;
+
 function repairState(st: State, bodyIds: Set<string>, featureIds: Set<string>, fix: (m: string) => void): void {
   const before = st.sites.length;
   st.sites = st.sites.filter((s, i, arr) => bodyIds.has(s.body) && arr.findIndex((x) => x.id === s.id) === i);
@@ -508,6 +540,11 @@ function repairState(st: State, bodyIds: Set<string>, featureIds: Set<string>, f
   for (const s of st.sites) if (s.feature && !featureIds.has(`${s.body}/${s.feature}`)) delete s.feature;
   const ids = new Set(st.sites.map((s) => s.id));
   st.flows = st.flows.filter((f) => ids.has(f.from) && ids.has(f.to));
+  capUses(st, fix);
+}
+
+/** 거점·용도별 소비 합을 생산 이하로 줄인다 */
+function capUses(st: State, fix: (m: string) => void): void {
   recomputeTotals(st);
   const capSites = (use: 'energyUseW' | 'resUseTpy' | 'indUseTpy', prod: number, name: string) => {
     const u = st.sites.reduce((a, x) => a + x[use], 0);
@@ -842,6 +879,9 @@ function checkFacts(seg: Segment, ctx: CheckContext, errors: string[], warnings:
     for (const m of e.text.matchAll(/(\d[\d,]*)\s*명/g)) {
       const n = Number(m[1].replace(/,/g, ''));
       if (!(n >= 20)) continue;
+      // 0.2.3a: 한 사건이 구간 출생·성인식·사망의 일부만 말하는 문장은 대조 대상이 아니다(로그 경고의 절반이 이것)
+      const around = e.text.slice(Math.max(0, (m.index ?? 0) - 24), (m.index ?? 0) + m[0].length + 14);
+      if (/태어|출생|출산|탄생|성인이|성년|노년|노화|숨|사망|해동|파견|배치|이주|이송/.test(around)) continue;
       const ok = pool.some((v) => Number.isFinite(v) && Math.abs(v - n) <= Math.max(2, v * 0.1));
       if (!ok) warnings.push(`"${e.title}" 문장의 ${n}명이 그날 상태의 인구 값과 맞는 것이 없다`);
     }

@@ -12,7 +12,7 @@ import { parseJsonLines } from './parse';
 import { checkSegment, emptyLedger, type CheckResult } from './check';
 import { previewSegment } from '../core/demography';
 import { growthRef } from './growth';
-import { rollDice } from './dice';
+import { rollDice, thresholds } from './dice';
 import { mockSegmentText } from './mock';
 import { saveRecord } from '../core/store';
 
@@ -253,7 +253,7 @@ export class GameSession {
       index: segs.length,
       startDay,
       endDay,
-      dice: rollDice(10),
+      dice: rollDice(10, Math.random, Object.values(thresholds(this.rec.world?.conditions.D ?? 0))),
       ...(c && opt ? { lastChoice: { question: c.question, label: opt.label, auto: branchChoice ? false : c.auto, weight: c.weight } } : {}),
       optionCount: this.rec.settings.optionCount,
       optionN: this.rec.settings.optionCount === '2' ? 2 : Math.random() < THREE_OPTION_RATE ? 3 : 2,
@@ -330,6 +330,7 @@ export class GameSession {
       log.warn('validate', `구간 ${plan.index + 1}: 코드가 수치를 고쳤다`, { branch, repairs: result.repairs });
     }
     if (!result?.segment) throw new GenError('AI 출력을 기록으로 옮기지 못했다', result?.fatal ?? []);
+    if (result.repairs.length) log.info('validate', `구간 ${plan.index + 1} 코드 보정 ${result.repairs.length}건`, { branch, repairs: result.repairs.slice(0, 30) });
     if (result.warnings.length) log.info('validate', `구간 ${plan.index + 1} 경고 ${result.warnings.length}건`, { branch, warnings: result.warnings.slice(0, 30) });
     const seg = result.segment;
     seg.model = model;

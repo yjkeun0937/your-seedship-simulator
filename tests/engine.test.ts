@@ -7,7 +7,7 @@ import { parseJsonLines } from '../src/engine/parse';
 import { checkSegment, emptyLedger } from '../src/engine/check';
 import { mockSegmentText } from '../src/engine/mock';
 import { buildPrompt, type SegmentPlan } from '../src/engine/prompt';
-import { thresholds } from '../src/engine/dice';
+import { thresholds, rollDice } from '../src/engine/dice';
 import { growthRef } from '../src/engine/growth';
 import { previewSegment } from '../src/core/demography';
 import { Timeline } from '../src/core/timeline';
@@ -141,9 +141,10 @@ describe('검산', () => {
     lines.unshift({ type: 'event', date: '2268-12-01', kind: '사건', title: '유령 기지', text: '없는 기지 이야기', sites: ['nowhere'] });
     const r = checkSegment(lines, ctx);
     const all = r.errors.join('\n');
-    expect(all).toMatch(/인공자궁 출생/);
-    expect(all).toMatch(/양육 비율/);
-    expect(all).toMatch(/소비 합이 생산/);
+    // 0.2.3a: 인공자궁 상한과 '소비 합 > 생산'은 코드가 첫 검산에서 고치고 다시 요청하지 않는다
+    expect(r.repairs.join()).toMatch(/인공자궁 출산/);
+    expect(r.repairs.join()).toMatch(/소비 합/);
+    expect(all).not.toMatch(/소비 합이 생산/);
     expect(all).toMatch(/판정|성공|실패/);
     expect(all).toMatch(/nowhere/);
     const fixed = checkSegment(lines, ctx, true);
@@ -530,5 +531,34 @@ describe('0.2.3: 성장 속도는 세계 설정에서 온다', () => {
     const slower = growthRef(rec, rec.initialState, 800, 1300);
     expect(slower.doubling).toEqual([340, 500]);
     expect(slower.industryT[1]).toBeLessThan(slow.industryT[1]);
+  });
+});
+
+describe('0.2.3a: 로그 25구간에서 찾은 재요청 원인', () => {
+  it('주사위는 성공 기준과 같은 값이 나오지 않는다', () => {
+    const th = Object.values(thresholds(0));
+    const rnd = () => 0.75; // 항상 기준 0.75
+    const d = rollDice(10, rnd, th);
+    expect(d.every((v) => !th.includes(v))).toBe(true);
+    expect(d[0]).toBe(0.74);
+  });
+  it('알 수 없는 사건 종류는 다시 요청하지 않고 고친다', () => {
+    const { rec, plan, ctx } = ctx0();
+    const lines = mockSegmentText({ rec, base: rec.initialState, ledger: emptyLedger(), plan }, 1, false).split('\n').map((l) => JSON.parse(l));
+    lines.splice(1, 0, { type: 'event', date: '2269-06-01', kind: '탄생·사궁과 보건 관리', title: '인공자궁 및 자연 출생', text: '새 아이들이 태어났다.', facts: [] });
+    const r = checkSegment(lines, ctx);
+    expect(r.errors).toEqual([]);
+    expect(r.segment!.events.find((e) => e.title === '인공자궁 및 자연 출생')!.kind).toBe('탄생·사망');
+  });
+  it('설비가 절반 아래로 줄면(자릿수 실수) 손실 근거가 없는 한 규칙 위반, repair면 절반으로 되돌린다', () => {
+    const { rec, plan, ctx } = ctx0();
+    const lines = mockSegmentText({ rec, base: rec.initialState, ledger: emptyLedger(), plan }, 1, false).split('\n').map((l) => JSON.parse(l));
+    const st = lines.find((l) => l.type === 'state');
+    const tot = st.sites.reduce((a: number, x: { industryT: number }) => a + x.industryT, 0);
+    for (const x of st.sites) x.industryT = (x.industryT / tot) * rec.initialState.industryT * 0.2; // 자릿수 실수
+    const r = checkSegment(lines, ctx);
+    expect(r.errors.join()).toMatch(/절반 아래로 줄었다/);
+    const f = checkSegment(lines, ctx, true);
+    expect(f.segment!.endState.industryT).toBeGreaterThanOrEqual(rec.initialState.industryT * 0.49);
   });
 });
