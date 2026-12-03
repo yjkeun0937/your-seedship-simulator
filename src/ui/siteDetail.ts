@@ -33,5 +33,6 @@ export function siteDetailHtml(rec: PlayRecord, site: Site): string {
     <tr><td>자원</td><td><span class="up">▲ ${fmtTons(site.resProdTpy)}</span> <span class="down">▼ ${fmtTons(site.resUseTpy)}</span> /년</td></tr>
     <tr><td>산업</td><td><span class="up">▲ ${fmtTons(site.indOutTpy)}</span> <span class="down">▼ ${fmtTons(site.indUseTpy)}</span> /년</td></tr>
     <tr><td>산업 설비</td><td>${fmtTons(site.industryT)}</td></tr>
+    ${site.foodProdTpy !== undefined && site.foodProdTpy > 0 ? `<tr><td>식량</td><td><span class="up">▲ ${fmtTons(site.foodProdTpy)}</span> /년 <span class="muted">(약 ${fmtInt(site.foodProdTpy / (rec.world?.derived.food?.perCapitaTpy ?? 0.45))}명분)</span></td></tr>` : ''}
   </table>${site.note ? `<div class="tip-desc">${esc(site.note)}</div>` : ''}`;
 }

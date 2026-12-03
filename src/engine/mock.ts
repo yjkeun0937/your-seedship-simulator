@@ -1,11 +1,14 @@
 // 모의 AI: 키 없이 게임 흐름(생성 → 검산 → 재생 → 선택 → 다음 구간)을 시험하는 글쓴이.
 // 규칙을 지키는 JSON Lines를 코드로 만든다. 이야기는 단조롭지만 수치는 상태 규칙을 따른다.
 // 'flaky'면 처음 시도의 약 40%에서 일부러 규칙을 어겨 다시 요청 흐름을 시험한다.
+// 0.3: 장부 숫자만의 위반은 코드가 고치므로, flaky는 다시 요청이 필요한 위반(없는 거점 id, choice 줄 빠뜨림)을 낸다.
+//      식량 시설(foodProdTpy)을 수요에 맞춰 늘리고, 실패한 판정에 effect를 적는다.
 
 import type { Ledger, PlayRecord, Site, State } from '../core/types';
 import { adDate, DAYS_PER_YEAR } from '../core/time';
 import { seeded, thresholds } from './dice';
 import { heatCaps } from './growth';
+import { awakeOf, foodParams, hasFood } from '../core/food';
 import type { SegmentPlan } from './prompt';
 
 interface MockCtx {
@@ -31,7 +34,7 @@ const NEW_SITES: { body: string; name: string; kind: Site['kind']; feature?: str
   { body: 'saeter', name: '궤도 정거장', kind: '정거장', orbital: true, note: '새터 궤도의 조립 정거장' },
 ];
 
-export function mockSegmentText(ctx: MockCtx, attempt: number, flaky: boolean): string {
+export function mockSegmentText(ctx: MockCtx, attempt: number, flaky: boolean, choiceOnly = false): string {
   const { rec, base, plan } = ctx;
   const rnd = seeded(plan.dice[0] * 0.7 + plan.dice[1] * 0.3 + plan.index * 0.013);
   const years = (plan.endDay - plan.startDay) / DAYS_PER_YEAR;
@@ -129,6 +132,16 @@ export function mockSegmentText(ctx: MockCtx, attempt: number, flaky: boolean): 
   const fixed = st.sites.filter((s) => s.kind !== '거주지' && s !== st.sites[0]).reduce((a, s) => a + s.population, 0);
   st.sites[0].population = Math.max(0, awake - fixed);
 
+  // ------------------------------------------------ 식량(0.3): 수요의 1.05~1.25배를 목표로 해마다 최대 3배까지 늘린다
+  if (hasFood(base)) {
+    const need = (awakeOf(st) + womb + natural) * foodParams(rec).perCapitaTpy;
+    const farm = st.sites.find((s) => s.kind === '거주지') ?? st.sites[0];
+    const now = st.sites.reduce((a, s) => a + (s.foodProdTpy ?? 0), 0);
+    const want = need * (1.05 + rnd() * 0.2);
+    const next = Math.max(now, Math.min(now * Math.pow(3, years), want));
+    farm.foodProdTpy = (farm.foodProdTpy ?? 0) + (next - now);
+  }
+
   // ------------------------------------------------ 사건
   const th = thresholds(rec.world?.conditions.D ?? 0);
   if (plan.index === 0) {
@@ -141,9 +154,9 @@ export function mockSegmentText(ctx: MockCtx, attempt: number, flaky: boolean): 
     date: date(plan.startDay + (plan.endDay - plan.startDay) * 0.3),
     kind: '사건',
     title: ok ? '정비 점검 통과' : '생명유지 설비 고장',
-    text: ok ? '연례 정비 점검에서 큰 결함이 나오지 않았다. 설비 복제는 예정대로 이어졌다.' : '생명유지 설비의 펌프 하나가 멈췄다. 예비 부품으로 사흘 만에 고쳤지만 정비 일정이 밀렸다.',
+    text: ok ? '연례 정비 점검에서 큰 결함이 나오지 않았다. 설비 복제는 예정대로 이어졌다.' : '생명유지 설비의 펌프 하나가 멈췄다. 예비 부품으로 사흘 만에 고쳤지만 정비 일정이 밀려 설비 복제가 한동안 늦어졌다.',
     sites: [st.sites[0].id],
-    roll: { category: '유력', die: 'R1', value: r1, result: ok ? '성공' : '실패' },
+    roll: { category: '유력', die: 'R1', value: r1, result: ok ? '성공' : '실패', ...(ok ? {} : { effect: { target: '산업', size: '경미' } }) },
     facts: [],
   });
   if (newSite) {
@@ -167,11 +180,13 @@ export function mockSegmentText(ctx: MockCtx, attempt: number, flaky: boolean): 
   for (const e of events) lines.push(JSON.stringify(e));
 
   // ------------------------------------------------ 일부러 어기기(재요청 시험)
+  // 0.3: 장부 숫자(인공자궁 상한, 소비 합)는 코드가 고치므로, 글과 이어지는 위반을 낸다
   const broken = flaky && attempt === 0 && rnd() < 0.4;
+  const dropChoice = broken && rnd() < 0.5;
   const out = structuredClone(st);
   if (broken) {
-    if (rnd() < 0.5) out.vital.birthsWomb += Math.ceil(((rec.world?.ship.wombs ?? 40) * years) / 0.75) * 3 + 10;
-    else out.sites[0].energyUseW = out.sites[0].energyProdW * 3;
+    out.vital.birthsWomb += Math.ceil(((rec.world?.ship.wombs ?? 40) * years) / 0.75) * 3 + 10; // 코드가 고친다
+    if (!dropChoice) lines.unshift(JSON.stringify({ type: 'event', date: date(plan.startDay + 5), kind: '사건', title: '유령 기지 소식', text: '아무도 모르는 기지에서 연락이 왔다.', sites: ['ghost-site'], roll: null, facts: [] }));
   }
   const { energyW: _e, productionTpy: _p, industryOutTpy: _i, industryT: _t, drones: _d, ...rest } = out;
   void _e; void _p; void _i; void _t; void _d;
@@ -181,7 +196,9 @@ export function mockSegmentText(ctx: MockCtx, attempt: number, flaky: boolean): 
   lines.push(JSON.stringify({ type: 'ledger', add, update: [], remove: [] }));
 
   // ------------------------------------------------ 선택지 또는 결말
-  if (plan.lastSegment) {
+  if (dropChoice && !plan.lastSegment) {
+    // 끊긴 출력처럼 choice 줄을 빠뜨린다(choice 줄만 다시 요청하는 흐름 시험)
+  } else if (plan.lastSegment) {
     lines.push(JSON.stringify({ type: 'ending', ending: '기록 상한', title: `${Math.round(plan.endDay / DAYS_PER_YEAR)}년의 기록`, text: '기록이 상한에 닿았다. 개척민의 이야기는 이어지지만 이 연대기는 여기서 덮는다.' }));
   } else {
     const q = QUESTIONS[(plan.index + Math.floor(rnd() * 3)) % QUESTIONS.length];
@@ -190,5 +207,7 @@ export function mockSegmentText(ctx: MockCtx, attempt: number, flaky: boolean): 
     const options = q.opts.slice(0, n).map((o, i) => ({ id: 'ABC'[i], label: o[0], hint: o[1], p: ps[i], axes: { 보존_확장: i === 0 ? 1 : -1, 신중_모험: 0, 합의_위임: 0, 인간_AI: 0 } }));
     lines.push(JSON.stringify({ type: 'choice', weight: q.w, question: q.q, options }));
   }
+  // 0.3: choice 줄만 다시 요청받았으면 choice(또는 ending) 줄만 낸다
+  if (choiceOnly) return lines.filter((l) => /"type":"(choice|ending)"/.test(l)).join('\n');
   return lines.join('\n');
 }

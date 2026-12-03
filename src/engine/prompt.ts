@@ -8,6 +8,7 @@ import { physicsTable } from './world';
 import { thresholds } from './dice';
 import type { DemoPreview } from '../core/demography';
 import { growthLine, type GrowthRef } from './growth';
+import { awakeOf, foodParams, hasFood, selfSufficiency, sitesFood } from '../core/food';
 
 /** 숫자를 유효숫자 3자리로 줄여 토큰을 아낀다 */
 export function round3(v: unknown): unknown {
@@ -80,8 +81,43 @@ export function blockC(rec: PlayRecord, st: State, day: number): string {
     flows: st.flows,
     environment: st.environment ?? {},
     totals: { energyW: st.energyW, productionTpy: st.productionTpy, industryOutTpy: st.industryOutTpy, industryT: st.industryT, drones: st.drones },
+    ...(hasFood(st) ? { food: foodSummary(rec, st) } : {}),
   };
   return `[현재 상태] 이번 구간 시작 시점이다.\n${JSON.stringify(round3(compact))}`;
+}
+
+/** 0.3: 식량 요약(코드 계산) */
+export function foodSummary(rec: PlayRecord, st: State) {
+  const per = foodParams(rec).perCapitaTpy;
+  const demand = awakeOf(st) * per;
+  const prod = st.foodProdTpy ?? sitesFood(st);
+  const stock = st.foodStockT ?? 0;
+  const ratio = selfSufficiency(prod, demand);
+  return {
+    demandTpy: Math.round(demand * 10) / 10,
+    prodTpy: Math.round(prod * 10) / 10,
+    stockT: Math.round(stock),
+    stockYears: demand > 0 ? Math.round((stock / demand) * 10) / 10 : null,
+    selfSufficiency: Number.isFinite(ratio) ? Math.round(ratio * 100) / 100 : null,
+  };
+}
+
+/** 0.3: 이번 구간 지시의 식량 문장 */
+export function foodLine(rec: PlayRecord, st: State, plan: SegmentPlan, prev?: Segment): string {
+  if (!hasFood(st)) return '';
+  const fp = foodParams(rec);
+  const f = foodSummary(rec, st);
+  const years = (plan.endDay - plan.startDay) / DAYS_PER_YEAR;
+  const parts = [`식량(코드 계산): 수요 ${f.demandTpy} t/년(깨어 있는 ${awakeOf(st)}명 × ${fp.perCapitaTpy} t), 생산 ${f.prodTpy} t/년(거점 foodProdTpy 합), 비축 ${f.stockT} t(수요의 ${f.stockYears ?? '-'}년분, 한도 ${fp.stockMaxYears}년분), 자급률 ${f.selfSufficiency ?? '-'}.`];
+  const after = f.stockT + (f.prodTpy - f.demandTpy) * years;
+  if (after < 0) parts.push(`생산이 지금 그대로면 이번 구간 안에 비축이 바닥난다.`);
+  parts.push('해동·출생으로 깨어 있는 사람이 늘면 수요도 는다. 구간 끝 거점마다 foodProdTpy를 적는다.');
+  if ((f.selfSufficiency ?? 9) < 1 || (f.stockYears ?? 9) < 1) parts.push('지금 자급률이 1보다 낮거나 비축이 1년분이 안 된다: 원인과 대응(배급, 시설 확장, 해동 보류 등)을 사건이나 선택지로 써야 한다.');
+  const pf = prev?.food;
+  if (pf && pf.shortage > 0) {
+    parts.push(`직전 구간에 식량이 ${Math.round(pf.shortage * 100)}% 모자라 영양 부족으로 ${pf.famineDeaths}명이 숨졌다. 부족이 이어지면 사기(morale)는 이번 구간 시작값 − 0.3 × 부족률을 넘지 못한다. 배급·폭동·결속 같은 사회 사건으로 쓴다.`);
+  }
+  return parts.join(' ');
 }
 
 export function blockD(ledger: Ledger): string {
@@ -133,6 +169,8 @@ export interface SegmentPlan {
   growth?: GrowthRef;
   /** 0.2.2: 이번 구간 인공자궁 출생 상한 */
   wombMax?: number;
+  /** 0.3: 식량 문장(코드 계산) */
+  food?: string;
 }
 
 /** 이번 구간 인구 변화 예상 문장 */
@@ -163,6 +201,8 @@ export function blockF(rec: PlayRecord, plan: SegmentPlan): string {
 주사위: ${dice}
 ${demoLine(plan.demo, plan.wombMax)}
 ${growthLine(plan.growth)}
+${plan.food ?? ''}
+실패한 판정에서 손실이 생기면 roll에 effect(대상·크기)를 적는다. 산업 성장 기준의 하한은 effect 대상이 산업·전력·거점인 실패만 낮춘다.
 외부 사건: 없음
 강제 개입: 없음
 선택안 수: 정확히 ${plan.optionN ?? 2}개

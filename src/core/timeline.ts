@@ -3,6 +3,7 @@
 // 거주지·기지는 그 거주지를 처음 언급한 사건이 지나간 뒤, 언급이 없으면 구간이 끝날 때 나타난다.
 
 import type { AnchorKey, BodyEnv, PlayRecord, Site, State, Flow, Vital } from './types';
+import { foodParams, sitesFood } from './food';
 
 export interface Snapshot {
   day: number;
@@ -23,6 +24,8 @@ export interface Snapshot {
   flows: Flow[];
   /** 0.2: 천체별 현재 환경 */
   environment: Record<string, BodyEnv>;
+  /** 0.3: 식량(식량을 다루는 판만). 생산·수요 t/년, 비축 t, 자급률 = 생산 ÷ 수요 */
+  food?: { prodTpy: number; demandTpy: number; stockT: number; ratio: number; shortage: number };
 }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -104,6 +107,7 @@ export class Timeline {
       if (sa) {
         const x: Site = { ...sb, population: Math.round(lerp(sa.population, sb.population, t)) };
         for (const k of SITE_NUM) x[k] = lerpLog(sa[k], sb[k], t);
+        if (sb.foodProdTpy !== undefined || sa.foodProdTpy !== undefined) x.foodProdTpy = lerpLog(sa.foodProdTpy ?? 0, sb.foodProdTpy ?? 0, t);
         x.drones = Math.round(x.drones);
         sites.push(x);
       } else {
@@ -111,6 +115,7 @@ export class Timeline {
         const t2 = seg.endDay > appear ? (d - appear) / (seg.endDay - appear) : 1;
         const x: Site = { ...sb, population: Math.round(sb.population * t2) };
         for (const k of SITE_NUM) x[k] = sb[k] * Math.max(0.05, t2);
+        if (sb.foodProdTpy !== undefined) x.foodProdTpy = sb.foodProdTpy * Math.max(0.05, t2);
         x.drones = Math.round(x.drones);
         sites.push(x);
       }
@@ -198,7 +203,17 @@ export class Timeline {
       sites,
       flows,
       environment: lerpEnv(a.environment ?? {}, b.environment ?? {}, t),
+      ...(b.foodStockT !== undefined ? { food: this.foodAt(a, b, t, awake, sites, seg.food?.shortage ?? 0) } : {}),
     };
+  }
+
+  /** 0.3: 식량. 생산은 거점 합(로그 보간), 수요는 그날 깨어 있는 인구 × 1인당 소요, 비축은 직선 보간 */
+  private foodAt(a: State, b: State, t: number, awake: number, sites: Site[], shortage: number) {
+    const per = foodParams(this.rec).perCapitaTpy;
+    const prodTpy = sites.some((x) => x.foodProdTpy !== undefined) ? sitesFood({ sites } as State) : lerpLog(a.foodProdTpy ?? 0, b.foodProdTpy ?? 0, t);
+    const demandTpy = awake * per;
+    const stockT = lerp(a.foodStockT ?? b.foodStockT ?? 0, b.foodStockT ?? 0, t);
+    return { prodTpy, demandTpy, stockT, ratio: demandTpy > 0 ? prodTpy / demandTpy : Infinity, shortage: stockT <= 0.5 ? shortage : 0 };
   }
 
   /** 통계 그래프용: 0일부터 day까지 n개 표본 */

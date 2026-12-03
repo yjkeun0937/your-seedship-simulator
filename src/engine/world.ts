@@ -3,6 +3,7 @@
 
 import sample from '../data/sample-keiron.json';
 import { DEFAULT_GROWTH } from './growth';
+import { DEFAULT_FOOD } from '../core/food';
 import type { Body, PlayRecord, State, WorldInfo } from '../core/types';
 
 const SAMPLE = sample as unknown as PlayRecord;
@@ -17,6 +18,9 @@ export const KEIRON_WORLD: WorldInfo = {
     drones: 240,
     ai: '좁은 AI(관리 AI 등대: 운영·지식 보조)',
     researchRate: { human: 1, ai: 1 },
+    // 0.3: 동면인 전원(493명)의 2년분과 인공 조명 수경 농장. 0.3.1의 시작 조건 화면에서 정한다.
+    foodStockMonths: 24,
+    foodFacilities: '인공 조명 수경 농장(연 60 t, 약 130명분)',
   },
   conditions: { grade: '보통의 개척', D: 0 },
   arrivalCards: [
@@ -24,7 +28,7 @@ export const KEIRON_WORLD: WorldInfo = {
     { card: '생명유지 부족', text: '착륙 직후 생명유지 설비가 120명분뿐이라 120명만 먼저 깨웠다. 나머지 373명은 동면 중.' },
   ],
   // 0.2.1: 연령 계산 값. 평균 수명은 0.3에서 출발 연도별 값으로 바꾼다.
-  derived: { initialDoublingDays: 70, childRatioCap: 2, yearsToAdult: 18, elderlyAge: 65, lifeExpectancy: 90, thawAge: [25, 45], fertility: 2.2, growth: structuredClone(DEFAULT_GROWTH) },
+  derived: { initialDoublingDays: 70, childRatioCap: 2, yearsToAdult: 18, elderlyAge: 65, lifeExpectancy: 90, thawAge: [25, 45], fertility: 2.2, growth: structuredClone(DEFAULT_GROWTH), food: { ...DEFAULT_FOOD } },
   bodies: {
     bulssi: { gravity_g: 0.38, resources: ['금속', '규산염'], note: '햇빛이 새터의 7배' },
     saeter: { gravity_g: 1.0, dv_surface_orbit_kms: 9.4, resources: ['물', '현무암', '해저 황화물', '해수 원소'], heat_cap_W: 1.2e14 },
@@ -49,6 +53,13 @@ export function newKeironRecord(opts: {
     saeter: { pressure_bar: 1.2, n2_pct: 95, co2_pct: 4, o2_pct: 0, temp_c: 21, ocean_pct: 72, ozone: '없음', life: '없음' },
   };
   initial.society.axes = { 보존_확장: 0, 신중_모험: 0, 합의_위임: 0.3, 인간_AI: 0 };
+  // 0.3: 식량. 비축 = 동면인 전원 × 1인당 소요 × 비축 개월 ÷ 12, 첫 거주지의 수경 농장
+  const w = KEIRON_WORLD;
+  const colonists = initial.population.adults + initial.population.children + initial.population.elderly + initial.population.dormant;
+  initial.foodStockT = Math.round(colonists * (w.derived.food?.perCapitaTpy ?? DEFAULT_FOOD.perCapitaTpy) * ((w.ship.foodStockMonths ?? 24) / 12));
+  const home = initial.sites.find((x) => x.id === 'chutter');
+  if (home) home.foodProdTpy = 60;
+  initial.foodProdTpy = initial.sites.reduce((a, x) => a + (x.foodProdTpy ?? 0), 0);
   return {
     format: 'seedship-play',
     formatVersion: 3,

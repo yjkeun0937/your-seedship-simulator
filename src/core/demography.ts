@@ -7,6 +7,7 @@
 //   - AI가 적은 사망(사고·질병)은 깨어 있는 사람에서 나이대 가중치로 뺀다.
 
 import type { PlayRecord, State } from './types';
+import { FAMINE_WEIGHTS } from './food';
 
 const YEAR = 365.25;
 const GOMPERTZ_B = 0.1;
@@ -110,14 +111,14 @@ export class Cohorts {
     this.addAges(n, day, this.p.thawAge[0], this.p.thawAge[1]);
   }
 
-  /** 사고·질병 사망: 아동 0.3, 성인 1, 노년 1.5의 가중치로 나눠 뺀다 */
-  removeDeaths(n: number, day: number): void {
+  /** 사고·질병 사망: 아동 0.3, 성인 1, 노년 1.5의 가중치로 나눠 뺀다(0.3: 영양 부족 사망은 다른 가중치) */
+  removeDeaths(n: number, day: number, wt: { children: number; adults: number; elderly: number } = { children: 0.3, adults: 1, elderly: 1.5 }): void {
     if (n <= 0) return;
     let wsum = 0;
     const w = new Map<number, number>();
     for (const [y, c] of this.b) {
       const a = this.ageOf(y, day);
-      const k = a < this.p.adultAge ? 0.3 : a < this.p.elderlyAge ? 1 : 1.5;
+      const k = a < this.p.adultAge ? wt.children : a < this.p.elderlyAge ? wt.adults : wt.elderly;
       w.set(y, c * k);
       wsum += c * k;
     }
@@ -242,9 +243,12 @@ export function stepSegment(
   const births = Math.max(0, endVital.birthsWomb + endVital.birthsNatural - base.vital.birthsWomb - base.vital.birthsNatural);
   const thawed = Math.max(0, endVital.thawed - base.vital.thawed);
   const aiDeaths = Math.max(0, endVital.deaths - base.vital.deaths);
+  // 0.3: 영양 부족 사망은 깨어 있는 사람에서 아동·노년 가중으로 뺀다
+  const famine = Math.min(aiDeaths, Math.max(0, (endVital.deathsFamine ?? 0) - (base.vital.deathsFamine ?? 0)));
+  const otherDeaths = aiDeaths - famine;
   // 동면자가 해동보다 더 줄었으면 그만큼은 동면 중 사망으로 본다
-  const dormantDeaths = Math.min(aiDeaths, Math.max(0, base.population.dormant - thawed - endDormant));
-  const awakeDeaths = aiDeaths - dormantDeaths;
+  const dormantDeaths = Math.min(otherDeaths, Math.max(0, base.population.dormant - thawed - endDormant));
+  const awakeDeaths = otherDeaths - dormantDeaths;
 
   const steps = Math.max(1, Math.ceil((endDay - startDay) / 91));
   const dt = (endDay - startDay) / steps;
@@ -256,10 +260,11 @@ export function stepSegment(
     c.addBirths(births / steps, mid);
     c.addThawed(thawed / steps, mid);
     c.removeDeaths(awakeDeaths / steps, mid);
+    c.removeDeaths(famine / steps, mid, FAMINE_WEIGHTS);
   }
   const agingDeaths = Math.round(aging) - Math.round(agingBefore);
   const awake0 = base.population.adults + base.population.children + base.population.elderly;
-  const awake = Math.max(0, awake0 + births + thawed - awakeDeaths - agingDeaths);
+  const awake = Math.max(0, awake0 + births + thawed - awakeDeaths - famine - agingDeaths);
   const f = c.composition(endDay);
   const children = Math.min(awake, Math.max(0, Math.round(f.children)));
   const elderly = Math.min(awake - children, Math.max(0, Math.round(f.elderly)));
@@ -425,6 +430,7 @@ export function ageBands(rec: PlayRecord, day: number, target?: { children: numb
       birthsNatural: lerp(base.vital.birthsNatural, end.vital.birthsNatural),
       thawed: lerp(base.vital.thawed, end.vital.thawed),
       deaths: lerp(base.vital.deaths, end.vital.deaths - agingSeg),
+      deathsFamine: lerp(base.vital.deathsFamine ?? 0, end.vital.deathsFamine ?? 0),
     };
     stepSegment(c, base, v, lerp(base.population.dormant, end.population.dormant), seg.startDay, Math.max(seg.startDay, day), 0);
   }

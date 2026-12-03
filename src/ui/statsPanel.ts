@@ -3,6 +3,7 @@
 // - 출생·사망: 1년 단위 인공자궁 출생, 자연 출생, 동면 해제, 사망
 // - 에너지·자원·산업: '추이'(그래프)와 '흐름'(생키 다이어그램: 생산처 → 합계 → 용도)
 // - 사회: 결속, 사기
+// - 식량(0.3): '추이'(생산·수요·비축)와 '자급률'(생산 ÷ 수요, 1이 자급선)
 
 import type { Timeline, Snapshot } from '../core/timeline';
 import { DAYS_PER_YEAR } from '../core/time';
@@ -10,15 +11,17 @@ import { clear, fmtInt, fmtKo, fmtPower, h, s } from './dom';
 import { attachTip, esc } from './tooltip';
 import { ageBands, demoParams } from '../core/demography';
 
-type Tab = '인구' | '출생·사망' | '에너지' | '자원' | '산업' | '사회';
-const TABS: Tab[] = ['인구', '출생·사망', '에너지', '자원', '산업', '사회'];
-type View = '추이' | '흐름' | '연령';
+type Tab = '인구' | '출생·사망' | '에너지' | '자원' | '산업' | '식량' | '사회';
+const TABS: Tab[] = ['인구', '출생·사망', '에너지', '자원', '산업', '식량', '사회'];
+type View = '추이' | '흐름' | '연령' | '자급률';
 
 interface Series {
   name: string;
   color: string;
   dashed?: boolean;
   get: (x: Snapshot, prev: Snapshot) => number;
+  /** 값이 모두 0이면 숨긴다(예: 영양 부족 사망이 없던 판) */
+  optional?: boolean;
 }
 
 interface ChartCfg {
@@ -27,6 +30,10 @@ interface ChartCfg {
   series: Series[];
   /** 이 그래프가 '1년 전'과 비교해야 하면 true */
   rate?: boolean;
+  /** 기준선(예: 자급률 1) */
+  refLine?: number;
+  /** 선형 눈금의 최소 상한 */
+  minHi?: number;
 }
 
 const sum = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0);
@@ -53,6 +60,7 @@ const CHART: Record<Tab, ChartCfg> = {
       { name: '자연 출생', color: 'var(--c-chart-5)', get: (x, p) => x.vital.birthsNatural - p.vital.birthsNatural },
       { name: '동면 해제', color: 'var(--c-chart-4)', get: (x, p) => x.vital.thawed - p.vital.thawed },
       { name: '사망', color: 'var(--c-death)', get: (x, p) => x.vital.deaths - p.vital.deaths },
+      { name: '영양 부족 사망', color: 'var(--c-chart-3)', dashed: true, optional: true, get: (x, p) => (x.vital.deathsFamine ?? 0) - (p.vital.deathsFamine ?? 0) },
     ],
   },
   에너지: {
@@ -79,6 +87,15 @@ const CHART: Record<Tab, ChartCfg> = {
       { name: '설비 규모', color: 'var(--c-chart-3)', dashed: true, get: (x) => x.industryT },
     ],
   },
+  식량: {
+    log: true,
+    fmt: tons,
+    series: [
+      { name: '생산(연)', color: 'var(--c-up)', get: (x) => x.food?.prodTpy ?? 0 },
+      { name: '수요(연)', color: 'var(--c-down)', dashed: true, get: (x) => x.food?.demandTpy ?? 0 },
+      { name: '비축', color: 'var(--c-chart-3)', get: (x) => x.food?.stockT ?? 0 },
+    ],
+  },
   사회: {
     log: false,
     fmt: (n) => n.toFixed(2),
@@ -90,6 +107,15 @@ const CHART: Record<Tab, ChartCfg> = {
 };
 
 const FLOW_TABS: Tab[] = ['에너지', '자원', '산업'];
+
+/** 식량 탭의 '자급률' 보기 */
+const RATIO_CHART: ChartCfg = {
+  log: false,
+  fmt: (n) => n.toFixed(2),
+  refLine: 1,
+  minHi: 2,
+  series: [{ name: '자급률', color: 'var(--c-chart-1)', get: (x) => Math.min(5, Number.isFinite(x.food?.ratio ?? 0) ? (x.food?.ratio ?? 0) : 5) }],
+};
 
 export class StatsPanel {
   readonly el: HTMLElement;
@@ -111,7 +137,7 @@ export class StatsPanel {
       bar.append(b);
     }
     this.viewBar = h('div', { class: 'view-toggle' });
-    for (const v of ['추이', '흐름', '연령'] as View[]) {
+    for (const v of ['추이', '흐름', '연령', '자급률'] as View[]) {
       const b = h('button', { class: 'btn small', onclick: () => this.setView(v) }, v);
       this.viewButtons.set(v, b);
       this.viewBar.append(b);
@@ -131,11 +157,12 @@ export class StatsPanel {
   select(t: Tab): void {
     this.tab = t;
     this.tabButtons.forEach((b, k) => b.setAttribute('aria-selected', String(k === t)));
-    this.viewBar.hidden = !FLOW_TABS.includes(t) && t !== '인구';
-    // 탭마다 보이는 보기 단추: 에너지·자원·산업은 추이/흐름, 인구는 추이/연령
-    this.viewButtons.get('흐름')!.hidden = t === '인구';
+    this.viewBar.hidden = !FLOW_TABS.includes(t) && t !== '인구' && t !== '식량';
+    // 탭마다 보이는 보기 단추: 에너지·자원·산업은 추이/흐름, 인구는 추이/연령, 식량은 추이/자급률
+    this.viewButtons.get('흐름')!.hidden = !FLOW_TABS.includes(t);
     this.viewButtons.get('연령')!.hidden = t !== '인구';
-    if ((t === '인구' && this.view === '흐름') || (t !== '인구' && this.view === '연령')) this.view = '추이';
+    this.viewButtons.get('자급률')!.hidden = t !== '식량';
+    if ((this.view === '흐름' && !FLOW_TABS.includes(t)) || (t !== '인구' && this.view === '연령') || (t !== '식량' && this.view === '자급률')) this.view = '추이';
     this.viewButtons.forEach((b, k) => b.setAttribute('aria-pressed', String(k === this.view)));
     this.update(this.lastDay);
   }
@@ -157,8 +184,13 @@ export class StatsPanel {
       this.body.append(this.ages(day));
       return;
     }
-    const cfg = CHART[this.tab];
+    if (this.tab === '식량' && !this.tl.at(day).food) {
+      this.body.append(h('p', { class: 'muted small stats-empty' }, '이 기록에는 식량 기록이 없다. 식량 자급률은 0.3부터 새로 시작한 판에서 계산한다.'));
+      return;
+    }
+    const base = this.tab === '식량' && this.view === '자급률' ? RATIO_CHART : CHART[this.tab];
     const data = this.tl.series(day, 160);
+    const cfg: ChartCfg = { ...base, series: base.series.filter((se) => !se.optional || data.some((d, i) => i > 0 && se.get(d, data[i - 1]) > 0)) };
     const prevOf = (d: Snapshot) => this.tl.at(Math.max(0, d.day - DAYS_PER_YEAR));
     const prevs = cfg.rate ? data.map(prevOf) : data;
     const now = data[data.length - 1];
@@ -198,7 +230,9 @@ export class StatsPanel {
     }
     if (!cfg.log) {
       lo = 0;
-      hi = Math.max(hi * 1.1, this.tab === '사회' ? 1 : 10);
+      hi = Math.max(hi * 1.1, cfg.minHi ?? (this.tab === '사회' ? 1 : 10));
+      // 기준선이 있는 그래프(자급률)는 눈금이 0.5 단위가 되게 2의 배수로 올린다
+      if (cfg.refLine !== undefined) hi = Math.ceil(hi / 2) * 2;
     } else {
       lo = Math.pow(10, Math.floor(Math.log10(lo)));
       hi = Math.pow(10, Math.ceil(Math.log10(hi * 1.01)));
@@ -226,6 +260,9 @@ export class StatsPanel {
     const ystep = yrs > 40 ? 10 : yrs > 15 ? 5 : yrs > 4 ? 1 : 0.5;
     for (let y = 0; y <= yrs + 1e-9; y += ystep) {
       svg.append(s('text', { x: fx(y * DAYS_PER_YEAR), y: H - 6, class: 'tick', 'text-anchor': 'middle' }, `${y}년`));
+    }
+    if (cfg.refLine !== undefined && cfg.refLine >= lo && cfg.refLine <= hi) {
+      svg.append(s('line', { x1: L, x2: W - R, y1: fy(cfg.refLine), y2: fy(cfg.refLine), class: 'ref-line' }));
     }
     cfg.series.forEach((se, k) => {
       const pts = data.map((d, i) => `${fx(d.day).toFixed(1)},${fy(vals[k][i]).toFixed(1)}`).join(' ');

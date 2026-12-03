@@ -1,4 +1,4 @@
-// 새로 하기(0.2): 항성계 만들기와 시작 조건 화면은 0.3에서 열린다.
+// 새로 하기(0.2): 항성계 만들기와 시작 조건 화면은 0.3.1에서 열린다.
 // 지금은 케이론 샘플의 시작 조건으로 새 이야기를 시작한다. 같은 설정에서 다른 이야기가 나오는지 비교할 수 있다.
 
 import { isReady, loadAi, modelNameOf, modelOf, planOf, PROVIDERS, type AiConfig } from '../ai/config';
@@ -51,8 +51,8 @@ export function openNewGame(onStart: (rec: PlayRecord, cfg: AiConfig) => void): 
       h('section', { class: 'settings-section' },
         h('h3', {}, '시작 조건'),
         h('p', {}, h('b', {}, '케이론 계'), ' · 씨앗호 · 2070년 출발 · 198년 항해 · 11.9광년 · 보통의 개척'),
-        h('p', { class: 'muted small' }, `동면인 ${w.ship.colonists}명, 배아 ${w.ship.embryos.toLocaleString()}개, 인공자궁 ${w.ship.wombs}기, 드론 ${w.ship.drones}기. 도착 점검: ${w.arrivalCards.map((c) => c.text).join(' ')}`),
-        h('p', { class: 'note' }, '항성계 만들기와 시작 조건 설정은 0.3에서 열린다. 0.2에서는 샘플과 같은 시작 조건에서 새 이야기를 만든다.')),
+        h('p', { class: 'muted small' }, `동면인 ${w.ship.colonists}명, 배아 ${w.ship.embryos.toLocaleString()}개, 인공자궁 ${w.ship.wombs}기, 드론 ${w.ship.drones}기. 식량: 동면인 전원 ${w.ship.foodStockMonths ?? 24}개월분 비축, ${w.ship.foodFacilities ?? '수경 농장'}. 도착 점검: ${w.arrivalCards.map((c) => c.text).join(' ')}`),
+        h('p', { class: 'note' }, '항성계 만들기와 시작 조건 설정은 0.3.1에서 열린다. 지금은 샘플과 같은 시작 조건에서 새 이야기를 만든다. 0.3부터 식량 자급률과 실패한 판정의 손실(퇴보)이 수치에 반영된다.')),
       h('section', { class: 'settings-section' },
         h('h3', {}, 'AI'),
         h('p', {}, `${PROVIDERS[cfg.provider].name} · ${plan.label} — `, h('b', {}, modelNameOf(cfg)), ' 모델이 사용됩니다.'),

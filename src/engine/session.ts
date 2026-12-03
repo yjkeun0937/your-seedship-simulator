@@ -6,8 +6,8 @@ import { DAYS_PER_YEAR } from '../core/time';
 import { log, type AiCallData } from '../core/log';
 import { modelOf, type AiConfig } from '../ai/config';
 import { AiError, AI_ERROR_TEXT, callAi, type AiMessage, type Tokens } from '../ai/providers';
-import { buildPrompt, type SegmentPlan } from './prompt';
-import { retryInstruction } from './promptText';
+import { buildPrompt, foodLine, type SegmentPlan } from './prompt';
+import { choiceRetryInstruction, retryInstruction } from './promptText';
 import { parseJsonLines } from './parse';
 import { checkSegment, emptyLedger, type CheckResult } from './check';
 import { previewSegment } from '../core/demography';
@@ -249,6 +249,8 @@ export class GameSession {
     const c = last?.choice;
     const chosenId = branchChoice ?? c?.chosen;
     const opt = c?.options.find((o) => o.id === chosenId);
+    const base = last ? last.endState : this.rec.initialState;
+    const plan0 = { index: segs.length, startDay, endDay } as SegmentPlan;
     return {
       index: segs.length,
       startDay,
@@ -261,6 +263,7 @@ export class GameSession {
       demo: previewSegment(this.rec, segs.length, startDay, endDay),
       growth: growthRef(this.rec, last ? last.endState : this.rec.initialState, startDay, endDay),
       wombMax: Math.floor(((this.rec.world?.ship.wombs ?? 40) * (endDay - startDay)) / DAYS_PER_YEAR / 0.75),
+      food: foodLine(this.rec, base, plan0, last),
     };
   }
 
@@ -292,6 +295,8 @@ export class GameSession {
     let retries = 0;
     let result: CheckResult | null = null;
     const signal = this.abort.signal;
+    // 0.3: 첫 시도에서 choice 줄만 문제였으면 choice 줄만 다시 받아 첫 출력에 붙인다
+    let firstObjects: Record<string, unknown>[] | null = null;
 
     for (let attempt = 0; attempt < 2; attempt++) {
       const resp = await this.callWithServerRetry({
@@ -300,7 +305,7 @@ export class GameSession {
         maxTokens: MAX_TOKENS,
         attempt,
         signal,
-        mock: (a) => mockSegmentText({ rec, base, ledger, plan }, a, this.cfg.plan === 'flaky'),
+        mock: (a) => mockSegmentText({ rec, base, ledger, plan }, a, this.cfg.plan === 'flaky', firstObjects !== null),
       }, plan, branch, attempt);
       total.input += resp.tokens.input;
       total.output += resp.tokens.output;
@@ -311,6 +316,12 @@ export class GameSession {
       model = resp.model;
       const parsed = parseJsonLines(resp.text);
       if (parsed.fixed?.length) log.warn('validate', `구간 ${plan.index + 1}: AI 출력의 JSON 문법 실수를 고쳐 읽었다`, { branch, fixed: parsed.fixed });
+      if (firstObjects && !parsed.objects.some((o) => o.type === 'state')) {
+        // choice 줄만 다시 받았다: 첫 출력의 사건·상태·대장에 새 choice(또는 ending)를 붙인다
+        const tail = parsed.objects.filter((o) => o.type === 'choice' || o.type === 'ending');
+        parsed.objects = [...firstObjects.filter((o) => o.type !== 'choice' && o.type !== 'ending'), ...tail];
+        parsed.errors = parsed.errors.filter(() => !tail.length);
+      }
       result = checkSegment(parsed.objects, ctx, false);
       const errs = [...parsed.errors, ...result.fatal, ...result.errors];
       log.info('validate', `구간 ${plan.index + 1} 검산(${attempt === 0 ? '첫 시도' : '다시 요청'})`, {
@@ -320,7 +331,11 @@ export class GameSession {
       if (!errs.length) break;
       if (attempt === 0) {
         retries = 1;
-        messages.push({ role: 'assistant', content: resp.text }, { role: 'user', content: retryInstruction(errs.slice(0, 15)) });
+        if (result.choiceOnly && !result.fatal.length && result.segment) {
+          firstObjects = parsed.objects;
+          log.info('validate', `구간 ${plan.index + 1}: choice 줄만 다시 요청한다`, { branch });
+          messages.push({ role: 'assistant', content: resp.text }, { role: 'user', content: choiceRetryInstruction(errs.slice(0, 5), plan.optionN ?? 2) });
+        } else messages.push({ role: 'assistant', content: resp.text }, { role: 'user', content: retryInstruction(errs.slice(0, 15)) });
         continue;
       }
       // 두 번째도 어겼다: 고칠 수 있는 것은 코드가 고친다

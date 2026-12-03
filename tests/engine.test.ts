@@ -64,9 +64,11 @@ describe('엔진: 모의 AI로 한 판', () => {
     const rec = newRec();
     const s = new GameSession(rec, mockCfg('flaky'));
     await s.start();
-    for (let i = 0; i < 12; i++) await s.choose('A');
+    for (let i = 0; i < 16; i++) await s.choose('A');
     expect(validateRecord(rec).filter((x) => x.level === 'error')).toEqual([]);
     expect(rec.segments.some((x) => x.ai!.retries === 1)).toBe(true);
+    // 0.3: choice 줄만 빠뜨린 구간도 choice 줄만 다시 받아 붙인다(모든 구간에 선택지가 있다)
+    expect(rec.segments.slice(0, -1).every((x) => x.choice && x.choice.options.length >= 2)).toBe(true);
   });
 
   it('선택지 2개 설정이면 선택안이 2개다', async () => {
@@ -145,7 +147,10 @@ describe('검산', () => {
     expect(r.repairs.join()).toMatch(/인공자궁 출산/);
     expect(r.repairs.join()).toMatch(/소비 합/);
     expect(all).not.toMatch(/소비 합이 생산/);
-    expect(all).toMatch(/판정|성공|실패/);
+    // 0.3: 판정 결과를 반대로 적은 것도 코드가 고치고 경고만 남긴다
+    expect(all).not.toMatch(/판정|성공|실패/);
+    expect(r.repairs.join()).toMatch(/판정|성공|실패/);
+    expect(r.warnings.join()).toMatch(/코드 판정은/);
     expect(all).toMatch(/nowhere/);
     const fixed = checkSegment(lines, ctx, true);
     expect(fixed.segment).not.toBeNull();
@@ -154,7 +159,7 @@ describe('검산', () => {
     expect(validateRecord(tmp).filter((x) => x.level === 'error')).toEqual([]);
   });
 
-  it('facts의 작은 차이는 보간 기준점, 큰 차이는 오류', () => {
+  it('facts의 작은 차이는 보간 기준점, 큰 차이는 범위로 잘라 기준점(0.3)', () => {
     const { rec, plan, ctx } = ctx0();
     const lines = mockSegmentText({ rec, base: rec.initialState, ledger: emptyLedger(), plan }, 1, false)
       .split('\n')
@@ -166,7 +171,15 @@ describe('검산', () => {
     expect(r.segment!.anchors?.length).toBe(1);
     lines[1].facts[0].value = e0 * 500;
     const r2 = checkSegment(lines, ctx);
-    expect(r2.errors.join()).toMatch(/크게 다르다/);
+    expect(r2.errors).toEqual([]);
+    expect(r2.repairs.join()).toMatch(/잘라 기준점/);
+    const an = r2.segment!.anchors!.find((a) => a.key === 'energyW')!;
+    expect(an.value).toBeLessThanOrEqual(r2.segment!.endState.energyW + 1);
+    // 거점 하나의 값이 크게 다르면 facts만 뺀다(다시 요청하지 않는다)
+    lines[1].facts = [{ path: 'sites.chutter.industryT', value: 1e12 }];
+    const r3 = checkSegment(lines, ctx);
+    expect(r3.errors).toEqual([]);
+    expect(r3.repairs.join()).toMatch(/facts를 뺐다/);
   });
 
   it('성인·아동 facts는 코드 계산 값이 우선이라 경고만 남긴다', () => {
@@ -310,20 +323,74 @@ describe('출력 읽기: 줄 단위 문법 실수', () => {
 });
 
 describe('산업 성장 기준·자연 출생', () => {
-  it('설비가 기준보다 크게 느리게 늘면 규칙 위반, 실패한 판정이 있으면 경고, repair면 키운다', () => {
+  it('0.3: 설비가 기준보다 느리면 코드가 하한까지 키운다. effect 없는 실패는 면제하지 않는다', () => {
     const { rec, plan, ctx } = ctx0();
     const lines = mockSegmentText({ rec, base: rec.initialState, ledger: emptyLedger(), plan }, 1, false).split('\n').map((l) => JSON.parse(l));
     const st = lines.find((l) => l.type === 'state');
     for (const s of st.sites) s.industryT = (s.industryT / 100) * 1.2; // 0.2의 Gemini처럼 거의 안 늘린다
+    const L = plan.growth!.minRatio;
     const r = checkSegment(lines, ctx);
-    expect(r.errors.join()).toMatch(/산업 설비가 .*배로만/);
-    const fixed = checkSegment(lines, ctx, true);
-    expect(fixed.segment!.endState.industryT).toBeGreaterThanOrEqual(rec.initialState.industryT * plan.growth!.minRatio * 0.99);
+    expect(r.errors).toEqual([]);
+    expect(r.repairs.join()).toMatch(/산업 설비가 .*키웠다/);
+    expect(r.segment!.endState.industryT).toBeGreaterThanOrEqual(rec.initialState.industryT * L * 0.99);
+    // 산업과 무관한 실패(effect 없음, 손실 서술 없음)도 성장을 늦추지 못한다
     const ev = lines.find((l) => l.type === 'event' && l.roll);
+    ev.title = '표결 교착';
+    ev.text = '정착지 회의가 결론을 내지 못했다.';
     ev.roll = { category: '기적', die: 'R1', value: 0.42, result: '실패' };
     const r2 = checkSegment(lines, ctx);
-    expect(r2.errors.join()).not.toMatch(/산업 설비가/);
-    expect(r2.warnings.join()).toMatch(/산업 성장이 기준보다 느리다/);
+    expect(r2.segment!.endState.industryT).toBeGreaterThanOrEqual(rec.initialState.industryT * L * 0.99);
+    // 산업 중대 effect: 하한이 가장 느린 기대 × 0.5로 내려간다
+    ev.roll.effect = { target: '산업', size: '중대' };
+    const r3 = checkSegment(lines, ctx);
+    expect(r3.segment!.events.find((e) => e.roll)!.roll!.effect).toEqual({ target: '산업', size: '중대' });
+    expect(r3.segment!.endState.industryT).toBeCloseTo(rec.initialState.industryT * L * 0.5, -1);
+  });
+
+  it('0.3: 실패 effect의 손실이 수치에 없으면 코드가 줄인다(치명)', () => {
+    const { rec, plan, ctx } = ctx0();
+    const lines = mockSegmentText({ rec, base: rec.initialState, ledger: emptyLedger(), plan }, 1, false).split('\n').map((l) => JSON.parse(l));
+    const st = lines.find((l) => l.type === 'state');
+    const H = plan.growth!.industryT[1] / rec.initialState.industryT;
+    for (const s of st.sites) s.industryT *= 3; // 손실이 있었다면서 빠르게 늘렸다
+    const ev = lines.find((l) => l.type === 'event' && l.roll);
+    ev.roll = { category: '기적', die: 'R1', value: 0.42, result: '실패', effect: { target: '산업', size: '치명' } };
+    const r = checkSegment(lines, ctx);
+    expect(r.errors).toEqual([]);
+    expect(r.segment!.endState.industryT).toBeLessThanOrEqual(rec.initialState.industryT * H * 0.5 * 1.01);
+  });
+
+  it('0.3: 인구 effect는 사망을 크기별 비율 이상으로, effect 없는 손실 문장은 짐작한다', () => {
+    const { rec, plan, ctx } = ctx0();
+    const lines = mockSegmentText({ rec, base: rec.initialState, ledger: emptyLedger(), plan }, 1, false).split('\n').map((l) => JSON.parse(l));
+    lines.find((l) => l.type === 'state').vital.deaths = 0;
+    const ev = lines.find((l) => l.type === 'event' && l.roll);
+    ev.roll = { category: '기적', die: 'R1', value: 0.42, result: '실패', effect: { target: '인구', size: '중대' } };
+    const r = checkSegment(lines, ctx);
+    const d = r.segment!.endState.vital.deaths - (r.segment!.endState.vital.deathsAging ?? 0) - (r.segment!.endState.vital.deathsFamine ?? 0);
+    expect(d).toBeGreaterThanOrEqual(Math.ceil(120 * 0.02));
+    expect(r.repairs.join()).toMatch(/인구 손실\(중대\)/);
+    // effect가 없지만 손실 문장: 짐작
+    ev.roll = { category: '기적', die: 'R1', value: 0.42, result: '실패' };
+    ev.title = '정련 설비 폭발';
+    ev.text = '정련 공장에서 폭발이 일어나 설비 일부를 잃었다.';
+    const r2 = checkSegment(lines, ctx);
+    expect(r2.repairs.join()).toMatch(/짐작했다/);
+    expect(r2.segment!.events.find((e) => e.roll)!.roll!.effect).toEqual({ target: '산업', size: '경미' });
+  });
+
+  it('0.3: 거점 effect는 그 거점의 설비를 줄인다', () => {
+    const { rec, plan, ctx } = ctx0();
+    const lines = mockSegmentText({ rec, base: rec.initialState, ledger: emptyLedger(), plan }, 1, false).split('\n').map((l) => JSON.parse(l));
+    const st = lines.find((l) => l.type === 'state');
+    const ms = st.sites.find((x: { id: string }) => x.id === 'mothership');
+    const H = plan.growth!.industryT[1] / rec.initialState.industryT;
+    ms.industryT = rec.initialState.sites[1].industryT * H * 2;
+    const ev = lines.find((l) => l.type === 'event' && l.roll);
+    ev.roll = { category: '기적', die: 'R1', value: 0.42, result: '실패', effect: { target: '거점', size: '치명', site: 'mothership' } };
+    const r = checkSegment(lines, ctx);
+    const m = r.segment!.endState.sites.find((x) => x.id === 'mothership')!;
+    expect(m.industryT).toBeLessThanOrEqual(rec.initialState.sites[1].industryT * H * 0.5 * 1.01);
   });
 
   it('지표 전력이 폐열 상한을 넘으면 규칙 위반', () => {
@@ -342,7 +409,7 @@ describe('산업 성장 기준·자연 출생', () => {
     const ref = plan.demo!.naturalBirths;
     expect(ref).toBeGreaterThan(2);
     expect(r.segment!.endState.vital.birthsNatural).toBe(Math.floor(ref * 0.5));
-    expect(r.warnings.join()).toMatch(/자연 출생/);
+    expect(r.repairs.join()).toMatch(/자연 출생/); // 0.3: 경고가 아니라 코드 보정
   });
 
   it('구간 지시에 산업 성장 기준과 출생 기준이 들어간다', () => {
@@ -475,7 +542,10 @@ describe('0.2.3: 선택안 수는 코드가 정한다', () => {
     const mk = (n: number) => ({ type: 'choice', weight: '중요', question: 'q?', options: 'ABCD'.slice(0, n).split('').map((id, i) => ({ id, label: `안${i}`, hint: 'h', p: 1 / n })) });
     const base = mockSegmentText({ rec: ctx.rec, base: ctx.base, ledger: emptyLedger(), plan }, 1, false).split('\n').map((l) => JSON.parse(l)).filter((o) => o.type !== 'choice');
     const r4 = checkSegment([...base, mk(4)], ctx, false);
-    expect(r4.errors.join()).toMatch(/선택안이 4개/); // 2~3개 범위 밖은 규칙 위반
+    expect(r4.errors).toEqual([]); // 0.3: 많이 쓴 것은 코드가 줄인다
+    expect(r4.segment!.choice!.options.length).toBe(3);
+    const r0 = checkSegment(base, ctx, false);
+    expect(r0.choiceOnly).toBe(true); // choice 줄이 없으면 choice 줄만 다시 요청한다
     const r2 = checkSegment([...base, mk(2)], ctx, false);
     expect(r2.errors).toEqual([]);
     expect(r2.warnings.join()).toMatch(/3개로 지시했는데 2개/);
@@ -550,15 +620,162 @@ describe('0.2.3a: 로그 25구간에서 찾은 재요청 원인', () => {
     expect(r.errors).toEqual([]);
     expect(r.segment!.events.find((e) => e.title === '인공자궁 및 자연 출생')!.kind).toBe('탄생·사망');
   });
-  it('설비가 절반 아래로 줄면(자릿수 실수) 손실 근거가 없는 한 규칙 위반, repair면 절반으로 되돌린다', () => {
+  it('0.3: 설비가 절반 아래로 줄면(자릿수 실수) effect가 없는 한 하한까지 되돌리고, 치명 effect면 허용', () => {
     const { rec, plan, ctx } = ctx0();
     const lines = mockSegmentText({ rec, base: rec.initialState, ledger: emptyLedger(), plan }, 1, false).split('\n').map((l) => JSON.parse(l));
     const st = lines.find((l) => l.type === 'state');
     const tot = st.sites.reduce((a: number, x: { industryT: number }) => a + x.industryT, 0);
     for (const x of st.sites) x.industryT = (x.industryT / tot) * rec.initialState.industryT * 0.2; // 자릿수 실수
     const r = checkSegment(lines, ctx);
-    expect(r.errors.join()).toMatch(/절반 아래로 줄었다/);
-    const f = checkSegment(lines, ctx, true);
-    expect(f.segment!.endState.industryT).toBeGreaterThanOrEqual(rec.initialState.industryT * 0.49);
+    expect(r.errors).toEqual([]);
+    expect(r.segment!.endState.industryT).toBeGreaterThanOrEqual(rec.initialState.industryT * plan.growth!.minRatio * 0.99);
+    const ev = lines.find((l) => l.type === 'event' && l.roll);
+    ev.roll = { category: '기적', die: 'R1', value: 0.42, result: '실패', effect: { target: '산업', size: '치명' } };
+    const r2 = checkSegment(lines, ctx);
+    // 부트스트랩 2년의 기대 성장(가장 느린 값 L배)에서 최대 90%를 잃을 수 있다
+    expect(r2.segment!.endState.industryT).toBeCloseTo(rec.initialState.industryT * plan.growth!.minRatio * 0.1, -1);
+  });
+});
+
+describe('0.3: 식량 자급률', () => {
+  it('케이론 시작 조건: 비축 2년분과 수경 농장', () => {
+    const rec = newRec();
+    expect(rec.initialState.foodStockT).toBe(Math.round(493 * 0.45 * 2));
+    expect(rec.initialState.foodProdTpy).toBe(60);
+    expect(rec.world!.derived.food!.perCapitaTpy).toBe(0.45);
+  });
+
+  it('비축이 바닥나고 생산이 없으면 영양 부족 사망·자연 출생 감소·사기 상한', () => {
+    const { rec, plan, ctx } = ctx0();
+    const base = structuredClone(rec.initialState);
+    base.foodStockT = 0;
+    base.foodProdTpy = 0;
+    for (const x of base.sites) x.foodProdTpy = 0;
+    const c = { ...ctx, base };
+    const lines = mockSegmentText({ rec, base, ledger: emptyLedger(), plan }, 1, false).split('\n').map((l) => JSON.parse(l));
+    const st = lines.find((l) => l.type === 'state');
+    for (const x of st.sites) x.foodProdTpy = 0;
+    st.society.morale = 0.9;
+    const r = checkSegment(lines, c);
+    expect(r.errors).toEqual([]);
+    const seg = r.segment!;
+    expect(seg.food!.shortage).toBe(1);
+    expect(seg.food!.famineDeaths).toBeGreaterThan(0);
+    expect(seg.endState.vital.deathsFamine).toBe(seg.food!.famineDeaths);
+    expect(seg.endState.vital.birthsNatural).toBe(0); // 기준 × (1 − 1) = 0
+    expect(seg.endState.society.morale).toBeLessThanOrEqual(base.society.morale - 0.3 + 1e-9);
+    expect(seg.endState.foodStockT).toBe(0);
+    expect(r.repairs.join()).toMatch(/영양 부족 사망/);
+  });
+
+  it('식량 effect는 수확을 잃게 하고, 비축은 한도를 넘지 않는다', () => {
+    const { rec, plan, ctx } = ctx0();
+    const lines = mockSegmentText({ rec, base: rec.initialState, ledger: emptyLedger(), plan }, 1, false).split('\n').map((l) => JSON.parse(l));
+    const ev = lines.find((l) => l.type === 'event' && l.roll);
+    ev.roll = { category: '기적', die: 'R1', value: 0.42, result: '실패', effect: { target: '식량', size: '치명' } };
+    const r = checkSegment(lines, ctx);
+    expect(r.segment!.food!.lostT).toBeGreaterThan(0);
+    const st = lines.find((l) => l.type === 'state');
+    for (const x of st.sites) x.foodProdTpy = 1e5; // 넘치는 생산
+    ev.roll = { category: '기적', die: 'R1', value: 0.42, result: '실패' };
+    ev.title = '회의 결렬';
+    ev.text = '결론이 나지 않았다.';
+    const r2 = checkSegment(lines, ctx);
+    const awake = r2.segment!.endState.population.adults + r2.segment!.endState.population.children + r2.segment!.endState.population.elderly;
+    expect(r2.segment!.endState.foodStockT!).toBeLessThanOrEqual(Math.max(awake * 0.45 * 3, rec.initialState.foodStockT!) + 1);
+  });
+
+  it('모의 AI 40년: 비축이 바닥나지 않고 타임라인·프롬프트에 식량이 있다', async () => {
+    const rec = newRec();
+    const s = new GameSession(rec, mockCfg('normal'));
+    await s.start();
+    while (rec.segments[rec.segments.length - 1].endDay < 40 * 365.25) await s.choose('A');
+    expect(rec.segments.every((x) => x.food && x.food.shortage === 0)).toBe(true);
+    expect(rec.segments.every((x) => typeof x.endState.foodStockT === 'number' && (x.endState.vital.deathsFamine ?? 0) === 0)).toBe(true);
+    const tl = new Timeline(rec);
+    const f = tl.at(tl.endDay).food!;
+    expect(f.ratio).toBeGreaterThan(0.9);
+    expect(f.demandTpy).toBeCloseTo(tl.at(tl.endDay).awake * 0.45, 0);
+    const plan = s.planNext();
+    expect(plan.food).toMatch(/식량\(코드 계산\)/);
+    const p = buildPrompt(rec, rec.segments[rec.segments.length - 1].endState, emptyLedger(), rec.segments, plan);
+    expect(p.user).toMatch(/식량\(코드 계산\)/);
+    expect(p.user).toMatch(/"food":\{"demandTpy"/);
+    expect(p.system[0]).toMatch(/foodProdTpy/);
+    expect(p.system[0]).toMatch(/"effect":\{"target"/);
+  }, 60_000);
+
+  it('영양 부족 사망은 연령 계산에서 아동·노년 가중으로 빠지고, 다시 계산해도 같다', () => {
+    const { rec, plan, ctx } = ctx0();
+    const base = structuredClone(rec.initialState);
+    base.foodStockT = 0;
+    const lines = mockSegmentText({ rec, base, ledger: emptyLedger(), plan }, 1, false).split('\n').map((l) => JSON.parse(l));
+    for (const x of lines.find((l) => l.type === 'state').sites) x.foodProdTpy = 0;
+    const r = checkSegment(lines, { ...ctx, base });
+    const seg = r.segment!;
+    seg.choice!.chosen = 'A';
+    const rec2 = { ...rec, initialState: base, segments: [seg] };
+    expect(validateRecord(rec2).filter((x) => x.level === 'error')).toEqual([]);
+    // 다음 구간 시작 묶음(다시 계산)의 인구가 기록과 같다
+    const pv = previewSegment(rec2, 1, seg.endDay, seg.endDay + 10);
+    expect(pv).toBeTruthy();
+    const tl = new Timeline(rec2);
+    expect(tl.at(seg.endDay).awake).toBe(seg.endState.population.adults + seg.endState.population.children + seg.endState.population.elderly);
+  });
+});
+
+describe('0.3: 숫자만의 문제는 코드가 고친다', () => {
+  it('누적값 감소·주사위 값 오독·양육 비율 초과·전력 비율·탄생·사망 반복', () => {
+    const { rec, plan, ctx } = ctx0();
+    const lines = mockSegmentText({ rec, base: rec.initialState, ledger: emptyLedger(), plan }, 1, false).split('\n').map((l) => JSON.parse(l));
+    const st = lines.find((l) => l.type === 'state');
+    st.vital.thawed = 100; // 120 → 100
+    delete st.vital.birthsNatural;
+    const ev = lines.find((l) => l.type === 'event' && l.roll);
+    ev.roll.value = 0.81; // R1은 0.42
+    st.sites[0].energyProdW = st.sites[0].industryT * 9700; // 9.7 kW/t
+    st.vital.birthsNatural = 0;
+    st.vital.birthsWomb = 30;
+    const r = checkSegment(lines, ctx);
+    expect(r.errors).toEqual([]);
+    const all = r.repairs.join('\n');
+    expect(all).toMatch(/vital\.thawed/);
+    expect(all).toMatch(/R1 값 0\.81을 코드 값 0\.42로/);
+    expect(all).toMatch(/kW 상한/);
+    const e = r.segment!.endState;
+    expect(e.vital.thawed).toBeGreaterThanOrEqual(120);
+    const ss = e.sites.filter((x) => x.kind !== '다이슨 스웜');
+    expect(ss.reduce((a, x) => a + x.energyProdW, 0) / ss.reduce((a, x) => a + x.industryT, 0)).toBeLessThanOrEqual(3000 * 1.03);
+    // 양육 비율: 인공자궁 출생을 크게 늘려도 첫 검산에서 코드가 줄인다
+    st.vital.birthsWomb = 900;
+    rec.world!.ship.wombs = 2000;
+    const r2 = checkSegment(lines, ctx);
+    expect(r2.errors).toEqual([]);
+    const p = r2.segment!.endState.population;
+    expect(p.children).toBeLessThanOrEqual(2 * (p.adults + p.elderly) + 1);
+    expect(r2.repairs.join()).toMatch(/양육 비율/);
+    // 탄생·사망 반복: 앞 구간과 같은 제목이면 추세로
+    const prevSeg = { ...r.segment!, choice: { ...r.segment!.choice!, chosen: 'A' } };
+    prevSeg.events = [...prevSeg.events, { day: 10, kind: '탄생·사망', title: '인공자궁 출생과 노화 사망', text: 'x' }];
+    lines.splice(1, 0, { type: 'event', date: '2269-06-01', kind: '탄생·사망', title: '인공자궁 출생과 노화 사망', text: '아이들이 태어났다.', roll: null });
+    const r3 = checkSegment(lines, { ...ctx, history: [prevSeg] });
+    expect(r3.segment!.events.find((x) => x.title === '인공자궁 출생과 노화 사망')!.kind).toBe('추세');
+  });
+
+  it("사건 종류 '판정'은 '사건'으로 읽는다", () => {
+    const { rec, plan, ctx } = ctx0();
+    const lines = mockSegmentText({ rec, base: rec.initialState, ledger: emptyLedger(), plan }, 1, false).split('\n').map((l) => JSON.parse(l));
+    lines.find((l) => l.type === 'event').kind = '판정';
+    const r = checkSegment(lines, ctx);
+    expect(r.errors).toEqual([]);
+    expect(r.repairs.join()).not.toMatch(/종류 "판정"/);
+  });
+
+  it('choice 줄만 다시 요청하면 모의 AI는 choice 줄만 낸다', () => {
+    const { rec, plan } = ctx0();
+    const t = mockSegmentText({ rec, base: rec.initialState, ledger: emptyLedger(), plan }, 1, false, true);
+    const objs = parseJsonLines(t).objects;
+    expect(objs.length).toBe(1);
+    expect(objs[0].type).toBe('choice');
   });
 });

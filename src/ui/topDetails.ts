@@ -48,6 +48,7 @@ export function populationDetail(tl: Timeline, day: number): string {
   const thawed = dv('thawed');
   const deaths = dv('deaths');
   const agingDeaths = dv('deathsAging');
+  const famineDeaths = dv('deathsFamine');
   const span = Math.min(10, day / DAYS_PER_YEAR);
   const series: number[] = [];
   for (let i = 0; i <= 40; i++) series.push(tl.at(Math.max(0, day - span * DAYS_PER_YEAR * (1 - i / 40))).awake);
@@ -62,7 +63,7 @@ export function populationDetail(tl: Timeline, day: number): string {
     <tr><td>인공자궁 출생</td><td class="up">+${fmtInt(womb)}</td></tr>
     <tr><td>자연 출생</td><td class="up">+${fmtInt(natural)}</td></tr>
     <tr><td>동면 해제</td><td class="up">+${fmtInt(thawed)}</td></tr>
-    <tr><td>사망${agingDeaths > 0.5 ? ` <span class="muted">(노화 ${fmtInt(agingDeaths)})</span>` : ''}</td><td class="down">−${fmtInt(deaths)}</td></tr>
+    <tr><td>사망${agingDeaths > 0.5 || famineDeaths > 0.5 ? ` <span class="muted">(${[agingDeaths > 0.5 ? `노화 ${fmtInt(agingDeaths)}` : '', famineDeaths > 0.5 ? `영양 부족 ${fmtInt(famineDeaths)}` : ''].filter(Boolean).join(', ')})</span>` : ''}</td><td class="down">−${fmtInt(deaths)}</td></tr>
     <tr class="tot-row"><td>깨어 있는 인구 증감</td><td>${fmtDelta(now.awake - before.awake)}</td></tr>
   </table>
   <div class="tip-sub">최근 ${span.toFixed(span < 1 ? 1 : 0)}년 추이</div>${sparkline(series)}
@@ -93,6 +94,23 @@ export function industryDetail(snap: Snapshot): string {
   <div class="tip-sub">생산처</div>${table(bySite(snap.sites, 'indOutTpy'), tpy, snap.industryOutTpy)}
   <div class="tip-sub">소비처</div>${table(bySite(snap.sites, 'indUseTpy'), tpy, snap.industryOutTpy)}
   <div class="tip-sub">용도</div>${table(Object.entries(snap.industryUse), tpy, snap.industryOutTpy)}`;
+}
+
+/** 0.3: 식량(상단 바 경고에 마우스를 올리면) */
+export function foodDetail(snap: Snapshot): string {
+  const f = snap.food;
+  if (!f) return '<div class="tip-desc">이 기록에는 식량 기록이 없다.</div>';
+  const tpy = (n: number) => `${fmtKo(n)} t`;
+  const years = f.demandTpy > 0 ? f.stockT / f.demandTpy : Infinity;
+  const ratio = Number.isFinite(f.ratio) ? f.ratio.toFixed(2) : '-';
+  return `<div class="tip-h">${statIcon('food')} 식량 자급률 <b>${ratio}</b></div>
+  <table class="tip-table">
+    <tr><td>생산</td><td class="up">${tpy(f.prodTpy)}/년</td></tr>
+    <tr><td>수요</td><td class="down">${tpy(f.demandTpy)}/년</td></tr>
+    <tr><td>비축</td><td>${tpy(f.stockT)}${Number.isFinite(years) ? ` <span class="muted">(${years.toFixed(1)}년분)</span>` : ''}</td></tr>
+  </table>
+  ${f.shortage > 0 ? `<div class="tip-desc down">비축이 바닥나 수요의 ${Math.round(f.shortage * 100)}%를 채우지 못한다. 자연 출생이 줄고 영양 부족 사망이 생긴다.</div>` : f.ratio < 1 ? '<div class="tip-desc">생산이 수요보다 적어 비축을 쓰고 있다.</div>' : ''}
+  <div class="tip-sub">생산처</div>${table(snap.sites.map((x) => [x.name, x.foodProdTpy ?? 0]), tpy, f.prodTpy)}`;
 }
 
 export function droneDetail(snap: Snapshot): string {

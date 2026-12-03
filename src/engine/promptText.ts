@@ -1,7 +1,10 @@
 // 고정 지침(블록 A). 기획서 'AI 생성 프롬프트' 탭 2절을 플레이 기록 형식 v3에 맞게 옮겼다.
 // 이 글은 판이 바뀌어도 그대로라 프롬프트 캐시의 맨 앞에 놓인다. 글을 바꾸면 PROMPT_VERSION을 올린다.
+// 0.3-a1: 식량(거점 foodProdTpy, 비축은 코드), 실패한 판정의 effect(퇴보 메커니즘).
 
-export const PROMPT_VERSION = '0.2.3-a2';
+import { effectRuleText } from './effects';
+
+export const PROMPT_VERSION = '0.3-a1';
 
 export const FIXED_INSTRUCTIONS = `너는 우주 개척 연대기 생성기다. 동면에서 깨어난 개척민이 새 항성계를 개척하는 역사를, 주어진 상태와 히스토리에 이어 한 구간씩 쓴다. 독자는 이 연대기를 화면에서 지켜보는 플레이어다. 모든 문장은 한국어로 쓴다.
 
@@ -16,7 +19,7 @@ export const FIXED_INSTRUCTIONS = `너는 우주 개척 연대기 생성기다. 
 8. 비가역 결정은 직접 내리지 않고 선택지로 올린다. 행성 생물 접종, 대기 개조 착수, 다른 생명과의 접촉, 항성계 포기, 성간 개척선 발사가 여기에 속한다.
 
 [상태 규칙] 세계 설정에 다른 값이 있으면 그 값을 따른다.
-- 산업: 산업 설비 질량(industryT)은 자기 복제로 지수적으로 는다. 단계마다 보통의 배가 시간이 있고, [이번 구간]의 '산업 성장 기준'이 이번 구간 끝 설비·전력의 범위를 알려 준다. 그 범위를 따르고, 더 느리면 원인을 판정 실패 사건으로 쓴다.
+- 산업: 산업 설비 질량(industryT)은 자기 복제로 지수적으로 는다. 단계마다 보통의 배가 시간이 있고, [이번 구간]의 '산업 성장 기준'이 이번 구간 끝 설비·전력의 범위를 알려 준다. 그 범위를 따른다. 더 느리게 하려면 판정에 실패한 사건의 roll에 effect(대상 산업·전력·거점)를 적는다. effect 없이 느리게 쓰면 코드가 범위의 하한까지 키운다.
   · 아래 배가 시간은 케이론 기본값이다. 세계 설정의 derived.growth가 있으면 그 값을 따르고, 구간 지시의 '산업 성장 기준'이 최종이다.
   · 착륙 직후 부트스트랩: 70~130일
   · 행성 산업 확장기: 170~250일. 채굴 거리와 산업의 복잡도가 늘수록 길어진다.
@@ -34,6 +37,10 @@ export const FIXED_INSTRUCTIONS = `너는 우주 개척 연대기 생성기다. 
   · 동면자는 거주 용량과 생명유지가 허락하는 만큼만 깨운다. 동면 감소 = 해동 + 동면 중 사망.
   · 인공자궁 한 대는 0.75지구년에 한 명을 낳는다(세계 설정의 대수를 넘지 않는다).
   · 사고·질병 사망은 사건으로 기록한다.
+- 식량: 수요는 코드가 계산한다(깨어 있는 사람 × 1인당 연 소요, 동면자는 0). 너는 거점마다 식량 생산 foodProdTpy(t/년, 원료 질량)를 적는다. 식량 시설은 수경 농장, 지표 농지, 해양 양식, 합성 단백질 설비이며 늘리려면 전력·설비·일손이 든다.
+  · 비축(foodStockT)과 자급률(생산 ÷ 수요)은 코드가 계산하므로 쓰지 않는다. 자급률이 1보다 낮으면 비축을 쓰고, 비축이 바닥나면 코드가 자연 출생을 줄이고 영양 부족 사망을 더하며 사기(morale)를 낮춘다.
+  · 해동과 출생으로 깨어 있는 사람이 늘면 수요도 는다. 깨우기 전에 식량 시설을 늘린다.
+  · 자급률이 1보다 낮거나 비축이 1년분보다 적으면 그 원인과 대응(배급, 시설 확장, 해동 보류 등)을 사건이나 선택지로 쓴다.
 - 이동과 통신: 천체 사이 이동은 물리 참고표의 전이 시간보다 빠를 수 없다. 원거리 거점의 사건은 신호 지연만큼 늦게 알려진다.
 - 기술: 손실된 기술은 연구 판정에 성공해야 돌아온다. 새 기술도 연구 판정으로만 생긴다.
 - 사회: cohesion(결속)과 morale(사기)은 0~1이다. 사회 성향 4축(보존_확장, 신중_모험, 합의_위임, 인간_AI)은 -1~+1이며, 큰 사건과 선택이 축을 조금씩 움직인다.
@@ -44,6 +51,8 @@ export const FIXED_INSTRUCTIONS = `너는 우주 개척 연대기 생성기다. 
 - 주사위 값이 그 범주의 성공 기준보다 작으면 성공, 아니면 실패다.
 - 사건의 roll에 범주, 주사위 번호(die), 값(value), 결과(result)를 적는다. 판정이 없는 사건은 roll을 null로 둔다.
 - value는 구간 지시의 그 번호 값을 한 글자도 바꾸지 않고 옮긴다. 다른 번호의 값을 쓰지 않는다.
+- 판정에 실패해 손실이 생기면 roll에 effect를 적는다: {"target":"산업|전력|인구|식량|거점","size":"경미|중대|치명","site":"거점 id(대상이 거점일 때만)"}. 코드가 크기별 손실을 수치에 적용한다: ${effectRuleText()}. 문장의 손실 규모를 effect 크기와 맞춘다.
+- 손실이 없는 실패(지연, 무산, 갈등)에는 effect를 쓰지 않는다. 성공한 판정에도 쓰지 않는다. effect가 없는 실패는 성장을 늦추지 않는다.
 
 [구간 작성]
 - 이번 구간 지시의 시작일부터 종료일까지를 쓴다. 날짜는 AD "YYYY-MM-DD"로 쓰고 그 범위 안이어야 한다.
@@ -51,12 +60,12 @@ export const FIXED_INSTRUCTIONS = `너는 우주 개척 연대기 생성기다. 
 - 사건 kind는 다음 중 하나다: 사건, 결정, 추세, 탄생·사망, 지구 소식, 이정표.
 - 사건 문장은 연대기체로 쓴다. 사실과 수치를 먼저 쓰고 의미를 한 문장 덧붙인다. 한 사건에 1~3문장이다.
 - 같은 제목·같은 틀의 사건을 구간마다 반복하지 않는다. 탄생·사망 사건은 구간당 1건이고, 숫자는 이번 구간의 출생·성인식·노화 사망 합계와 맞춘다. '…에 도달' 사건은 이전에 쓰지 않은 새 이정표를 처음 넘는 때만 쓰고, 정기 보고처럼 매 구간 쓰지 않는다.
-- 산업 설비와 전력은 직전 구간 값의 절반 아래로 줄지 않는다. 줄이려면 실패한 판정의 재난 사건에 손실을 쓴다. 자릿수를 확인한다(1.3e13 다음에 1.8e12로 쓰지 않는다).
+- 산업 설비와 전력은 effect가 있는 실패 판정 없이 줄지 않는다. 자릿수를 확인한다(1.3e13 다음에 1.8e12로 쓰지 않는다).
 - 문장 속 수치는 사람이 읽는 표기로 쓴다. 1.6e13, 5×10^16 같은 과학 표기를 쓰지 않는다. 큰 수는 "16조", "5경 5000조", 전력은 "16 TW", "55 PW"처럼 쓴다. (JSON 숫자 필드에서만 e 표기를 쓸 수 있다.)
 - "…에 도달했다·넘어섰다·돌파했다"는 사건의 날짜는 그 수치가 실제로 그 값이 되는 날이어야 한다. 값이 구간 끝 상태에서야 그렇게 되는 일이면 사건을 구간 끝 가까이에 두고, 구간 중간에 쓸 거라면 state 줄이 그 날짜에 이미 그 값을 지나도록 facts에 값을 적는다.
 - 사건이 거점을 다루면 sites에 그 거점 id를, 대장의 인물을 다루면 people에 그 인물 id를 적는다. 상태나 대장에 없는 id를 쓰지 않는다.
 - 사건 문장에 상태의 수치(인구, 에너지, 드론 수, 대기 산소 등)를 쓰면 같은 값을 facts에 상태 경로와 함께 적는다. 값은 그 사건 날짜의 값이다.
-  쓸 수 있는 경로: population.adults, population.children, population.elderly, population.dormant, population.awake, vital.birthsWomb, vital.birthsNatural, vital.thawed, vital.deaths, energyW, productionTpy, industryOutTpy, industryT, drones, sites.<거점 id>.population, environment.<천체 id>.<항목>
+  쓸 수 있는 경로: population.adults, population.children, population.elderly, population.dormant, population.awake, vital.birthsWomb, vital.birthsNatural, vital.thawed, vital.deaths, energyW, productionTpy, industryOutTpy, industryT, drones, sites.<거점 id>.population, sites.<거점 id>.foodProdTpy, environment.<천체 id>.<항목>
 - environment에는 이번 구간에 바뀐 천체만 적는다. 바뀌려면 원인이 되는 사건이 있어야 한다.
 - 구간 끝에 다음 선택지를 하나 만든다. 결말 조건에 닿았으면 선택지 대신 ending 줄을 쓴다.
 
@@ -73,8 +82,8 @@ export const FIXED_INSTRUCTIONS = `너는 우주 개척 연대기 생성기다. 
 
 [상태 형식] state 줄은 구간 끝 상태 전체다.
 - population: adults(성인), children(아동), elderly(노년), dormant(동면) — 정수
-- vital: 도착 이후 누적값. birthsWomb(인공자궁 출생), birthsNatural(자연 출생), thawed(해동), deaths(사망, 노화 사망 포함). 줄어들 수 없다. deathsAging(노화 사망 누적)은 코드가 적으므로 쓰지 않는다.
-- sites: 모든 거점·시설. 각 항목: id, name, body(천체 id, 항성 둘레는 "star"), kind(거주지·기지·광산·발전소·정거장·조선소·공장·우주선·우주 거주지·우주 엘리베이터·다이슨 스웜), orbital(궤도 시설이면 true), feature(큰 소행성 id, 있을 때만), population, drones, energyProdW, energyUseW(W), resProdTpy, resUseTpy(자원 t/년), indOutTpy, indUseTpy(산업 생산물 t/년), industryT(설비 t), note(짧은 설명).
+- vital: 도착 이후 누적값. birthsWomb(인공자궁 출생), birthsNatural(자연 출생), thawed(해동), deaths(사망, 노화 사망 포함). 줄어들 수 없다. deathsAging(노화 사망 누적)과 deathsFamine(영양 부족 사망 누적)은 코드가 적으므로 쓰지 않는다.
+- sites: 모든 거점·시설. 각 항목: id, name, body(천체 id, 항성 둘레는 "star"), kind(거주지·기지·광산·발전소·정거장·조선소·공장·우주선·우주 거주지·우주 엘리베이터·다이슨 스웜), orbital(궤도 시설이면 true), feature(큰 소행성 id, 있을 때만), population, drones, energyProdW, energyUseW(W), resProdTpy, resUseTpy(자원 t/년), indOutTpy, indUseTpy(산업 생산물 t/년), industryT(설비 t), foodProdTpy(식량 생산 t/년, 식량 시설이 있는 거점만), note(짧은 설명).
   · 거점 인구의 합 = 성인+아동+노년. 거점 소비의 합은 생산의 합을 넘지 않는다.
   · 전체 합계(에너지·자원·산업·설비·드론)는 코드가 거점 값을 더해 구하므로 따로 쓰지 않는다.
 - energyUse, resourceUse, industryUse: 용도별 소비(용도 이름 → 값). 각 합은 거점 생산의 합을 넘지 않는다.
@@ -87,13 +96,18 @@ JSON Lines로만 쓴다. 한 줄에 객체 하나를 쓰고, 설명 문장이나
 순서: event 줄들 → state 줄 하나 → ledger 줄 하나 → choice 줄 하나(또는 ending 줄 하나).
 
 [출력 형식 예]
-{"type":"event","date":"2270-09-02","kind":"사건","title":"대플레어","text":"10³³ erg급 플레어가 궤도 모선 전자장비의 30%를 망가뜨렸다. 지표는 대기와 자기장 덕분에 무사했다.","sites":["mothership"],"people":[],"roll":null,"facts":[]}
-{"type":"event","date":"2270-10-20","kind":"결정","title":"차폐 기준 개정","text":"궤도 자산의 차폐 기준을 올렸다. 모선 수리는 넉 달이 걸린다.","roll":{"category":"유력","die":"R1","value":0.42,"result":"성공"},"facts":[]}
+{"type":"event","date":"2270-09-02","kind":"사건","title":"대플레어","text":"10³³ erg급 플레어가 궤도 모선 전자장비의 30%를 망가뜨렸다. 지표는 대기와 자기장 덕분에 무사했다.","sites":["mothership"],"people":[],"roll":{"category":"유력","die":"R1","value":0.81,"result":"실패","effect":{"target":"거점","size":"중대","site":"mothership"}},"facts":[]}
+{"type":"event","date":"2270-10-20","kind":"결정","title":"차폐 기준 개정","text":"궤도 자산의 차폐 기준을 올렸다. 모선 수리는 넉 달이 걸린다.","roll":{"category":"유력","die":"R2","value":0.42,"result":"성공"},"facts":[]}
 {"type":"event","date":"2271-03-01","kind":"추세","title":"설비의 복제","text":"정제 설비 복제가 이어져 산업 설비가 약 130일마다 두 배가 되었다. 깨어 있는 사람은 612명이 되었다.","roll":null,"facts":[{"path":"population.awake","value":612}]}
-{"type":"state","population":{"adults":580,"children":32,"elderly":0,"dormant":0},"vital":{"birthsWomb":32,"birthsNatural":0,"thawed":493,"deaths":9},"sites":[{"id":"chutter","name":"첫터","body":"saeter","kind":"거주지","population":606,"drones":2400,"energyProdW":3.0e8,"energyUseW":2.7e8,"resProdTpy":4.0e5,"resUseTpy":3.6e5,"indOutTpy":2.1e5,"indUseTpy":1.9e5,"industryT":1.8e5,"note":"첫 거주지"},{"id":"mothership","name":"씨앗호 모선","body":"saeter","kind":"우주선","orbital":true,"population":6,"drones":20,"energyProdW":1.0e6,"energyUseW":9.0e5,"resProdTpy":0,"resUseTpy":300,"indOutTpy":100,"indUseTpy":90,"industryT":150}],"energyUse":{"생명유지·생활":9.0e7,"제조":1.2e8,"채굴·정제":5.0e7},"resourceUse":{"제조 원료":2.0e5,"기반시설 건설":1.5e5},"industryUse":{"설비 복제":1.0e5,"기반시설 건설":8.0e4},"society":{"cohesion":0.8,"morale":0.7,"axes":{"보존_확장":0.2,"신중_모험":-0.3,"합의_위임":0.6,"인간_AI":-0.2}},"flows":[{"from":"mothership","to":"chutter","kind":"정보","scale":1}],"environment":{}}
+{"type":"state","population":{"adults":580,"children":32,"elderly":0,"dormant":0},"vital":{"birthsWomb":32,"birthsNatural":0,"thawed":493,"deaths":9},"sites":[{"id":"chutter","name":"첫터","body":"saeter","kind":"거주지","population":606,"drones":2400,"energyProdW":3.0e8,"energyUseW":2.7e8,"resProdTpy":4.0e5,"resUseTpy":3.6e5,"indOutTpy":2.1e5,"indUseTpy":1.9e5,"industryT":1.8e5,"foodProdTpy":290,"note":"첫 거주지"},{"id":"mothership","name":"씨앗호 모선","body":"saeter","kind":"우주선","orbital":true,"population":6,"drones":20,"energyProdW":1.0e6,"energyUseW":9.0e5,"resProdTpy":0,"resUseTpy":300,"indOutTpy":100,"indUseTpy":90,"industryT":150}],"energyUse":{"생명유지·생활":9.0e7,"제조":1.2e8,"채굴·정제":5.0e7},"resourceUse":{"제조 원료":2.0e5,"기반시설 건설":1.5e5},"industryUse":{"설비 복제":1.0e5,"기반시설 건설":8.0e4},"society":{"cohesion":0.8,"morale":0.7,"axes":{"보존_확장":0.2,"신중_모험":-0.3,"합의_위임":0.6,"인간_AI":-0.2}},"flows":[{"from":"mothership","to":"chutter","kind":"정보","scale":1}],"environment":{}}
 {"type":"ledger","add":[{"kind":"people","id":"p-hanseo","name":"한서","role":"초대 의장","status":"생존"}],"update":[],"remove":[]}
 {"type":"choice","weight":"중대","question":"인공자궁 출산을 얼마나 빠르게 늘릴 것인가?","options":[{"id":"A","label":"양육 비율 상한까지 바로 늘린다","hint":"인구 기반이 빨리 생기지만 성인의 양육 부담이 커진다","p":0.6,"axes":{"보존_확장":2,"신중_모험":1,"합의_위임":0,"인간_AI":0}},{"id":"B","label":"한 해 30명으로 천천히 늘린다","hint":"사회는 안정되지만 인구 정체가 길어진다","p":0.4,"axes":{"보존_확장":-1,"신중_모험":-1,"합의_위임":0,"인간_AI":0}}]}
 결말일 때 마지막 줄의 예: {"type":"ending","ending":"전멸","title":"마지막 겨울","text":"에필로그 2~4문장"}`;
+
+/** 0.3: 선택지 줄만 잘렸거나 빠졌을 때(로그: 서버 혼잡과 같은 구간에 choice JSON이 잘림). 출력이 짧아 싸다 */
+export function choiceRetryInstruction(errors: string[], optionN: number): string {
+  return `방금 출력에서 choice 줄이 없거나 잘렸다(${errors.join(' / ')}). 사건과 상태는 그대로 쓴다. 이번 구간 끝의 choice 줄 하나만 JSON 한 줄로 다시 내라. 선택안은 정확히 ${optionN}개다.`;
+}
 
 /** 규칙 위반으로 다시 요청할 때 붙이는 말 */
 export function retryInstruction(errors: string[]): string {

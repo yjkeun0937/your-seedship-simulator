@@ -23,7 +23,7 @@ import { StatsPanel } from './statsPanel';
 import { openSettings } from './settingsView';
 import { openLogViewer } from './logViewer';
 import { attachTip, hideTip } from './tooltip';
-import { dateDetail, droneDetail, energyDetail, industryDetail, populationDetail, resourceDetail } from './topDetails';
+import { dateDetail, droneDetail, energyDetail, foodDetail, industryDetail, populationDetail, resourceDetail } from './topDetails';
 import { openModal } from './modal';
 import type { GameSession } from '../engine/session';
 import { freeCallsLeft, loadAi, PROVIDERS } from '../ai/config';
@@ -128,6 +128,11 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
   const sumRes = h('span', { class: 'sum-item' });
   const sumInd = h('span', { class: 'sum-item' });
   const sumDrone = h('span', { class: 'sum-item' });
+  // 0.3: 식량은 평소 숨기고, 자급률이 1보다 낮거나 비축이 1년분보다 적으면 경고로 보인다
+  const sumFood = h('span', { class: 'sum-item' });
+  const foodBox = iconed('food', sumFood, () => foodDetail(tl.at(day)));
+  foodBox.classList.add('food-warn');
+  foodBox.hidden = true;
   // 0.2.2: 서기와 개척력 사이를 다른 항목 사이만큼 띄운다
   const dateBox = h('span', { class: 'sum date-sum' }, h('span', { class: 'sum-part' }, h('small', {}, 'AD'), sumAd), h('span', { class: 'sum-part' }, h('small', {}, '개척력'), sumColony));
   attachTip(dateBox, () => dateDetail(rec));
@@ -137,7 +142,8 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     iconed('energy', sumEnergy, () => energyDetail(tl.at(day))),
     iconed('resource', sumRes, () => resourceDetail(tl.at(day))),
     iconed('industry', sumInd, () => industryDetail(tl.at(day))),
-    iconed('drone', sumDrone, () => droneDetail(tl.at(day))));
+    iconed('drone', sumDrone, () => droneDetail(tl.at(day))),
+    foodBox);
 
   const speedBtns = new Map<Speed, HTMLButtonElement>();
   const timeBox = h('div', { class: 'time-buttons', role: 'group', 'aria-label': '재생 속도' });
@@ -398,7 +404,7 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     const icon = h('span', { class: 'ev-icon' });
     icon.innerHTML = iconSvg(EVENT_ICON[ev.kind], 16, EVENT_COLOR[ev.kind]);
     const roll = ev.roll
-      ? h('span', { class: `roll ${ev.roll.result === '성공' ? 'ok' : 'bad'}` }, `${ev.roll.category} · ${ev.roll.value.toFixed(2)} · ${ev.roll.result}`)
+      ? h('span', { class: `roll ${ev.roll.result === '성공' ? 'ok' : 'bad'}` }, `${ev.roll.category} · ${ev.roll.value.toFixed(2)} · ${ev.roll.result}${ev.roll.effect ? ` · ${ev.roll.effect.target === '거점' ? '거점' : ev.roll.effect.target} ${ev.roll.effect.size} 손실` : ''}`)
       : null;
     return h('article', { class: `event${fresh ? ' fresh' : ''}`, style: `--kind:${EVENT_COLOR[ev.kind]}` },
       h('div', { class: 'ev-head' }, icon, h('span', { class: 'ev-kind' }, ev.kind),
@@ -598,6 +604,13 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     sumRes.textContent = `${fmtKo(snap.productionTpy)} t/년`;
     sumInd.textContent = `${fmtKo(snap.industryOutTpy)} t/년`;
     sumDrone.textContent = fmtKo(snap.drones);
+    const f = snap.food;
+    const warn = !!f && f.demandTpy > 0 && (f.ratio < 1 || f.stockT < f.demandTpy);
+    foodBox.hidden = !warn;
+    if (warn && f) {
+      sumFood.textContent = f.shortage > 0 ? `부족 ${Math.round(f.shortage * 100)}%` : `자급 ${(f.ratio * 100).toFixed(0)}%`;
+      foodBox.classList.toggle('severe', f.shortage > 0);
+    }
     sys3d?.update(viewSnap(snap));
     segLabel.textContent = `구간 ${snap.segIndex + 1}/${rec.segments.length}${live && !rec.ending ? '+' : ''}`;
     scrubFill.style.width = `${(day / tl.endDay) * 100}%`;

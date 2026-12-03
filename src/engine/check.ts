@@ -6,8 +6,12 @@
 //   - fatal: 상태나 선택지 줄이 없는 등 코드가 고칠 수 없는 문제.
 // 두 번째도 errors가 남으면 repair=true로 다시 불러, 수치만 규칙 범위로 잘라 맞추고 문장은 그대로 쓴다.
 // (기획서 AI 생성 프롬프트 탭 8절. 숫자는 그 절의 규칙 번호)
+//
+// 0.3: 장부 숫자만의 문제(글과 무관한 것)는 처음부터 코드가 고치고 다시 요청하지 않는다(repairs에 남긴다).
+// 다시 요청은 글과 이어지는 위반(없는 거점·인물, 날짜를 읽을 수 없음, 빈 사건, 선택지 없음, 폐열 상한, 환경 facts)에만 쓴다.
+// 실패한 판정의 effect(퇴보 메커니즘)와 식량 수지도 여기서 수치에 적용한다.
 
-import type { AnchorKey, Anchor, BodyEnv, Choice, ChoiceOption, Ending, EventKind, Fact, GameEvent, Ledger, LedgerItem, PlayRecord, Segment, Site, SiteKind, State } from '../core/types';
+import type { AnchorKey, Anchor, BodyEnv, Choice, ChoiceOption, Effect, Ending, EventKind, Fact, GameEvent, Ledger, LedgerItem, PlayRecord, Segment, SegmentFood, Site, SiteKind, State } from '../core/types';
 import { STAR_BODY } from '../core/types';
 import { checkState, type Issue } from '../core/validate';
 import { DAYS_PER_YEAR, parseDate } from '../core/time';
@@ -16,6 +20,8 @@ import { CATEGORIES, thresholds, type Category } from './dice';
 import { applySegmentDemography, previewSegment } from '../core/demography';
 import { growthRef, heatCaps } from './growth';
 import { hasReachWord, plainNumbers, powerNumber, powersIn } from '../core/numtext';
+import { awakeOf, foodParams, foodStep, hasFood, sitesFood, type FoodStep } from '../core/food';
+import { biggest, collectEffects, foodLossFrac, LOSS, POP_LOSS, readEffect, type RawEffect } from './effects';
 import type { SegmentPlan } from './prompt';
 
 export interface CheckContext {
@@ -35,16 +41,24 @@ export interface CheckResult {
   errors: string[];
   warnings: string[];
   fatal: string[];
-  /** 코드가 고친 것(repair 모드) */
+  /** 코드가 고친 것(0.3부터 정상 경로에서도) */
   repairs: string[];
+  /** 0.3: errors가 모두 선택지 문제(choice 줄 없음·빈 선택안)인가. 그러면 choice 줄만 다시 요청한다 */
+  choiceOnly?: boolean;
 }
 
 const EVENT_KINDS: EventKind[] = ['사건', '결정', '추세', '탄생·사망', '지구 소식', '이정표'];
+/** 0.3: 자주 오는 다른 이름(로그: '판정') */
+const KIND_ALIAS: Record<string, EventKind> = { 판정: '사건', 사고: '사건', 재난: '사건', 발견: '사건', 결의: '결정', 표결: '결정', 마일스톤: '이정표', 탄생: '탄생·사망', 출생: '탄생·사망', 사망: '탄생·사망', 소식: '지구 소식', '지구소식': '지구 소식' };
 const SITE_KINDS: SiteKind[] = ['거주지', '기지', '광산', '발전소', '정거장', '조선소', '공장', '우주선', '우주 거주지', '우주 엘리베이터', '다이슨 스웜'];
 const WEIGHTS = ['사소', '중요', '중대', '비가역'] as const;
 const LEDGER_KINDS: (keyof Ledger)[] = ['groups', 'people', 'projects', 'tech_changes', 'threads'];
 const MAX_PEOPLE = 12;
 const MS_PER_DAY = 86_400_000;
+const ECON = ['energyProdW', 'energyUseW', 'resProdTpy', 'resUseTpy', 'indOutTpy', 'indUseTpy', 'industryT', 'drones'] as const;
+/** 설비 1톤당 전력 상한(W). 다이슨 스웜(얇은 집광막)은 빼고 센다 */
+const MAX_W_PER_T = 3000;
+const CHOICE_ERR = /^choice 줄이 없다|^선택지 질문이나 선택안 label이 비었다|^선택안이 \d+개다/;
 
 const num = (v: unknown, d = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
 const isNum = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
@@ -55,6 +69,7 @@ const numMap = (v: unknown): Record<string, number> => {
   return out;
 };
 const sum = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0);
+const fmt = (v: number) => (Math.abs(v) >= 1e6 ? v.toExponential(2) : String(Math.round(v * 100) / 100));
 
 export function emptyLedger(): Ledger {
   return { groups: [], people: [], projects: [], tech_changes: [], threads: [] };
@@ -73,6 +88,7 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
   const ledgerObj = objects.find((o) => o.type === 'ledger');
   const choiceObj = objects.find((o) => o.type === 'choice');
   const endingObj = objects.find((o) => o.type === 'ending');
+  const th = thresholds(rec.world?.conditions.D ?? 0);
 
   // ---------------------------------------------------------------- 대장
   const ledger = applyLedger(ctx.baseLedger, ledgerObj, errors, warnings, repair, fix);
@@ -86,10 +102,26 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
   const featureIds = new Set(rec.system.bodies.flatMap((b) => (b.features ?? []).map((f) => `${b.id}/${f.id}`)));
   const end = toState(stateObj, base, bodyIds, errors, warnings, repair, fix);
 
+  // 0.3: 실패한 판정의 효과(퇴보 메커니즘). 성패는 코드가 아는 주사위로 정한다.
+  const known0 = new Set([...base.sites.map((s) => s.id), ...end.sites.map((s) => s.id)]);
+  const raw = collectEffects(events, plan.dice, th);
+  for (const r of raw) {
+    if (r.effect.target === '거점' && (!r.effect.site || !known0.has(r.effect.site))) {
+      fix(`"${r.title}": effect 대상 거점 ${r.effect.site ?? '(없음)'}이 없어 산업 전체(${r.effect.size})로 본다`);
+      r.effect = { target: '산업', size: r.effect.size };
+    }
+    if (r.guessed) fix(`"${r.title}": 실패한 판정에 effect가 없어 문장으로 ${r.effect.target}·${r.effect.size}로 짐작했다`);
+  }
+  const eff = raw.map((r) => r.effect);
+
   const years = (plan.endDay - plan.startDay) / DAYS_PER_YEAR;
-  checkPopulation(ctx, end, years, errors, warnings, repair, fix);
+  const food = checkPopulation(ctx, end, years, eff, errors, warnings, repair, fix);
   checkIndustry(base, end, plan.endDay - plan.startDay, rec.world?.derived.initialDoublingDays ?? 70, errors, repair, fix);
   fitSitePopulation(end, warnings);
+
+  // ---------------------------------------------------------------- 산업 성장 기준(0.2.2)·실패 효과(0.3)·전력 비율
+  checkGrowth(ctx, end, eff, errors, warnings, repair, fix);
+  capPowerRatio(base, end, fix);
 
   // 기록 검산(합계·소비 ≤ 생산·거점 참조 등)
   let issues: Issue[] = [];
@@ -116,7 +148,7 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
   const known = new Set([...base.sites.map((s) => s.id), ...end.sites.map((s) => s.id)]);
   const peopleIds = new Set(ledger.people.map((p) => p.id));
   const evs: GameEvent[] = [];
-  const th = thresholds(rec.world?.conditions.D ?? 0);
+  const effByIndex = new Map<number, RawEffect>(raw.map((r) => [r.index, r]));
   events.forEach((o, k) => {
     const label = `사건 ${k + 1}(${str(o.title) || '제목 없음'})`;
     let day = dateToDay(rec.start.arrivalDate, str(o.date));
@@ -127,18 +159,22 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
       } else return void errors.push(`${label}: 날짜 "${str(o.date)}"를 읽을 수 없다(YYYY-MM-DD)`);
     }
     if (day < plan.startDay - 1 || day > plan.endDay + 1) {
-      if (repair) {
-        day = Math.max(plan.startDay, Math.min(plan.endDay, day));
-        fix(`${label}: 날짜를 구간 안으로`);
+      // 0.3: 구간 경계에서 두 달 안쪽으로 벗어난 날짜는 숫자만의 문제로 보고 잘라 맞춘다
+      const near = day >= plan.startDay - 62 && day <= plan.endDay + 62;
+      if (repair || near) {
+        fix(`${label}: 날짜 ${str(o.date)}를 구간 안으로`);
       } else return void errors.push(`${label}: 날짜 ${str(o.date)}가 구간 밖이다`);
     }
     day = Math.max(plan.startDay, Math.min(plan.endDay, day));
-    let kind = str(o.kind) as EventKind;
+    let kind = str(o.kind).trim() as EventKind;
     if (!EVENT_KINDS.includes(kind)) {
-      // 0.2.3a: 글자가 깨진 종류(예: "탄생·사궁과 보건 관리")는 제목과 문장으로 짐작해 고친다(다시 요청하지 않음)
-      const guess: EventKind = /출생|태어|출산|탄생|사망|노화|성인식|성년/.test(`${str(o.title)}${kind}`) ? '탄생·사망' : '사건';
-      fix(`${label}: 종류 "${kind}"를 "${guess}"로`);
-      kind = guess;
+      if (KIND_ALIAS[kind]) kind = KIND_ALIAS[kind];
+      else {
+        // 0.2.3a: 글자가 깨진 종류(예: "탄생·사궁과 보건 관리")는 제목과 문장으로 짐작해 고친다(다시 요청하지 않음)
+        const guess: EventKind = /출생|태어|출산|탄생|사망|노화|성인식|성년/.test(`${str(o.title)}${kind}`) ? '탄생·사망' : '사건';
+        fix(`${label}: 종류 "${kind}"를 "${guess}"로`);
+        kind = guess;
+      }
     }
     const title = plainNumbers(str(o.title).trim());
     const text = plainNumbers(str(o.text).trim());
@@ -163,11 +199,16 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
     }
     const okPeople = people.filter((p) => peopleIds.has(p));
     if (okPeople.length) ev.people = okPeople;
-    // 6. 주사위
+    // 6. 주사위(0.3: 값과 성패는 코드가 알고 있으므로 고치고 다시 요청하지 않는다)
     const r = o.roll as Record<string, unknown> | null | undefined;
     if (r && typeof r === 'object') {
-      const roll = checkRoll(r, plan.dice, th, label, errors, repair, fix);
-      if (roll) ev.roll = roll;
+      const roll = checkRoll(r, plan.dice, th, label, warnings, fix);
+      if (roll) {
+        const re = effByIndex.get(k);
+        if (roll.result === '실패' && re) roll.effect = re.effect;
+        else if (roll.result === '성공' && readEffect(r.effect)) warnings.push(`${label}: 성공한 판정의 effect는 쓰지 않는다`);
+        ev.roll = roll;
+      }
     }
     if (Array.isArray(o.facts)) {
       const facts: Fact[] = o.facts
@@ -188,9 +229,7 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
       fix('사건이 없어 추세 사건 하나를 넣었다');
     } else errors.push('사건이 하나도 없다(3~12개)');
   } else if (evs.length < 3 || evs.length > 12) warnings.push(`사건 수 ${evs.length}개(권장 3~12개)`);
-
-  // ---------------------------------------------------------------- 산업 성장 기준(0.2.2)
-  checkGrowth(ctx, end, evs, errors, warnings, repair, fix);
+  demoteRepeatedVital(evs, ctx.history, fix);
 
   // ---------------------------------------------------------------- 선택지·결말
   let ending: Ending | undefined;
@@ -217,12 +256,14 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
     model: '',
     ledger,
     dice: plan.dice,
+    ...(food ? { food } : {}),
   };
 
   // ---------------------------------------------------------------- facts (8, 10)
   checkFacts(segment, ctx, errors, warnings, repair, fix);
 
-  return { segment, ending, ledger, errors, warnings, fatal, repairs };
+  const choiceOnly = !repair && errors.length > 0 && errors.every((e) => CHOICE_ERR.test(e));
+  return { segment, ending, ledger, errors, warnings, fatal, repairs, ...(choiceOnly ? { choiceOnly } : {}) };
 }
 
 // ================================================================ 세부
@@ -235,6 +276,7 @@ export function dateToDay(arrival: string, date: string): number {
 }
 
 function toState(o: Record<string, unknown>, base: State, bodyIds: Set<string>, errors: string[], warnings: string[], repair: boolean, fix: (m: string) => void): State {
+  void repair;
   const pop = (o.population ?? {}) as Record<string, unknown>;
   const vital = (o.vital ?? {}) as Record<string, unknown>;
   const population = {
@@ -245,10 +287,8 @@ function toState(o: Record<string, unknown>, base: State, bodyIds: Set<string>, 
   };
   for (const k of Object.keys(population) as (keyof typeof population)[]) {
     if (population[k] < 0) {
-      if (repair) {
-        population[k] = 0;
-        fix(`population.${k} 음수를 0으로`);
-      } else errors.push(`population.${k}가 음수다`);
+      population[k] = 0;
+      fix(`population.${k} 음수를 0으로`);
     }
   }
   const v = {
@@ -257,12 +297,12 @@ function toState(o: Record<string, unknown>, base: State, bodyIds: Set<string>, 
     thawed: Math.round(num(vital.thawed, base.vital.thawed)),
     deaths: Math.round(num(vital.deaths, base.vital.deaths)),
   };
+  // 0.3: 누적값이 줄었거나 빠졌으면 앞 값으로(로그: thawed 120 → 100, birthsNatural 누락). 다시 요청하지 않는다
   for (const k of Object.keys(v) as (keyof typeof v)[]) {
+    if (!isNum(vital[k]) && !(typeof vital[k] === 'string' && isNum(Number(vital[k])))) fix(`vital.${k}가 빠져 앞 값 ${base.vital[k]}로 채웠다`);
     if (v[k] < base.vital[k]) {
-      if (repair) {
-        v[k] = base.vital[k];
-        fix(`vital.${k}가 줄어 앞 값으로`);
-      } else errors.push(`vital.${k}는 누적값인데 ${base.vital[k]}에서 ${v[k]}로 줄었다`);
+      fix(`vital.${k}는 누적값인데 ${base.vital[k]}에서 ${v[k]}로 줄어 앞 값으로 되돌렸다`);
+      v[k] = base.vital[k];
     }
   }
   const rawSites = Array.isArray(o.sites) ? (o.sites as Record<string, unknown>[]) : [];
@@ -294,6 +334,9 @@ function toState(o: Record<string, unknown>, base: State, bodyIds: Set<string>, 
       indUseTpy: Math.max(0, num(x.indUseTpy)),
       industryT: Math.max(0, num(x.industryT)),
     };
+    // 0.3: 식량 생산. 적지 않은 거점은 앞 값을 잇는다(선택 항목이라 약한 모델이 자주 빠뜨린다)
+    const fp = isNum(x.foodProdTpy) ? Math.max(0, x.foodProdTpy as number) : prev?.foodProdTpy;
+    if (fp !== undefined) s.foodProdTpy = fp;
     if (x.orbital === true || (x.orbital === undefined && prev?.orbital)) s.orbital = true;
     const feat = str(x.feature) || prev?.feature;
     if (feat) s.feature = feat;
@@ -306,8 +349,7 @@ function toState(o: Record<string, unknown>, base: State, bodyIds: Set<string>, 
   if (o.environment && typeof o.environment === 'object') {
     for (const [bid, e] of Object.entries(o.environment as Record<string, unknown>)) {
       if (!bodyIds.has(bid)) {
-        if (repair) fix(`environment의 없는 천체 ${bid}를 뺐다`);
-        else errors.push(`environment에 없는 천체 id ${bid}가 있다`);
+        fix(`environment의 없는 천체 ${bid}를 뺐다`);
         continue;
       }
       if (!e || typeof e !== 'object') continue;
@@ -321,8 +363,7 @@ function toState(o: Record<string, unknown>, base: State, bodyIds: Set<string>, 
   const soc = (o.society ?? {}) as Record<string, unknown>;
   const clamp01 = (x: number, k: string) => {
     if (x >= 0 && x <= 1) return x;
-    if (!repair) errors.push(`society.${k}는 0~1이어야 한다(${x})`);
-    else fix(`society.${k}를 0~1로`);
+    fix(`society.${k} ${x}를 0~1로`);
     return Math.max(0, Math.min(1, x));
   };
   const axes = soc.axes && typeof soc.axes === 'object' ? numMapSigned(soc.axes) : base.society.axes;
@@ -349,6 +390,8 @@ function toState(o: Record<string, unknown>, base: State, bodyIds: Set<string>, 
     flows,
     environment: env,
   };
+  // 0.3: 식량 비축은 코드가 계산한다(checkPopulation). 시작 상태에 비축이 있는 판만 식량을 다룬다
+  if (hasFood(base)) st.foodStockT = base.foodStockT;
   recomputeTotals(st);
   return st;
 }
@@ -367,14 +410,19 @@ export function recomputeTotals(st: State): void {
   st.industryOutTpy = s('indOutTpy');
   st.industryT = s('industryT');
   st.drones = Math.round(s('drones'));
+  if (st.foodStockT !== undefined || st.sites.some((x) => typeof x.foodProdTpy === 'number')) st.foodProdTpy = sitesFood(st);
 }
 
 /**
  * 4. 인구 규칙(0.2.1): 인공자궁 출산 상한, 해동·동면, 양육 비율.
  * 성인·아동·노년의 나눔과 노화 사망은 코드가 계산해 end에 덮어쓴다(core/demography).
+ * 0.3: 식량 수지(부족하면 자연 출생 감소·영양 부족 사망·사기 상한)와 인구 대상 실패 효과도 여기서 적용한다.
+ * 양육 비율 초과도 숫자만의 문제라 처음부터 코드가 출생을 줄인다(로그 2회).
  */
-function checkPopulation(ctx: CheckContext, end: State, years: number, errors: string[], warnings: string[], repair: boolean, fix: (m: string) => void): void {
+function checkPopulation(ctx: CheckContext, end: State, years: number, eff: Effect[], errors: string[], warnings: string[], repair: boolean, fix: (m: string) => void): SegmentFood | undefined {
   const { rec, base, plan } = ctx;
+  void errors;
+  void repair;
   const p = end.population;
   const wombs = rec.world?.ship.wombs ?? 40;
   const wombCap = Math.ceil((wombs * years) / 0.75 * 1.05) + 1;
@@ -387,10 +435,8 @@ function checkPopulation(ctx: CheckContext, end: State, years: number, errors: s
   // 해동과 동면: 동면 감소 = 해동 + 동면 중 사망
   const dThaw = end.vital.thawed - base.vital.thawed;
   if (dThaw > base.population.dormant) {
-    if (repair) {
-      end.vital.thawed = base.vital.thawed + base.population.dormant;
-      fix(`해동을 남은 동면 인원 ${base.population.dormant}명으로 줄였다`);
-    } else errors.push(`이번 구간 해동 ${dThaw}명이 시작 때 동면 인원 ${base.population.dormant}명보다 많다`);
+    end.vital.thawed = base.vital.thawed + base.population.dormant;
+    fix(`해동 ${dThaw}명을 남은 동면 인원 ${base.population.dormant}명으로 줄였다`);
   }
   const left = base.population.dormant - Math.min(base.population.dormant, end.vital.thawed - base.vital.thawed);
   const aiDeaths = end.vital.deaths - base.vital.deaths;
@@ -401,22 +447,64 @@ function checkPopulation(ctx: CheckContext, end: State, years: number, errors: s
     warnings.push(`동면이 해동보다 ${left - p.dormant}명 더 줄었는데 사망은 ${aiDeaths}명이라 동면을 ${left - aiDeaths}명으로 맞췄다`);
     p.dormant = left - aiDeaths;
   }
+
+  // 0.3: 식량 수지(먼저 AI가 적은 출생·해동·사망으로 구간 끝 인구를 어림한다)
+  const fp = foodParams(rec);
+  const foodOn = hasFood(base);
+  const awake0 = awakeOf(base);
+  const prod0 = base.foodProdTpy ?? sitesFood(base);
+  const prod1 = sitesFood(end);
+  const lossFrac = foodLossFrac(eff);
+  let est: FoodStep | null = null;
+  if (foodOn) {
+    const births = end.vital.birthsWomb + end.vital.birthsNatural - base.vital.birthsWomb - base.vital.birthsNatural;
+    const awake1 = Math.max(0, awake0 + births + (end.vital.thawed - base.vital.thawed) - aiDeaths);
+    est = foodStep(fp, awake0, awake1, prod0, prod1, base.foodStockT ?? 0, years, lossFrac);
+  }
+  const short = est?.shortage ?? 0;
+
   // 0.2.2: 자연 출생은 가임 여성 수에서 구한 기준의 0.5~1.5배 안으로 맞춘다(다시 요청하지 않는다)
+  // 0.3: 식량이 모자라면 기준이 (1 − 부족률)배로 준다. 맞춘 것은 경고가 아니라 코드 보정으로 남긴다.
   const ref = (plan.demo ?? previewSegment(rec, plan.index, plan.startDay, plan.endDay)).naturalBirths;
+  const refEff = ref * (1 - short);
   let raised = 0;
   if (ref >= 2) {
     const dNat = end.vital.birthsNatural - base.vital.birthsNatural;
-    const lo = Math.floor(ref * 0.5);
-    const hi = Math.ceil(ref * 1.5);
+    const lo = Math.floor(refEff * 0.5);
+    const hi = Math.ceil(refEff * 1.5);
+    const why = short > 0 ? `식량 부족 ${Math.round(short * 100)}%로 줄어든 기준(약 ${Math.round(refEff)}명)` : `기준(약 ${ref}명)`;
     if (dNat < lo) {
       raised = lo - dNat;
       end.vital.birthsNatural += raised;
-      warnings.push(`자연 출생 ${dNat}명이 기준(약 ${ref}명)의 절반보다 적어 ${lo}명으로 맞췄다`);
+      fix(`자연 출생 ${dNat}명이 ${why}의 절반보다 적어 ${lo}명으로 맞췄다`);
     } else if (dNat > hi) {
       end.vital.birthsNatural -= dNat - hi;
-      warnings.push(`자연 출생 ${dNat}명이 기준(약 ${ref}명)의 1.5배보다 많아 ${hi}명으로 맞췄다`);
+      fix(`자연 출생 ${dNat}명이 ${why}의 1.5배보다 많아 ${hi}명으로 맞췄다`);
     }
   }
+
+  // 0.3: 영양 부족 사망(코드). vital.deaths에 더하고 deathsFamine에 따로 남긴다
+  let famine = 0;
+  if (foodOn) {
+    famine = Math.min(awake0, Math.round(est!.famineDeaths));
+    if (famine > 0) {
+      end.vital.deaths += famine;
+      fix(`식량 부족 ${Math.round(short * 100)}%로 영양 부족 사망 ${famine}명을 더했다`);
+    }
+    end.vital.deathsFamine = (base.vital.deathsFamine ?? 0) + famine;
+  }
+
+  // 0.3: 인구 대상 실패 효과는 사고·질병 사망이 크기별 비율 이상이어야 한다
+  const ps = biggest(eff, '인구');
+  if (ps) {
+    const minD = Math.ceil(awake0 * POP_LOSS[ps][0]);
+    const other = end.vital.deaths - base.vital.deaths - famine;
+    if (other < minD) {
+      end.vital.deaths += minD - other;
+      fix(`실패한 판정의 인구 손실(${ps})에 맞게 이번 구간 사망을 ${other}명에서 ${minD}명으로 늘렸다`);
+    }
+  }
+
   // 연령 계산
   const written = { ...p };
   let demo = applySegmentDemography(rec, plan.index, base, end, plan.startDay, plan.endDay);
@@ -430,26 +518,52 @@ function checkPopulation(ctx: CheckContext, end: State, years: number, errors: s
   }
   const awakeWritten = written.adults + written.children + written.elderly;
   const awake = p.adults + p.children + p.elderly;
-  if (Math.abs(awakeWritten - awake) > Math.max(5, awake * 0.05)) warnings.push(`AI가 적은 깨어 있는 인구 ${awakeWritten}명을 코드 계산 ${awake}명으로 바꿨다`);
-  // 양육 비율: 아동은 (성인 + 노년) × 2를 넘지 못한다
+  // 0.3: 코드 계산 인구로 바꾼 값을 로그에 남긴다(로그 구간 9의 아동 출렁임은 값이 없어 원인을 확인하지 못했다)
+  if (['adults', 'children', 'elderly'].some((k) => Math.abs(written[k as 'adults'] - p[k as 'adults']) > Math.max(5, p[k as 'adults'] * 0.05))) {
+    fix(`인구 나눔을 코드 계산으로: 성인 ${written.adults}→${p.adults}, 아동 ${written.children}→${p.children}, 노년 ${written.elderly}→${p.elderly}(깨어 있는 ${awakeWritten}→${awake})`);
+  }
+  // 아동 감소가 성인식·사망으로 설명되는지 본다(코드 계산이라 오류가 아니라 진단 경고)
+  const dropC = base.population.children - p.children;
+  const births = end.vital.birthsWomb + end.vital.birthsNatural - base.vital.birthsWomb - base.vital.birthsNatural;
+  if (dropC > 0 && dropC > demo.preview.toAdult + (end.vital.deaths - base.vital.deaths) + 5 - births) {
+    warnings.push(`아동이 ${base.population.children}→${p.children}명으로 줄었는데 성인식 약 ${demo.preview.toAdult}명·사망으로 설명되지 않는다`);
+  }
+  // 양육 비율: 아동은 (성인 + 노년) × 2를 넘지 못한다. 0.3: 처음부터 코드가 출생을 줄인다(자연 출생 먼저)
   const ratio = rec.world?.derived.childRatioCap ?? 2;
   const cap = ratio * (p.adults + p.elderly);
   if (p.children > cap + 0.5) {
-    const births = end.vital.birthsWomb + end.vital.birthsNatural - base.vital.birthsWomb - base.vital.birthsNatural;
-    // 아동 1명을 줄이면 상한 계산의 성인 수는 그대로이므로 넘친 만큼 출생을 줄인다
     const over = Math.min(births, Math.ceil(p.children - cap));
-    if (repair && over > 0) {
+    if (over > 0) {
       end.vital.deaths -= demo.agingDeaths; // 노화 사망을 되돌리고 다시 계산한다
-      const fromWomb = Math.min(over, end.vital.birthsWomb - base.vital.birthsWomb);
-      end.vital.birthsWomb -= fromWomb;
-      end.vital.birthsNatural -= over - fromWomb;
+      const fromNat = Math.min(over, end.vital.birthsNatural - base.vital.birthsNatural);
+      end.vital.birthsNatural -= fromNat;
+      end.vital.birthsWomb -= over - fromNat;
       demo = applySegmentDemography(rec, plan.index, base, end, plan.startDay, plan.endDay);
-      fix(`양육 비율 상한에 맞게 이번 구간 출생을 ${over}명 줄였다`);
-    } else if (!repair) {
-      errors.push(`아동이 ${p.children}명이 되어 양육 비율 상한((성인 ${p.adults} + 노년 ${p.elderly}) × ${ratio} = ${Math.floor(cap)}명)을 넘는다. 이번 구간 출생을 약 ${over}명 줄여야 한다`);
+      fix(`양육 비율 상한((성인 + 노년) × ${ratio})에 맞게 이번 구간 출생을 ${over}명 줄였다`);
+      if (over > Math.max(10, births * 0.2)) warnings.push(`출생을 ${births}명에서 ${births - over}명으로 크게 줄여 사건 문장의 출생 수와 어긋날 수 있다`);
     }
   }
+
+  if (!foodOn) return undefined;
+  // 0.3: 연령 계산이 끝난 인구로 식량 수지를 다시 계산해 비축을 정한다
+  const fin = foodStep(fp, awake0, awakeOf(end), prod0, prod1, base.foodStockT ?? 0, years, lossFrac);
+  end.foodStockT = Math.round(fin.stock1 * 10) / 10;
+  end.foodProdTpy = prod1;
+  if (fin.lostT > 0) fix(`실패한 판정의 식량 손실로 수확 ${Math.round(fin.lostT)} t(${Math.round(lossFrac * 100)}%)을 잃었다`);
+  // 부족이 이어지면 사기가 떨어진다: 사기 상한 = 시작 사기 − 0.3 × 부족률
+  if (short > 0) {
+    const maxMorale = Math.max(0, base.society.morale - 0.3 * short);
+    if (end.society.morale > maxMorale + 1e-9) {
+      fix(`식량 부족 ${Math.round(short * 100)}%로 사기를 ${end.society.morale.toFixed(2)}에서 ${maxMorale.toFixed(2)}로 낮췄다`);
+      end.society.morale = Math.round(maxMorale * 100) / 100;
+    }
+  }
+  const demand1 = awakeOf(end) * fp.perCapitaTpy;
+  if (prod1 > demand1 * 30 && prod1 > 1000) warnings.push(`식량 생산 ${fmt(prod1)} t/년이 수요 ${fmt(demand1)} t/년의 30배가 넘는다`);
+  return { demandTpy: round2(fin.demandAvg), prodTpy: round2(fin.prodAvg), shortage: Math.round(short * 1000) / 1000, famineDeaths: famine, lostT: Math.round(fin.lostT) };
 }
+
+const round2 = (v: number) => (Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 100) / 100);
 
 /** 5. 산업 배가 시간 하한(70일) */
 function checkIndustry(base: State, end: State, days: number, minDoubling: number, errors: string[], repair: boolean, fix: (m: string) => void): void {
@@ -467,67 +581,135 @@ function checkIndustry(base: State, end: State, days: number, minDoubling: numbe
 }
 
 /**
- * 0.2.2: 산업 성장 기준. 설비가 기대(단계별 배가 시간의 긴 쪽 × 2)보다 느리게 늘었는데
- * 실패한 판정이 하나도 없으면 규칙 위반으로 본다. repair 모드에서는 거점 경제 수치를 같은 배율로 키운다.
- * 전력이 설비 1톤당 0.3~3 kW를 벗어나면 경고만 남긴다.
+ * 0.2.2: 산업 성장 기준. 0.3: 실패한 판정의 효과(퇴보 메커니즘)를 함께 적용한다.
+ *   - 산업 효과가 없으면 설비는 기대의 가장 느린 값(minRatio) 아래로 늘 수 없다. 느리면 코드가 그 값까지 키운다
+ *     (0.2.4까지는 규칙 위반으로 다시 요청했지만, 약한 모델은 다시 요청해도 따르지 못했다. 로그 4회).
+ *   - 산업 효과가 있으면 끝 값을 [가장 느린 기대 × (1 − 최대 손실), 가장 빠른 기대 × (1 − 최소 손실)] 안으로 맞춘다.
+ *   - 거점 효과는 그 거점의 설비·전력에 같은 범위를 적용하고, 전체 하한을 그 거점 몫만큼 내린다.
+ *   - 전력 효과가 없으면 전력은 직전의 절반 아래로 줄지 않는다(0.2.4의 자릿수 실수 방지).
+ * 한 천체 지표 거점의 전력 합이 폐열 상한을 넘는 것은 글(거점 배치)과 이어지므로 규칙 위반으로 다시 요청한다.
  */
-const LOSS_WORDS = /손실|파괴|붕괴|소실|상실|잃|유실|피해|폭발|전소|마비|궤멸|무너|침몰|추락|폐쇄|가동 중단|잿더미/;
+function scaleSites(sites: Site[], keys: readonly (typeof ECON)[number][], f: number): void {
+  for (const x of sites) {
+    for (const k of keys) x[k] *= f;
+    x.drones = Math.round(x.drones);
+  }
+}
 
-function checkGrowth(ctx: CheckContext, end: State, evs: GameEvent[], errors: string[], warnings: string[], repair: boolean, fix: (m: string) => void): void {
+function checkGrowth(ctx: CheckContext, end: State, eff: Effect[], errors: string[], warnings: string[], repair: boolean, fix: (m: string) => void): void {
   const { rec, base, plan } = ctx;
-  if (base.industryT <= 0) return;
-  const g = plan.growth ?? growthRef(rec, base, plan.startDay, plan.endDay);
-  const days = plan.endDay - plan.startDay;
-  const ratio = end.industryT / base.industryT;
-  if (ratio < g.minRatio) {
-    const dbl = ratio > 1 ? Math.round((days * Math.LN2) / Math.log(ratio)) : Infinity;
-    const failed = evs.some((e) => e.roll?.result === '실패');
-    const msg = `산업 설비가 ${ratio.toFixed(2)}배로만 늘었다(배가 시간 ${Number.isFinite(dbl) ? `약 ${dbl}일` : '없음'}). 지금은 '${g.phase}'라 배가 시간 ${g.doubling[0]}~${g.doubling[1]}일이 보통이다. 구간 끝 industryT를 ${Math.round(g.industryT[0])}~${Math.round(g.industryT[1])} t로 쓰고 거점 생산·소비·전력도 맞춰 키우거나, 느린 원인을 판정 실패 사건으로 쓴다`;
-    if (failed) warnings.push(`산업 성장이 기준보다 느리다(${ratio.toFixed(2)}배). 실패한 판정이 있어 그대로 둔다`);
-    else if (repair) {
-      const f = (base.industryT * g.minRatio) / end.industryT;
-      for (const x of end.sites) {
-        for (const k of ['energyProdW', 'energyUseW', 'resProdTpy', 'resUseTpy', 'indOutTpy', 'indUseTpy', 'industryT', 'drones'] as const) x[k] *= f;
-        x.drones = Math.round(x.drones);
-      }
+  /** 코드가 하한까지 키운 배율(지표 전력의 폐열 상한 판단에 쓴다) */
+  let raisedBy = 1;
+  if (base.industryT > 0) {
+    const g = plan.growth ?? growthRef(rec, base, plan.startDay, plan.endDay);
+    const L = g.minRatio;
+    const H = g.industryT[1] / Math.max(1, base.industryT);
+    const E_KEYS = ['energyProdW', 'energyUseW'] as const;
+    const scaleAll = (f: number) => {
+      scaleSites(end.sites, ECON, f);
       for (const m of [end.energyUse, end.resourceUse, end.industryUse]) for (const k of Object.keys(m)) m[k] *= f;
       recomputeTotals(end);
-      fix(`산업 성장을 기준의 가장 느린 값(${g.minRatio.toFixed(2)}배)으로 키웠다`);
-    } else errors.push(msg);
-  }
-  // 0.2.3a: 설비·전력이 절반 아래로 줄면 자릿수 실수일 수 있다. 로그에서 설비가 1.3e13 → 1.8e12 t로 줄었는데
-  // 같은 구간의 실패한 판정 하나 때문에 그대로 통과했다. 줄어든 원인(실패한 판정 + 손실 서술)이 없으면 규칙 위반.
-  const eRatio = base.energyW > 0 ? end.energyW / base.energyW : 1;
-  if (ratio < 0.5 || eRatio < 0.5) {
-    const loss = evs.some((e) => e.roll?.result === '실패' && LOSS_WORDS.test(`${e.title}${e.text}`));
-    if (!loss) {
-      const msg = `설비가 ${ratio.toFixed(2)}배, 전력이 ${eRatio.toFixed(2)}배로 절반 아래로 줄었다. 자릿수 실수가 아닌지 확인하라(전 구간 industryT ${base.industryT.toExponential(2)} t, 전력 ${base.energyW.toExponential(2)} W). 정말 큰 재난이면 실패한 판정 사건으로 손실을 쓴다`;
-      if (repair) {
-        const fi = ratio < 0.5 ? (base.industryT * 0.5) / Math.max(end.industryT, 1) : 1;
-        const fe = eRatio < 0.5 ? (base.energyW * 0.5) / Math.max(end.energyW, 1) : 1;
-        for (const x of end.sites) {
-          for (const k of ['resProdTpy', 'resUseTpy', 'indOutTpy', 'indUseTpy', 'industryT', 'drones'] as const) x[k] *= fi;
-          for (const k of ['energyProdW', 'energyUseW'] as const) x[k] *= fe;
-          x.drones = Math.round(x.drones);
-        }
-        for (const m of [end.resourceUse, end.industryUse]) for (const k of Object.keys(m)) m[k] *= fi;
-        for (const k of Object.keys(end.energyUse)) end.energyUse[k] *= fe;
+    };
+    const scaleEnergy = (f: number) => {
+      scaleSites(end.sites, E_KEYS, f);
+      for (const k of Object.keys(end.energyUse)) end.energyUse[k] *= f;
+      recomputeTotals(end);
+    };
+    // 산업
+    const iSize = biggest(eff, '산업');
+    let floorI = iSize ? L * (1 - LOSS[iSize][1]) : L;
+    const ceilI = iSize ? H * (1 - LOSS[iSize][0]) : Infinity;
+    const siteEff = eff.filter((e) => e.target === '거점' && e.site);
+    for (const e of siteEff) {
+      const bs = base.sites.find((x) => x.id === e.site);
+      const w = bs ? bs.industryT / base.industryT : 0;
+      floorI *= 1 - w * LOSS[e.size][1];
+    }
+    const ratio = end.industryT / base.industryT;
+    if (ratio < floorI) {
+      raisedBy = floorI / Math.max(ratio, 1e-12);
+      scaleAll(raisedBy);
+      const dbl = ratio > 1 ? `배가 시간 약 ${Math.round(((plan.endDay - plan.startDay) * Math.LN2) / Math.log(ratio))}일` : '늘지 않음';
+      fix(iSize || siteEff.length
+        ? `산업 설비 ${ratio.toFixed(2)}배를 실패 효과(${iSize ?? '거점'})의 최대 손실을 반영한 하한 ${floorI.toFixed(2)}배로 키웠다`
+        : `산업 설비가 ${ratio.toFixed(2)}배(${dbl})로 '${g.phase}' 기준의 가장 느린 값보다 느려 ${floorI.toFixed(2)}배로 키웠다(산업·전력 effect가 있는 실패 판정만 성장을 늦춘다)`);
+    } else if (ratio > ceilI) {
+      scaleAll(ceilI / ratio);
+      fix(`산업 설비 ${ratio.toFixed(2)}배를 실패 효과(산업 ${iSize})의 최소 손실 ${Math.round(LOSS[iSize!][0] * 100)}%가 드러나도록 ${ceilI.toFixed(2)}배로 줄였다`);
+    }
+    // 거점: 그 거점의 설비·전력 상한
+    for (const e of siteEff) {
+      const bs = base.sites.find((x) => x.id === e.site);
+      const es = end.sites.find((x) => x.id === e.site);
+      if (!bs || !es || bs.industryT <= 0) continue;
+      const cap = bs.industryT * H * (1 - LOSS[e.size][0]);
+      if (es.industryT > cap) {
+        const f = cap / es.industryT;
+        scaleSites([es], ECON, f);
         recomputeTotals(end);
-        fix('손실 근거 없이 절반 아래로 줄어든 설비·전력을 직전의 절반으로 되돌렸다');
-      } else errors.push(msg);
+        fix(`거점 ${es.id}의 설비를 실패 효과(${e.size}) 손실이 드러나도록 ${f.toFixed(2)}배로 줄였다`);
+      }
+    }
+    // 전력
+    const eSize = biggest(eff, '전력');
+    if (base.energyW > 0) {
+      const eRatio = end.energyW / base.energyW;
+      const floorE = eSize ? L * (1 - LOSS[eSize][1]) : 0.5;
+      const ceilE = eSize ? H * (1 - LOSS[eSize][0]) : Infinity;
+      if (eRatio < floorE) {
+        raisedBy = Math.max(raisedBy, floorE / Math.max(eRatio, 1e-12));
+        scaleEnergy(floorE / Math.max(eRatio, 1e-12));
+        fix(eSize
+          ? `전력 ${eRatio.toFixed(2)}배를 실패 효과(전력 ${eSize})의 하한 ${floorE.toFixed(2)}배로 키웠다`
+          : `전력 실패 효과 없이 직전의 ${eRatio.toFixed(2)}배로 줄어(자릿수 실수일 수 있다) 직전의 절반으로 되돌렸다`);
+      } else if (eRatio > ceilE) {
+        scaleEnergy(ceilE / eRatio);
+        fix(`전력 ${eRatio.toFixed(2)}배를 실패 효과(전력 ${eSize})의 손실이 드러나도록 ${ceilE.toFixed(2)}배로 줄였다`);
+      }
     }
   }
   // 한 천체 지표 거점의 전력 합은 폐열 상한을 넘지 못한다
   for (const [body, cap] of heatCaps(rec)) {
-    const e = end.sites.filter((x) => x.body === body && !x.orbital).reduce((a, x) => a + x.energyProdW, 0);
+    const surf = end.sites.filter((x) => x.body === body && !x.orbital);
+    let e = surf.reduce((a, x) => a + x.energyProdW, 0);
+    // 코드가 하한까지 키운 탓에 넘었다면(AI가 쓴 값은 넘지 않았다) 코드가 지표 전력을 상한 안으로 되돌린다
+    if (e > cap * 1.05 && raisedBy > 1 && e / raisedBy <= cap * 1.05) {
+      const f = (cap * 0.98) / e;
+      scaleSites(surf, ['energyProdW', 'energyUseW'], f);
+      recomputeTotals(end);
+      fix(`하한까지 키운 탓에 ${body} 지표 전력이 폐열 상한을 넘어 지표 거점 전력을 ${f.toFixed(2)}배로 줄였다`);
+      e = surf.reduce((a, x) => a + x.energyProdW, 0);
+    }
     if (e > cap * 1.05) {
       const msg = `${body} 지표 거점의 전력 합 ${e.toExponential(2)} W가 폐열 상한 ${cap.toExponential(2)} W를 넘는다. 늘어난 산업은 궤도(orbital) 거점이나 다른 천체 거점에 둔다`;
       if (repair) warnings.push(msg);
       else errors.push(msg);
     }
   }
-  const kwPerT = end.energyW / Math.max(1, end.industryT) / 1000;
-  if (end.industryT > 0 && (kwPerT < 0.3 || kwPerT > 3)) warnings.push(`전력이 설비 1톤당 ${kwPerT.toFixed(2)} kW다(보통 약 1 kW)`);
+}
+
+/**
+ * 0.3: 설비 1톤당 전력이 3 kW를 넘으면 전력을 상한으로 줄인다(로그: 구간 9에서 전력만 240배, 9.7 kW/t).
+ * 다이슨 스웜은 얇은 집광막이라 빼고 센다. 직전 전력의 절반 아래로는 줄이지 않는다.
+ */
+function capPowerRatio(base: State, end: State, fix: (m: string) => void): void {
+  const ss = end.sites.filter((x) => x.kind !== '다이슨 스웜');
+  const it = ss.reduce((a, x) => a + x.industryT, 0);
+  const e = ss.reduce((a, x) => a + x.energyProdW, 0);
+  if (it <= 0 || e <= 0) return;
+  const e0 = base.sites.filter((x) => x.kind !== '다이슨 스웜').reduce((a, x) => a + x.energyProdW, 0);
+  const max = Math.max(it * MAX_W_PER_T, e0 * 0.5);
+  if (e <= max * 1.02) return;
+  const f = max / e;
+  const total0 = end.energyW;
+  for (const x of ss) {
+    x.energyProdW *= f;
+    x.energyUseW *= f;
+  }
+  recomputeTotals(end);
+  const g = end.energyW / Math.max(total0, 1e-12);
+  for (const k of Object.keys(end.energyUse)) end.energyUse[k] *= g;
+  fix(`전력이 설비 1톤당 ${(e / it / 1000).toFixed(1)} kW라 ${MAX_W_PER_T / 1000} kW 상한에 맞게 ${f.toFixed(2)}배로 줄였다`);
 }
 
 /** repair 모드: 소비가 생산을 넘거나 없는 천체·흐름을 가리키는 것을 고친다 */
@@ -591,44 +773,49 @@ function fitSitePopulation(st: State, warnings: string[]): void {
   void warnings; // 거점 인구는 코드가 계산한 인구에 맞추므로 경고하지 않는다
 }
 
-function checkRoll(r: Record<string, unknown>, dice: number[], th: Record<Category, number>, label: string, errors: string[], repair: boolean, fix: (m: string) => void): GameEvent['roll'] | null {
-  let category = str(r.category) as Category;
+/**
+ * 6. 주사위. 0.3: 값과 성패는 코드가 알고 있으므로 AI가 잘못 옮겨도 다시 요청하지 않고 코드 값으로 덮어쓴다.
+ * 성패를 반대로 적었으면 문장과 어긋날 수 있어 경고도 남긴다(로그: R값 0.81을 거의확실 0.95의 실패로 적음).
+ */
+function checkRoll(r: Record<string, unknown>, dice: number[], th: Record<Category, number>, label: string, warnings: string[], fix: (m: string) => void): GameEvent['roll'] | null {
+  let category = str(r.category).trim() as Category;
   if (!CATEGORIES.includes(category)) {
-    if (repair) {
-      fix(`${label}: 판정 범주 "${category}"를 "반반"으로`);
-      category = '반반';
-    } else {
-      errors.push(`${label}: 판정 범주 "${str(r.category)}"는 없다(거의확실·유력·반반·희박·기적)`);
-      return null;
-    }
+    fix(`${label}: 판정 범주 "${category}"를 "반반"으로`);
+    category = '반반';
   }
-  const m = /^R(\d+)$/.exec(str(r.die));
-  let value = num(r.value, NaN);
+  const m = /^R(\d+)$/.exec(str(r.die).trim());
+  const value = num(r.value, NaN);
   let die = m ? Number(m[1]) : NaN;
   if (!(die >= 1 && die <= dice.length)) {
     // 주사위 번호가 없으면 값으로 찾는다
     const idx = dice.findIndex((d) => Math.abs(d - value) < 0.006);
-    if (idx >= 0) die = idx + 1;
-    else if (repair) {
-      die = 1;
-      fix(`${label}: 주사위 번호가 없어 R1로`);
-    } else {
-      errors.push(`${label}: 주사위 번호(die)가 없거나 목록에 없다`);
-      return null;
-    }
+    die = idx >= 0 ? idx + 1 : 1;
+    fix(`${label}: 주사위 번호 "${str(r.die)}"를 R${die}로`);
   }
-  if (!(Math.abs(dice[die - 1] - value) < 0.006)) {
-    if (!repair) errors.push(`${label}: R${die}의 값은 ${dice[die - 1].toFixed(2)}인데 ${Number.isFinite(value) ? value : '없음'}으로 적었다`);
-    else fix(`${label}: 주사위 값을 R${die}=${dice[die - 1].toFixed(2)}로`);
-    value = dice[die - 1];
-  }
-  const should: '성공' | '실패' = value < th[category] ? '성공' : '실패';
+  const v = dice[die - 1];
+  if (!(Math.abs(v - value) < 0.006)) fix(`${label}: R${die} 값 ${Number.isFinite(value) ? value : '없음'}을 코드 값 ${v.toFixed(2)}로`);
+  const should: '성공' | '실패' = v < th[category] ? '성공' : '실패';
   const said = str(r.result);
   if (said !== should) {
-    if (!repair) errors.push(`${label}: ${category}(기준 ${th[category]})에 주사위 ${value.toFixed(2)}이면 "${should}"인데 "${said}"로 적었다`);
-    else fix(`${label}: 판정 결과를 "${should}"로`);
+    fix(`${label}: ${category}(기준 ${th[category]})에 주사위 ${v.toFixed(2)}이면 "${should}"라 "${said}"를 고쳤다`);
+    warnings.push(`${label}: 판정 결과를 "${said}"로 적었는데 코드 판정은 "${should}"다. 문장과 어긋날 수 있다`);
   }
-  return { category, value: dice[die - 1], result: should, die: `R${die}` };
+  return { category, value: v, result: should, die: `R${die}` };
+}
+
+/**
+ * 0.3: 탄생·사망 사건이 앞 두 구간과 같은 제목이면 '추세'로 낮춘다
+ * (로그: '인공자궁 출생과 노화 사망' 20건 중 11번. 이벤트 바에서 새 사건처럼 깜빡이지 않게 한다).
+ */
+function demoteRepeatedVital(evs: GameEvent[], history: Segment[], fix: (m: string) => void): void {
+  const norm = (t: string) => t.replace(/[\d,.\s·~()]/g, '');
+  const prev = new Set(history.slice(-2).flatMap((sg) => sg.events.filter((e) => e.kind === '탄생·사망' || e.kind === '추세').map((e) => norm(e.title))));
+  for (const e of evs) {
+    if (e.kind === '탄생·사망' && prev.has(norm(e.title))) {
+      e.kind = '추세';
+      fix(`"${e.title}": 앞 구간과 같은 제목의 탄생·사망 사건이라 '추세'로 낮췄다`);
+    }
+  }
 }
 
 function toChoice(o: Record<string, unknown>, optionCount: '2' | '2-3', want: 2 | 3 | undefined, errors: string[], warnings: string[], repair: boolean, fix: (m: string) => void): Choice | undefined {
@@ -656,6 +843,12 @@ function toChoice(o: Record<string, unknown>, optionCount: '2' | '2-3', want: 2 
     fix('비어 있는 선택안을 뺐다');
   }
   const allowed = optionCount === '2' ? [2] : [2, 3];
+  const maxN = optionCount === '2' ? 2 : 3;
+  if (options.length > maxN) {
+    // 0.3: 많이 쓴 것은 코드가 줄인다(다시 요청하지 않는다)
+    fix(`선택안 ${options.length}개를 ${maxN}개로 줄였다`);
+    options = options.slice(0, maxN);
+  }
   if (!allowed.includes(options.length)) {
     if (!repair) errors.push(`선택안이 ${options.length}개다(${optionCount === '2' ? '정확히 2개' : '2~3개'}여야 한다)`);
     else {
@@ -768,7 +961,8 @@ function applyLedger(base: Ledger, o: Record<string, unknown> | undefined, error
 // ---------------------------------------------------------------- facts
 
 // 성인·아동·노년·깨어 있는 인구·사망은 코드가 계산하므로 기준점으로 쓰지 않고 경고만 남긴다(0.2.1)
-const CODE_PATHS = ['population.adults', 'population.children', 'population.elderly', 'population.awake', 'vital.deaths'];
+// 0.3: 식량 비축·생산 합·자급률도 코드가 계산한다
+const CODE_PATHS = ['population.adults', 'population.children', 'population.elderly', 'population.awake', 'vital.deaths', 'foodStockT', 'foodProdTpy', 'food.stockT', 'food.prodTpy', 'food.selfSufficiency'];
 const ANCHORABLE: AnchorKey[] = ['population.dormant', 'energyW', 'productionTpy', 'industryOutTpy', 'industryT', 'drones'];
 
 function checkFacts(seg: Segment, ctx: CheckContext, errors: string[], warnings: string[], repair: boolean, fix: (m: string) => void): void {
@@ -826,6 +1020,11 @@ function checkFacts(seg: Segment, ctx: CheckContext, errors: string[], warnings:
         anchors.push({ day: e.day, key, value: f.value });
         continue; // 작은 차이: 보간 기준점으로 맞춘다
       }
+      // 0.3: 큰 차이도 다시 요청하지 않고, 구간 시작~끝 범위로 잘라 기준점으로 맞춘다(로그: 재요청 원인 1위)
+      const clamped = Math.max(Math.min(va, vb), Math.min(Math.max(va, vb), f.value));
+      if (!(Math.abs(clamped - got) / Math.max(Math.abs(got), 1) <= 0.02)) anchors.push({ day: e.day, key, value: clamped });
+      fix(`"${e.title}"의 ${f.path}=${round(f.value)}가 구간 범위(${round(Math.min(va, vb))}~${round(Math.max(va, vb))}) 밖이라 ${round(clamped)}로 잘라 기준점을 두었다`);
+      continue;
     } else if (relocate(e, f)) {
       continue;
     } else if (CODE_PATHS.includes(f.path)) {
@@ -833,6 +1032,12 @@ function checkFacts(seg: Segment, ctx: CheckContext, errors: string[], warnings:
       continue;
     } else if (rel <= 0.5) {
       warnings.push(`"${e.title}"의 ${f.path}=${f.value}가 상태(${round(got)})와 조금 다르다`);
+      continue;
+    } else if (f.path.startsWith('sites.')) {
+      // 0.3: 거점 하나의 값은 보간 기준점이 없어 그날 값과 크게 다를 수 있다(로그: sites.chutter.industryT 5건).
+      // 문장은 그대로 두고 facts만 뺀다(화면 수치는 언제나 상태를 따른다).
+      e.facts = (e.facts ?? []).filter((x) => x !== f);
+      fix(`"${e.title}"의 ${f.path}=${round(f.value)}가 그날 상태 ${round(got)}와 크게 달라 facts를 뺐다(문장은 그대로)`);
       continue;
     }
     const msg = `"${e.title}"의 facts ${f.path}=${f.value}가 그날 상태 ${round(got)}와 크게 다르다`;
@@ -909,6 +1114,9 @@ function valueAt(snap: ReturnType<Timeline['at']>, path: string): number | undef
     return typeof v === 'number' ? v : undefined;
   }
   if (['energyW', 'productionTpy', 'industryOutTpy', 'industryT', 'drones'].includes(parts[0]) && parts.length === 1) return snap[parts[0] as 'energyW'];
+  if (path === 'foodStockT' || path === 'food.stockT') return snap.food?.stockT;
+  if (path === 'foodProdTpy' || path === 'food.prodTpy') return snap.food?.prodTpy;
+  if (path === 'food.selfSufficiency') return snap.food?.ratio;
   if (parts[0] === 'sites' && parts.length === 3) {
     const s = snap.sites.find((x) => x.id === parts[1]);
     const v = s?.[parts[2] as keyof Site];

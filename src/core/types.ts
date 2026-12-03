@@ -90,6 +90,8 @@ export interface Site {
   indUseTpy: number;
   /** 산업 설비 규모(t) */
   industryT: number;
+  /** 0.3: 식량 생산(t/년, 원료 질량). 수경 농장·지표 농지·양식·합성 단백질 설비 등. 적지 않으면 0 */
+  foodProdTpy?: number;
   note?: string;
 }
 
@@ -102,6 +104,8 @@ export interface Vital {
   deaths: number;
   /** 0.2.1: deaths 가운데 코드가 계산한 노화 사망 누적 */
   deathsAging?: number;
+  /** 0.3: deaths 가운데 코드가 계산한 영양 부족 사망 누적 */
+  deathsFamine?: number;
 }
 
 export interface Flow {
@@ -133,6 +137,10 @@ export interface State {
   flows: Flow[];
   /** 0.2: 천체마다 바뀌는 환경(대기·기압·온도·생물권). 천체 id → 항목. 적지 않은 천체는 앞 값을 잇는다. */
   environment?: Record<string, BodyEnv>;
+  /** 0.3: 식량 생산 합(t/년). 거점 foodProdTpy를 코드가 더한다 */
+  foodProdTpy?: number;
+  /** 0.3: 식량 비축(t). 코드가 계산한다. 이 값이 없는 기록(0.2 판)은 식량을 다루지 않는다 */
+  foodStockT?: number;
 }
 
 /** 천체의 현재 환경. 값은 숫자나 짧은 말(예: { o2_bar: 0.02, temp_c: 21, life: '미생물 매트' }) */
@@ -192,6 +200,16 @@ export interface SegmentAi {
   warnings?: number;
 }
 
+/** 0.3: 실패한 판정이 남긴 손실(퇴보 메커니즘). 코드가 크기별 손실 범위를 수치에 적용한다 */
+export type EffectTarget = '산업' | '전력' | '인구' | '식량' | '거점';
+export type EffectSize = '경미' | '중대' | '치명';
+export interface Effect {
+  target: EffectTarget;
+  size: EffectSize;
+  /** 대상이 거점이면 그 거점 id */
+  site?: string;
+}
+
 export interface GameEvent {
   day: number;
   kind: EventKind;
@@ -199,7 +217,7 @@ export interface GameEvent {
   text: string;
   sites?: string[];
   /** 주사위 판정이 있었던 사건 */
-  roll?: { category: string; value: number; result: '성공' | '실패'; die?: string };
+  roll?: { category: string; value: number; result: '성공' | '실패'; die?: string; effect?: Effect };
   /** 0.2: 문장에 쓴 수치 */
   facts?: Fact[];
   /** 0.2: 등장 인물(대장 id) */
@@ -247,6 +265,31 @@ export interface Segment {
   ai?: SegmentAi;
   /** 0.2: 이 구간에 쓴 주사위(R1~) */
   dice?: number[];
+  /** 0.3: 이 구간의 식량 계산(코드) */
+  food?: SegmentFood;
+}
+
+/** 0.3: 한 구간의 식량 수지 */
+export interface SegmentFood {
+  /** 평균 수요·생산(t/년) */
+  demandTpy: number;
+  prodTpy: number;
+  /** 수요 가운데 채우지 못한 비율(비축 소진 뒤) 0~1 */
+  shortage: number;
+  /** 영양 부족 사망(명) */
+  famineDeaths: number;
+  /** 실패한 판정(식량)으로 잃은 수확(t) */
+  lostT: number;
+}
+
+/** 0.3: 식량 세계 설정 */
+export interface FoodParams {
+  /** 1인당 연간 식량 소요(t, 원료 질량. 물 제외) */
+  perCapitaTpy: number;
+  /** 비축 한도: 수요의 몇 년분 */
+  stockMaxYears: number;
+  /** 부족률 1일 때 연간 영양 부족 사망률 */
+  famineDeathRate: number;
 }
 
 /** 산업 성장 기준 인자(0.2.3). 시작 조건이 바꿀 수 있도록 세계 설정에 둔다 */
@@ -273,6 +316,10 @@ export interface WorldInfo {
     drones: number;
     ai: string;
     researchRate: { human: number; ai: number };
+    /** 0.3: 개척선이 싣고 온 비축 식량(동면인 전원 기준 개월분) */
+    foodStockMonths?: number;
+    /** 0.3: 시작 식량 시설 */
+    foodFacilities?: string;
   };
   conditions: { grade: string; D: number };
   arrivalCards: { card: string; text: string }[];
@@ -290,6 +337,8 @@ export interface WorldInfo {
     fertility?: number;
     /** 0.2.3: 산업 성장 기준의 단계별 배가 시간(일). 0.3의 시작 조건(프린터 수, AI 수준, 연구 속도)이 이 값을 정한다. 없으면 기본값 */
     growth?: GrowthParams;
+    /** 0.3: 식량 수요·비축·부족 효과 */
+    food?: FoodParams;
   };
   /** 천체별 물리 보조값(중력, 지표→궤도 Δv, 자원, 폐열 상한) */
   bodies?: Record<string, Record<string, unknown>>;

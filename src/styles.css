@@ -325,6 +325,26 @@ h3 {
   color: var(--muted);
   font-size: 0.78em;
 }
+.sum[hidden] {
+  display: none;
+}
+/* 0.3: 식량 경고(자급률 1 미만이거나 비축 1년분 미만일 때만 보인다) */
+.sum.food-warn {
+  color: var(--c-warn);
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--c-warn) 55%, transparent);
+  border-radius: 6px;
+}
+.sum.food-warn.severe {
+  color: var(--c-death);
+  border-color: color-mix(in srgb, var(--c-death) 70%, transparent);
+  animation: food-pulse 1.6s ease-in-out infinite;
+}
+@keyframes food-pulse {
+  50% {
+    background: color-mix(in srgb, var(--c-death) 18%, transparent);
+  }
+}
 .sum-item {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
@@ -533,6 +553,14 @@ h3 {
 }
 .chart .grid {
   stroke: #1c2a44;
+}
+.chart .ref-line {
+  stroke: var(--c-warn);
+  stroke-dasharray: 3 3;
+  opacity: 0.7;
+}
+.stats-empty {
+  padding: 12px 4px;
 }
 .chart .tick {
   fill: var(--muted);
