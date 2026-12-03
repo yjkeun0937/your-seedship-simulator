@@ -2,6 +2,7 @@
 // 0.3에서 항성계 만들기와 시작 조건 화면이 생기기 전까지는 케이론 샘플의 시작 조건으로 새 이야기를 시작한다.
 
 import sample from '../data/sample-keiron.json';
+import { DEFAULT_GROWTH } from './growth';
 import type { Body, PlayRecord, State, WorldInfo } from '../core/types';
 
 const SAMPLE = sample as unknown as PlayRecord;
@@ -23,7 +24,7 @@ export const KEIRON_WORLD: WorldInfo = {
     { card: '생명유지 부족', text: '착륙 직후 생명유지 설비가 120명분뿐이라 120명만 먼저 깨웠다. 나머지 373명은 동면 중.' },
   ],
   // 0.2.1: 연령 계산 값. 평균 수명은 0.3에서 출발 연도별 값으로 바꾼다.
-  derived: { initialDoublingDays: 70, childRatioCap: 2, yearsToAdult: 18, elderlyAge: 65, lifeExpectancy: 90, thawAge: [25, 45], fertility: 2.2 },
+  derived: { initialDoublingDays: 70, childRatioCap: 2, yearsToAdult: 18, elderlyAge: 65, lifeExpectancy: 90, thawAge: [25, 45], fertility: 2.2, growth: structuredClone(DEFAULT_GROWTH) },
   bodies: {
     bulssi: { gravity_g: 0.38, resources: ['금속', '규산염'], note: '햇빛이 새터의 7배' },
     saeter: { gravity_g: 1.0, dv_surface_orbit_kms: 9.4, resources: ['물', '현무암', '해저 황화물', '해수 원소'], heat_cap_W: 1.2e14 },

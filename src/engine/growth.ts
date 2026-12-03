@@ -4,7 +4,7 @@
 // 기획서의 단계별 배가 시간(부트스트랩 70~130일, 행성 산업 확장기 170~250일)을 '기대 범위'로 쓰고,
 // 코드가 구간 끝 설비·전력의 기대 범위를 계산해 구간 지시에 넣는다. 검산은 기대보다 크게 느린 성장을 잡는다.
 
-import type { PlayRecord, State } from '../core/types';
+import type { GrowthParams, PlayRecord, State } from '../core/types';
 import { DAYS_PER_YEAR } from '../core/time';
 
 export interface GrowthRef {
@@ -21,16 +21,27 @@ export interface GrowthRef {
   heat?: { body: string; ratio: number; capW: number };
 }
 
-const BOOT: [number, number] = [70, 130];
-const PLANET: [number, number] = [170, 250];
 /**
  * 우주 산업 확장기: 지표 전력이 폐열 상한의 30%를 넘으면 늘어나는 산업은 궤도·다른 천체에 둔다.
  * 운반 거리와 재료 조달이 길어져 느려지며, 규모가 커질수록 더 느려진다:
  * 배가 시간 = [400, 900]일 × (전력 ÷ 1e14 W)^0.15 (연대기 근사: 1e14 → 1e17 W에 약 30년)
  */
-const SPACE: [number, number] = [400, 900];
-const SPACE_E0 = 1e14;
-const SPACE_EXP = 0.15;
+/**
+ * 0.2.3: 이 값들은 케이론 연대기에 맞춘 기본값이다. 0.3의 시작 조건(프린터 수, AI 수준, 연구 속도, 시작 설비)이
+ * world.derived.growth로 덮어쓰면 판마다 다른 성장 속도를 갖는다. 코드 바깥에 상수로 박아 두지 않는다.
+ */
+export const DEFAULT_GROWTH: GrowthParams = {
+  boot: [70, 130],
+  planet: [170, 250],
+  space: [400, 900],
+  spaceE0: 1e14,
+  spaceExp: 0.15,
+  spaceHeatRatio: 0.3,
+};
+
+export function growthParams(rec: PlayRecord): GrowthParams {
+  return { ...DEFAULT_GROWTH, ...(rec.world?.derived.growth ?? {}) };
+}
 
 export function heatCaps(rec: PlayRecord): Map<string, number> {
   const out = new Map<string, number>();
@@ -43,6 +54,7 @@ export function heatCaps(rec: PlayRecord): Map<string, number> {
 
 export function growthRef(rec: PlayRecord, base: State, startDay: number, endDay: number): GrowthRef {
   const days = Math.max(1, endDay - startDay);
+  const gp = growthParams(rec);
   let heat: GrowthRef['heat'];
   for (const [body, capW] of heatCaps(rec)) {
     const e = base.sites.filter((s) => s.body === body && !s.orbital).reduce((a, s) => a + s.energyProdW, 0);
@@ -50,14 +62,14 @@ export function growthRef(rec: PlayRecord, base: State, startDay: number, endDay
     if (!heat || ratio > heat.ratio) heat = { body, ratio, capW };
   }
   let phase = '행성 산업 확장기';
-  let doubling = PLANET;
+  let doubling = gp.planet;
   if (startDay < 2 * DAYS_PER_YEAR) {
     phase = '착륙 직후 부트스트랩';
-    doubling = BOOT;
-  } else if ((heat && heat.ratio >= 0.3) || base.energyW >= SPACE_E0) {
+    doubling = gp.boot;
+  } else if ((heat && heat.ratio >= gp.spaceHeatRatio) || base.energyW >= gp.spaceE0) {
     phase = '우주 산업 확장기(지표는 폐열 상한, 늘어나는 산업은 궤도·다른 천체에)';
-    const f = Math.pow(Math.max(1, base.energyW / SPACE_E0), SPACE_EXP);
-    doubling = [Math.round(SPACE[0] * f), Math.round(SPACE[1] * f)];
+    const f = Math.pow(Math.max(1, base.energyW / gp.spaceE0), gp.spaceExp);
+    doubling = [Math.round(gp.space[0] * f), Math.round(gp.space[1] * f)];
   }
   const it0 = Math.max(1, base.industryT);
   const lo = it0 * Math.pow(2, days / doubling[1]);

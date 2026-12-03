@@ -124,6 +124,8 @@ export interface SegmentPlan {
   dice: number[];
   lastChoice?: { question: string; label: string; auto: boolean; weight: string };
   optionCount: '2' | '2-3';
+  /** 0.2.3: 이번 구간 선택안 수. '2~3개' 설정이면 코드가 굴려 정한다(AI에게 맡기면 거의 2개만 낸다) */
+  optionN?: 2 | 3;
   lastSegment: boolean;
   /** 0.2.1: 나이만 먹었을 때의 이번 구간 인구 변화 예상(코드 계산) */
   demo?: DemoPreview;
@@ -163,7 +165,7 @@ ${demoLine(plan.demo, plan.wombMax)}
 ${growthLine(plan.growth)}
 외부 사건: 없음
 강제 개입: 없음
-선택안 수: ${plan.optionCount === '2' ? '정확히 2개' : '2개 또는 3개'}
+선택안 수: 정확히 ${plan.optionN ?? 2}개
 ${plan.lastSegment ? '이번 구간으로 한 판의 기록 상한(400년)에 닿는다. 선택지 대신 ending 줄을 쓰되, 결말이 아니면 ending을 "기록 상한"으로 한다.' : ''}
 위 형식대로 이번 구간의 JSON Lines만 출력하라.`.trim();
 }

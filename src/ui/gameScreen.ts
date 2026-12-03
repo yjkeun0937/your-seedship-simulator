@@ -12,6 +12,7 @@ import type { Snapshot } from '../core/timeline';
 import { previewOn, setPreview, withPreview } from './three/preview';
 import { adDate, colonyLabel, DAYS_PER_YEAR, SPEED_DAYS_PER_SEC } from '../core/time';
 import { log } from '../core/log';
+import { plainNumbers } from '../core/numtext';
 import { loadSettings } from '../core/settings';
 import { validateRecord } from '../core/validate';
 import { clear, fmtDelta, fmtInt, fmtKo, fmtPower, h } from './dom';
@@ -402,8 +403,8 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     return h('article', { class: `event${fresh ? ' fresh' : ''}`, style: `--kind:${EVENT_COLOR[ev.kind]}` },
       h('div', { class: 'ev-head' }, icon, h('span', { class: 'ev-kind' }, ev.kind),
         h('span', { class: 'ev-date' }, `${adDate(rec.start.arrivalDate, ev.day)} · ${colonyLabel(ev.day)}`)),
-      h('div', { class: 'ev-title' }, ev.title, roll),
-      h('p', { class: 'ev-text' }, ev.text));
+      h('div', { class: 'ev-title' }, plainNumbers(ev.title), roll),
+      h('p', { class: 'ev-text' }, plainNumbers(ev.text)));
   }
 
   function choiceEl(seg: Segment): HTMLElement | null {
@@ -412,8 +413,8 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     return h('article', { class: 'event choice-log' },
       h('div', { class: 'ev-head' }, h('span', { class: 'ev-kind' }, c.auto ? '선택 (자동 결정)' : '선택'),
         h('span', { class: 'ev-date' }, `${adDate(rec.start.arrivalDate, seg.endDay)} · ${colonyLabel(seg.endDay)}`)),
-      h('div', { class: 'ev-title' }, c.question),
-      h('p', { class: 'ev-text' }, `→ ${c.options.find((o) => o.id === c.chosen)?.label ?? c.chosen}`));
+      h('div', { class: 'ev-title' }, plainNumbers(c.question)),
+      h('p', { class: 'ev-text' }, plainNumbers(`→ ${c.options.find((o) => o.id === c.chosen)?.label ?? c.chosen}`)));
   }
 
   /** day까지의 사건과 선택 기록을 이벤트 패널에 반영한다. rebuild면 처음부터 다시 그린다. */
@@ -458,13 +459,13 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
       h('div', { class: 'choice-meta' },
         h('span', { class: `weight w-${c.weight}` }, c.weight),
         h('span', {}, `구간 ${seg.index + 1} 끝 · ${colonyLabel(seg.endDay)}`)),
-      h('h2', {}, c.question),
+      h('h2', {}, plainNumbers(c.question)),
       ...c.options.map((o) => {
         const chosen = o.id === c.chosen;
         return h('div', { class: `option${chosen ? ' chosen' : ' not-taken'}` },
-          h('div', { class: 'opt-head' }, h('b', {}, `${o.id}. ${o.label}`),
+          h('div', { class: 'opt-head' }, h('b', {}, plainNumbers(`${o.id}. ${o.label}`)),
             h('span', { class: 'opt-tag' }, chosen ? (c.auto ? '자동 결정' : '선택') : '가지 않은 길')),
-          h('p', {}, o.hint));
+          h('p', {}, plainNumbers(o.hint)));
       }),
       h('div', { class: 'choice-foot' },
         h('div', { class: 'auto-box' }, h('i', { class: 'auto-fill css', style: `animation-duration:${settings.choiceHoldSec}s` }), h('span', {}, `재생 중이면 ${settings.choiceHoldSec}초 뒤 이어서 재생한다.`)),
@@ -504,13 +505,13 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
       h('div', { class: 'choice-meta' },
         h('span', { class: `weight w-${c.weight}` }, c.weight),
         h('span', {}, `구간 ${seg.index + 1} 끝 · ${colonyLabel(seg.endDay)}`)),
-      h('h2', {}, c.question),
+      h('h2', {}, plainNumbers(c.question)),
       ...c.options.map((o) => {
         const btn = h('button', { class: 'option pickable', 'data-id': o.id },
-          h('div', { class: 'opt-head' }, h('b', {}, `${o.id}. ${o.label}`),
+          h('div', { class: 'opt-head' }, h('b', {}, plainNumbers(`${o.id}. ${o.label}`)),
             o.id === (c.recommended ?? 'A') ? h('span', { class: 'opt-tag rec' }, 'AI 추천') : null,
             rule === 'prob' && o.p !== undefined ? h('span', { class: 'opt-tag' }, `가능성 ${Math.round(o.p * 100)}%`) : null),
-          h('p', {}, o.hint));
+          h('p', {}, plainNumbers(o.hint)));
         btn.addEventListener('click', () => pick(o.id));
         return btn;
       }),
@@ -551,7 +552,7 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     overlay.append(h('div', { class: 'ending-card', role: 'dialog' },
       h('small', { class: 'muted' }, rec.ending?.type ?? (rec.status === 'in_progress' ? '진행 중' : '끝')),
       h('h2', {}, rec.ending?.title ?? (rec.status === 'in_progress' ? '진행 중에 멈춘 판' : '이야기의 끝')),
-      h('p', {}, rec.ending?.text ?? (rec.status === 'in_progress' ? '이 판은 여기까지 만들어졌다. 저장한 판을 이어서 생성하는 기능은 0.4에서 열린다.' : '')),
+      h('p', {}, plainNumbers(rec.ending?.text ?? '') || (rec.status === 'in_progress' ? '이 판은 여기까지 만들어졌다. 저장한 판을 이어서 생성하는 기능은 0.4에서 열린다.' : '')),
       h('h3', {}, '연대기 지표'),
       h('div', { class: 'metrics' },
         metric('생존 기간', `${(tl.endDay / DAYS_PER_YEAR).toFixed(0)}년`),

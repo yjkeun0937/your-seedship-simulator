@@ -15,6 +15,7 @@ import { Timeline } from '../core/timeline';
 import { CATEGORIES, thresholds, type Category } from './dice';
 import { applySegmentDemography, previewSegment } from '../core/demography';
 import { growthRef, heatCaps } from './growth';
+import { hasReachWord, plainNumbers, powerNumber, powersIn } from '../core/numtext';
 import type { SegmentPlan } from './prompt';
 
 export interface CheckContext {
@@ -87,7 +88,7 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
 
   const years = (plan.endDay - plan.startDay) / DAYS_PER_YEAR;
   checkPopulation(ctx, end, years, errors, warnings, repair, fix);
-  checkIndustry(base, end, plan.endDay - plan.startDay, errors, repair, fix);
+  checkIndustry(base, end, plan.endDay - plan.startDay, rec.world?.derived.initialDoublingDays ?? 70, errors, repair, fix);
   fitSitePopulation(end, warnings);
 
   // 기록 검산(합계·소비 ≤ 생산·거점 참조 등)
@@ -132,8 +133,8 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
         kind = '사건';
       } else errors.push(`${label}: 알 수 없는 종류 "${kind}"`);
     }
-    const title = str(o.title).trim();
-    const text = str(o.text).trim();
+    const title = plainNumbers(str(o.title).trim());
+    const text = plainNumbers(str(o.text).trim());
     if (!title || !text) {
       if (repair) return void fix(`${label}: 제목이나 본문이 없어 뺐다`);
       return void errors.push(`${label}: 제목이나 본문이 비었다`);
@@ -187,7 +188,7 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
   // ---------------------------------------------------------------- 선택지·결말
   let ending: Ending | undefined;
   if (endingObj) {
-    ending = { type: str(endingObj.ending) || '결말', title: str(endingObj.title) || '이야기의 끝', text: str(endingObj.text) };
+    ending = { type: str(endingObj.ending) || '결말', title: str(endingObj.title) || '이야기의 끝', text: plainNumbers(str(endingObj.text)) };
   }
   let choice: Choice | undefined;
   if (!ending) {
@@ -196,7 +197,7 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
         choice = fallbackChoice(plan.optionCount);
         fix('선택지가 없어 코드가 기본 선택지를 넣었다');
       } else errors.push('choice 줄이 없다');
-    } else choice = toChoice(choiceObj, plan.optionCount, errors, warnings, repair, fix);
+    } else choice = toChoice(choiceObj, plan.optionCount, plan.optionN, errors, warnings, repair, fix);
   }
 
   const segment: Segment = {
@@ -445,17 +446,17 @@ function checkPopulation(ctx: CheckContext, end: State, years: number, errors: s
 }
 
 /** 5. 산업 배가 시간 하한(70일) */
-function checkIndustry(base: State, end: State, days: number, errors: string[], repair: boolean, fix: (m: string) => void): void {
+function checkIndustry(base: State, end: State, days: number, minDoubling: number, errors: string[], repair: boolean, fix: (m: string) => void): void {
   if (base.industryT <= 0) return;
-  const maxRatio = Math.pow(2, days / 70) * 1.05;
+  const maxRatio = Math.pow(2, days / minDoubling) * 1.05;
   const ratio = end.industryT / base.industryT;
   if (ratio > maxRatio) {
     if (repair) {
       const f = (base.industryT * maxRatio) / end.industryT;
       for (const s of end.sites) s.industryT *= f;
       recomputeTotals(end);
-      fix(`산업 설비 증가를 배가 시간 70일 상한으로 줄였다`);
-    } else errors.push(`산업 설비가 ${ratio.toExponential(2)}배로 늘었다. ${days.toFixed(0)}일 동안 배가 시간 70일 하한으로는 최대 ${maxRatio.toExponential(2)}배다`);
+      fix(`산업 설비 증가를 배가 시간 ${minDoubling}일 상한으로 줄였다`);
+    } else errors.push(`산업 설비가 ${ratio.toExponential(2)}배로 늘었다. ${days.toFixed(0)}일 동안 배가 시간 ${minDoubling}일 하한으로는 최대 ${maxRatio.toExponential(2)}배다`);
   }
 }
 
@@ -593,8 +594,8 @@ function checkRoll(r: Record<string, unknown>, dice: number[], th: Record<Catego
   return { category, value: dice[die - 1], result: should, die: `R${die}` };
 }
 
-function toChoice(o: Record<string, unknown>, optionCount: '2' | '2-3', errors: string[], warnings: string[], repair: boolean, fix: (m: string) => void): Choice | undefined {
-  const question = str(o.question).trim();
+function toChoice(o: Record<string, unknown>, optionCount: '2' | '2-3', want: 2 | 3 | undefined, errors: string[], warnings: string[], repair: boolean, fix: (m: string) => void): Choice | undefined {
+  const question = plainNumbers(str(o.question).trim());
   let weight = str(o.weight) as Choice['weight'] | '사소' | '비가역';
   if (!WEIGHTS.includes(weight as (typeof WEIGHTS)[number])) {
     warnings.push(`선택지 무게 "${weight}"를 몰라 "중요"로 둔다`);
@@ -604,8 +605,8 @@ function toChoice(o: Record<string, unknown>, optionCount: '2' | '2-3', errors: 
     .filter((x) => x && typeof x === 'object')
     .map((x) => ({
       id: str(x.id),
-      label: str(x.label).trim(),
-      hint: str(x.hint).trim(),
+      label: plainNumbers(str(x.label).trim()),
+      hint: plainNumbers(str(x.hint).trim()),
       p: num(x.p, NaN),
       ...(x.axes && typeof x.axes === 'object' ? { axes: numMap2(x.axes) } : {}),
     }));
@@ -626,6 +627,13 @@ function toChoice(o: Record<string, unknown>, optionCount: '2' | '2-3', errors: 
       while (options.length < 2) options.push({ id: '', label: '지금 하던 방식을 유지한다', hint: '큰 변화 없이 다음 몇 해를 보낸다', p: 0.3 });
       fix(`선택안 수를 ${options.length}개로 맞췄다`);
     }
+  }
+  // 0.2.3: 이번 구간에 코드가 정한 선택안 수. 많이 쓰면 줄이고, 적으면 새로 만들 수 없으니 경고만 남긴다.
+  if (want && optionCount !== '2' && options.length !== want && options.length >= 2) {
+    if (options.length > want) {
+      options = options.slice(0, want);
+      fix(`선택안 수를 지시한 ${want}개로 줄였다`);
+    } else warnings.push(`선택안을 ${want}개로 지시했는데 ${options.length}개를 썼다`);
   }
   if (!question && repair) fix('질문이 비어 기본 질문을 넣었다');
   // id는 A, B, C로 다시 붙인다. 첫 번째가 AI 추천안이다.
@@ -735,6 +743,32 @@ function checkFacts(seg: Segment, ctx: CheckContext, errors: string[], warnings:
   const tl = new Timeline(tmp);
   const base = ctx.base;
   const anchors: Anchor[] = [];
+  // 0.2.3: '…에 도달했다' 사건의 수치가 그 날짜 상태와 다르고 기준점으로 맞출 수 없는 경로(코드 계산 인구, 거점, 환경 등)면,
+  // 구간 안에서 그 값에 처음 닿는 날로 사건 날짜를 옮긴다.
+  const relocate = (e: GameEvent, f: Fact): boolean => {
+    if (typeof f.value !== 'number' || !hasReachWord(e.text)) return false;
+    const target = f.value;
+    const N = 90;
+    const span = seg.endDay - seg.startDay;
+    let prevDay = seg.startDay;
+    let prev = valueAt(tl.at(seg.startDay), f.path);
+    if (prev === undefined) return false;
+    for (let i = 1; i <= N; i++) {
+      const d = seg.startDay + (span * i) / N;
+      const cur = valueAt(tl.at(Math.min(d, seg.endDay - 0.001)), f.path);
+      if (cur === undefined) return false;
+      if ((prev - target) * (cur - target) <= 0 && prev !== cur) {
+        const found = prevDay + ((target - prev) / (cur - prev)) * (d - prevDay);
+        if (Math.abs(found - e.day) <= span * 0.04) return true; // 이미 맞는 날짜
+        fix(`"${e.title}": ${f.path} ${f.value}에 닿는 날(${Math.round(found - seg.startDay)}일째)로 사건 날짜를 옮겼다`);
+        e.day = found;
+        return true;
+      }
+      prev = cur;
+      prevDay = d;
+    }
+    return false;
+  };
   for (const { e, f } of facts) {
     if (typeof f.value !== 'number') continue;
     const snap = tl.at(e.day);
@@ -755,6 +789,8 @@ function checkFacts(seg: Segment, ctx: CheckContext, errors: string[], warnings:
         anchors.push({ day: e.day, key, value: f.value });
         continue; // 작은 차이: 보간 기준점으로 맞춘다
       }
+    } else if (relocate(e, f)) {
+      continue;
     } else if (CODE_PATHS.includes(f.path)) {
       warnings.push(`"${e.title}"의 ${f.path}=${f.value}가 코드가 계산한 값(${round(got)})과 다르다`);
       continue;
@@ -768,6 +804,23 @@ function checkFacts(seg: Segment, ctx: CheckContext, errors: string[], warnings:
       fix(`${msg} → facts를 뺐다(문장은 그대로)`);
     } else errors.push(msg);
   }
+  // 0.2.3: facts에 없어도, '도달' 문장에 전체 전력 값이 있으면 그 날짜의 전력으로 기준점을 둔다(구간 끝에서야 그 값이 되는 문제)
+  for (const e of seg.events) {
+    if (e.facts?.some((f) => f.path === 'energyW') || !hasReachWord(e.text) || !/전력|에너지|발전/.test(e.text)) continue;
+    const vals = [...new Set(powersIn(e.text).map((v) => Number(v.toPrecision(3))))];
+    if (vals.length !== 1) continue;
+    const va = base.energyW;
+    const vb = seg.endState.energyW;
+    const v = vals[0];
+    if (v < Math.min(va, vb) * 0.7 || v > Math.max(va, vb) * 1.3) continue; // 거점 하나의 값 등 전체 전력이 아닌 경우
+    const got = tl.at(e.day).energyW;
+    if (Math.abs(v - got) / Math.max(got, 1) <= 0.05) continue;
+    if (!anchors.some((x) => x.key === 'energyW' && Math.abs(x.day - e.day) < 1)) {
+      anchors.push({ day: e.day, key: 'energyW', value: v });
+      fix(`"${e.title}": 문장의 전력 ${powerNumber(v)}가 그날 상태가 되도록 기준점을 두었다`);
+    }
+  }
+  if (seg.events.some((e, i) => i > 0 && e.day < seg.events[i - 1].day)) seg.events.sort((a, b) => a.day - b.day);
   if (anchors.length) seg.anchors = anchors;
   // 10. 문장 속 '숫자+명'을 상태와 대조해 경고만 남긴다
   const tl2 = anchors.length ? new Timeline({ ...ctx.rec, segments: [...ctx.history, seg] }) : tl;

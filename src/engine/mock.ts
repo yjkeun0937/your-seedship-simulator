@@ -185,7 +185,7 @@ export function mockSegmentText(ctx: MockCtx, attempt: number, flaky: boolean): 
     lines.push(JSON.stringify({ type: 'ending', ending: '기록 상한', title: `${Math.round(plan.endDay / DAYS_PER_YEAR)}년의 기록`, text: '기록이 상한에 닿았다. 개척민의 이야기는 이어지지만 이 연대기는 여기서 덮는다.' }));
   } else {
     const q = QUESTIONS[(plan.index + Math.floor(rnd() * 3)) % QUESTIONS.length];
-    const n = plan.optionCount === '2' ? 2 : Math.min(q.opts.length, rnd() < 0.5 ? 2 : 3);
+    const n = plan.optionN ? Math.min(q.opts.length, plan.optionN) : plan.optionCount === '2' ? 2 : Math.min(q.opts.length, rnd() < 0.5 ? 2 : 3);
     const ps = n === 2 ? [0.6, 0.4] : [0.5, 0.3, 0.2];
     const options = q.opts.slice(0, n).map((o, i) => ({ id: 'ABC'[i], label: o[0], hint: o[1], p: ps[i], axes: { 보존_확장: i === 0 ? 1 : -1, 신중_모험: 0, 합의_위임: 0, 인간_AI: 0 } }));
     lines.push(JSON.stringify({ type: 'choice', weight: q.w, question: q.q, options }));

@@ -249,6 +249,20 @@ export interface Segment {
   dice?: number[];
 }
 
+/** 산업 성장 기준 인자(0.2.3). 시작 조건이 바꿀 수 있도록 세계 설정에 둔다 */
+export interface GrowthParams {
+  /** 착륙 직후 부트스트랩(2년) 배가 시간(일) [짧은 쪽, 긴 쪽] */
+  boot: [number, number];
+  /** 행성 산업 확장기 */
+  planet: [number, number];
+  /** 우주 산업 확장기의 기준 배가 시간. 전력 규모에 따라 (E/spaceE0)^spaceExp 배로 길어진다 */
+  space: [number, number];
+  spaceE0: number;
+  spaceExp: number;
+  /** 우주 산업 확장기로 들어서는 지표 전력 비율(폐열 상한 대비) */
+  spaceHeatRatio: number;
+}
+
 export interface WorldInfo {
   ship: {
     colonists: number;
@@ -274,6 +288,8 @@ export interface WorldInfo {
     thawAge?: [number, number];
     /** 0.2.2: 자연 출생 기준 합계출산율(기본 2.2) */
     fertility?: number;
+    /** 0.2.3: 산업 성장 기준의 단계별 배가 시간(일). 0.3의 시작 조건(프린터 수, AI 수준, 연구 속도)이 이 값을 정한다. 없으면 기본값 */
+    growth?: GrowthParams;
   };
   /** 천체별 물리 보조값(중력, 지표→궤도 Δv, 자원, 폐열 상한) */
   bodies?: Record<string, Record<string, unknown>>;

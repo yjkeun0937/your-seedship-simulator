@@ -46,6 +46,8 @@ interface GenResult {
 }
 
 const MAX_TOKENS = 16000;
+/** '2~3개' 설정에서 선택안을 3개로 내는 구간의 비율(0.2.3: 코드가 굴린다) */
+export const THREE_OPTION_RATE = 0.5;
 const RAW_LIMIT = 60_000;
 
 export class GameSession {
@@ -254,6 +256,7 @@ export class GameSession {
       dice: rollDice(10),
       ...(c && opt ? { lastChoice: { question: c.question, label: opt.label, auto: branchChoice ? false : c.auto, weight: c.weight } } : {}),
       optionCount: this.rec.settings.optionCount,
+      optionN: this.rec.settings.optionCount === '2' ? 2 : Math.random() < THREE_OPTION_RATE ? 3 : 2,
       lastSegment,
       demo: previewSegment(this.rec, segs.length, startDay, endDay),
       growth: growthRef(this.rec, last ? last.endState : this.rec.initialState, startDay, endDay),

@@ -427,3 +427,108 @@ describe('연령 구조', () => {
     expect(early.find((b) => b.label === '65~79세')!.n).toBe(0);
   }, 60_000);
 });
+
+import { plainNumbers, powersIn, hasReachWord, koNumber } from '../src/core/numtext';
+import { DEFAULT_GROWTH, growthParams } from '../src/engine/growth';
+
+describe('0.2.3: 수치 표기', () => {
+  it('과학 표기를 일반 표기로 바꾼다', () => {
+    expect(plainNumbers('전력이 1.6e13 W에 달했다')).toBe('전력이 16 TW에 달했다');
+    expect(plainNumbers('설비 2.4E+8 t')).toBe('설비 2.4억 t');
+    expect(plainNumbers('5.5×10^16 W')).toBe('55 PW');
+    expect(plainNumbers('3 x 10^12명')).toBe('3조명');
+    expect(plainNumbers('1.2×10¹⁴ W')).toBe('120 TW');
+    expect(plainNumbers('3.0e-4 정도')).toBe('0.0003 정도');
+    expect(plainNumbers('2850명과 0.3 비율, 2269-06-01, ver 1e')).toBe('2850명과 0.3 비율, 2269-06-01, ver 1e');
+    expect(koNumber(5.5e16)).toBe('5.5경');
+  });
+  it('전력 값을 읽고 도달 낱말을 알아본다', () => {
+    expect(powersIn('총 전력이 16 TW, 발전소 1.5e9 W')).toEqual([1.6e13, 1.5e9]);
+    expect(hasReachWord('에너지 생산이 1 PW에 도달했다')).toBe(true);
+    expect(hasReachWord('에너지 생산이 늘었다')).toBe(false);
+  });
+  it('검산이 사건 문장의 과학 표기를 고쳐 저장한다', () => {
+    const { rec, plan, ctx } = ctx0();
+    const lines = mockSegmentText({ rec, base: rec.initialState, ledger: emptyLedger(), plan }, 1, false).split('\n').map((l) => JSON.parse(l));
+    lines.splice(1, 0, { type: 'event', date: '2269-06-01', kind: '추세', title: '1e6 t', text: '설비가 2.4e8 t이 되었다.', facts: [] });
+    const r = checkSegment(lines, ctx);
+    expect(r.segment!.events.find((e) => e.text.includes('설비가'))!.text).toBe('설비가 2.4억 t이 되었다.');
+  });
+});
+
+describe('0.2.3: 선택안 수는 코드가 정한다', () => {
+  it("'2~3개' 설정에서 3개 구간이 절반쯤 나온다", async () => {
+    const rec = newRec({ optionCount: '2-3', autoDecide: 'ai' });
+    const s = new GameSession(rec, mockCfg('normal'));
+    await s.start();
+    for (let i = 0; i < 24; i++) if (!rec.ending) await s.choose('A');
+    const ns = rec.segments.filter((x) => x.choice).map((x) => x.choice!.options.length);
+    expect(ns.every((n) => n === 2 || n === 3)).toBe(true);
+    const three = ns.filter((n) => n === 3).length;
+    expect(three).toBeGreaterThan(ns.length * 0.2);
+    expect(three).toBeLessThan(ns.length * 0.8);
+  }, 60_000);
+  it('3개로 지시했는데 4개를 쓰면 줄이고, 2개만 쓰면 경고만 남긴다', () => {
+    const { plan, ctx } = ctx0();
+    plan.optionN = 3;
+    const mk = (n: number) => ({ type: 'choice', weight: '중요', question: 'q?', options: 'ABCD'.slice(0, n).split('').map((id, i) => ({ id, label: `안${i}`, hint: 'h', p: 1 / n })) });
+    const base = mockSegmentText({ rec: ctx.rec, base: ctx.base, ledger: emptyLedger(), plan }, 1, false).split('\n').map((l) => JSON.parse(l)).filter((o) => o.type !== 'choice');
+    const r4 = checkSegment([...base, mk(4)], ctx, false);
+    expect(r4.errors.join()).toMatch(/선택안이 4개/); // 2~3개 범위 밖은 규칙 위반
+    const r2 = checkSegment([...base, mk(2)], ctx, false);
+    expect(r2.errors).toEqual([]);
+    expect(r2.warnings.join()).toMatch(/3개로 지시했는데 2개/);
+  });
+});
+
+describe('0.2.3: 도달 사건의 날짜', () => {
+  it('문장의 전력 값이 구간 끝에서야 그 값이 되면 그날의 전력이 되도록 기준점을 둔다', () => {
+    const { rec, plan, ctx } = ctx0();
+    const lines = mockSegmentText({ rec, base: rec.initialState, ledger: emptyLedger(), plan }, 1, false).split('\n').map((l) => JSON.parse(l));
+    const st = lines.find((o) => o.type === 'state');
+    void st;
+    const first = checkSegment(lines, ctx);
+    const endE = first.segment!.endState.energyW;
+    const mid = Math.round(endE * 0.8);
+    const txt = `총 전력이 ${(mid / 1e6).toFixed(0)}e6 W에 도달했다.`;
+    lines.splice(1, 0, { type: 'event', date: '2269-06-01', kind: '이정표', title: '전력 이정표', text: txt, facts: [] });
+    const r = checkSegment(lines, ctx);
+    const an = r.segment!.anchors?.filter((a) => a.key === 'energyW') ?? [];
+    expect(an.length).toBe(1);
+    expect(r.repairs.join()).toMatch(/기준점을 두었다/);
+    const tl = new Timeline({ ...rec, segments: [r.segment!] });
+    const ev = r.segment!.events.find((e) => e.title === '전력 이정표')!;
+    expect(Math.abs(tl.at(ev.day).energyW - mid) / mid).toBeLessThan(0.06);
+  });
+});
+
+describe('0.2.3: 도달 사건의 날짜 옮기기', () => {
+  it('코드가 계산하는 인구 값에 닿는 날이 구간 중간이면 사건을 그날로 옮긴다', () => {
+    const { rec, plan, ctx } = ctx0();
+    const lines = mockSegmentText({ rec, base: rec.initialState, ledger: emptyLedger(), plan }, 1, false).split('\n').map((l) => JSON.parse(l));
+    const first = checkSegment(lines, ctx);
+    const tl0 = new Timeline({ ...rec, segments: [first.segment!] });
+    const a0 = tl0.at(0).awake;
+    const a1 = tl0.at(plan.endDay - 0.01).awake;
+    const target = Math.round(a0 + (a1 - a0) * 0.6);
+    lines.splice(1, 0, { type: 'event', date: '2269-01-15', kind: '이정표', title: '인구 이정표', text: `깨어 있는 인구가 ${target}명에 도달했다.`, facts: [{ path: 'population.awake', value: target }] });
+    const r = checkSegment(lines, ctx);
+    expect(r.repairs.join()).toMatch(/사건 날짜를 옮겼다/);
+    const ev = r.segment!.events.find((e) => e.title === '인구 이정표')!;
+    const tl = new Timeline({ ...rec, segments: [r.segment!] });
+    expect(Math.abs(tl.at(ev.day).awake - target)).toBeLessThanOrEqual(Math.max(3, target * 0.03));
+    expect(ev.day).toBeGreaterThan(30);
+  });
+});
+
+describe('0.2.3: 성장 속도는 세계 설정에서 온다', () => {
+  it('기본값은 연대기 값이고 world.derived.growth가 덮어쓴다', () => {
+    const rec = newRec();
+    expect(growthParams(rec)).toEqual(DEFAULT_GROWTH);
+    const slow = growthRef(rec, rec.initialState, 800, 1300);
+    rec.world!.derived.growth = { ...DEFAULT_GROWTH, planet: [340, 500] };
+    const slower = growthRef(rec, rec.initialState, 800, 1300);
+    expect(slower.doubling).toEqual([340, 500]);
+    expect(slower.industryT[1]).toBeLessThan(slow.industryT[1]);
+  });
+});
