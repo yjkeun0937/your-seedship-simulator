@@ -127,7 +127,8 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
   const sumRes = h('span', { class: 'sum-item' });
   const sumInd = h('span', { class: 'sum-item' });
   const sumDrone = h('span', { class: 'sum-item' });
-  const dateBox = h('span', { class: 'sum' }, h('small', {}, 'AD'), sumAd, h('small', {}, '개척력'), sumColony);
+  // 0.2.2: 서기와 개척력 사이를 다른 항목 사이만큼 띄운다
+  const dateBox = h('span', { class: 'sum date-sum' }, h('span', { class: 'sum-part' }, h('small', {}, 'AD'), sumAd), h('span', { class: 'sum-part' }, h('small', {}, '개척력'), sumColony));
   attachTip(dateBox, () => dateDetail(rec));
   const summary = h('div', { class: 'summary-bar' },
     dateBox,
@@ -309,15 +310,21 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     if (st.kind === 'error') {
       liveBar.hidden = false;
       liveBar.classList.add('error');
-      const retry = h('button', { class: 'btn small primary' }, '다시 시도');
+      const retry = h('button', { class: 'btn small primary' }, st.autoRetryAt ? '지금 다시 시도' : '다시 시도');
       retry.addEventListener('click', () => live.retry());
       const ai = h('button', { class: 'btn small' }, 'AI 설정');
       ai.addEventListener('click', () => openAiSettings({ onClose: (c) => { live.setConfig(c); drawAi(); } }));
       const fin = h('button', { class: 'btn small ghost' }, '이 판 끝내기');
       fin.addEventListener('click', () => finishGame());
-      const wait = st.retryAfterSec ? ` (${st.retryAfterSec}초 뒤 풀림)` : '';
+      const wait = st.retryAfterSec && !st.autoRetryAt ? ` (${st.retryAfterSec}초 뒤 풀림)` : '';
+      // 0.2.2: 자동 재시도 안내(남은 초는 매 프레임 갱신), 연속 3번 실패하면 사용자를 기다린다
+      const autoLine = st.autoRetryAt
+        ? h('small', { class: 'live-auto' }, h('span', { class: 'live-countdown' }), `초 뒤 자동으로 다시 시도한다 (연속 실패 ${st.failCount ?? 1}/3)`)
+        : (st.failCount ?? 0) >= 3
+          ? h('small', { class: 'live-auto' }, `연속 ${st.failCount}번 실패해 자동 재시도를 멈췄다.`)
+          : null;
       liveBar.append(
-        h('div', { class: 'live-err' }, h('b', {}, st.message + wait), st.detail ? h('small', { class: 'muted' }, st.detail.slice(0, 300)) : null),
+        h('div', { class: 'live-err' }, h('b', {}, st.message + wait), autoLine, st.detail ? h('small', { class: 'muted' }, st.detail.slice(0, 300)) : null),
         h('div', { class: 'row gap' }, retry, ai, fin));
       return;
     }
@@ -460,7 +467,7 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
           h('p', {}, o.hint));
       }),
       h('div', { class: 'choice-foot' },
-        h('div', { class: 'hold-bar' }, h('i', { style: `animation-duration:${settings.choiceHoldSec}s` })),
+        h('div', { class: 'auto-box' }, h('i', { class: 'auto-fill css', style: `animation-duration:${settings.choiceHoldSec}s` }), h('span', {}, `재생 중이면 ${settings.choiceHoldSec}초 뒤 이어서 재생한다.`)),
         h('button', { class: 'btn primary', onclick: () => closeChoice() }, '계속')));
     clear(overlay);
     overlay.append(card);
@@ -490,8 +497,9 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
         if (choiceOpenFor === seg.index) closeChoice();
       }, id ? 500 : 1600);
     };
-    const note = h('span', { class: 'choice-note muted' }, `그대로 두면 ${rule === 'prob' ? '선택안별 가능성으로 주사위를 굴려' : 'AI 추천안으로'} 자동 결정한다(재생 중일 때 ${settings.choiceHoldSec}초).`);
-    const bar = h('i', {});
+    const note = h('span', { class: 'choice-note' }, `그대로 두면 ${rule === 'prob' ? '선택안별 가능성으로 주사위를 굴려' : 'AI 추천안으로'} 자동 결정한다(재생 중일 때 ${settings.choiceHoldSec}초).`);
+    // 0.2.2: 남은 시간은 안내 문구 상자가 왼쪽에서 오른쪽으로 차오르는 것으로 보인다
+    const bar = h('i', { class: 'auto-fill' });
     const card = h('div', { class: 'choice-card live', role: 'dialog', 'aria-label': '선택지' },
       h('div', { class: 'choice-meta' },
         h('span', { class: `weight w-${c.weight}` }, c.weight),
@@ -506,11 +514,11 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
         btn.addEventListener('click', () => pick(o.id));
         return btn;
       }),
-      h('div', { class: 'choice-foot' }, h('div', { class: 'hold-bar js' }, bar), note));
+      h('div', { class: 'choice-foot' }, h('div', { class: 'auto-box' }, bar, note)));
     (card as HTMLElement & { _tick?: (dt: number) => void })._tick = (dt: number) => {
       if (c.chosen) return;
       if (speed !== 0) holdLeft -= dt;
-      bar.style.width = `${Math.max(0, (holdLeft / settings.choiceHoldSec) * 100)}%`;
+      bar.style.width = `${Math.min(100, Math.max(0, (1 - holdLeft / settings.choiceHoldSec) * 100))}%`;
       if (holdLeft <= 0) pick(null);
     };
     clear(overlay);
@@ -602,6 +610,10 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
       lastInfo = now;
     }
     if (!debugHud.hidden) debugHud.textContent = `day ${day.toFixed(1)} · seg ${snap.segIndex} · speed ${speed} · items ${shownItems}/${items.length}${live ? ` · ${live.status.kind}${waiting ? ' · 대기' : ''}` : ''}`;
+    if (live && live.status.kind === 'error' && live.status.autoRetryAt) {
+      const cd = liveBar.querySelector('.live-countdown');
+      if (cd) cd.textContent = String(Math.max(0, Math.ceil((live.status.autoRetryAt - Date.now()) / 1000)));
+    }
     if (live && liveSince && !liveBar.hidden) {
       const sec = liveBar.querySelector('.live-sec');
       if (sec) sec.textContent = `${Math.round((now - liveSince) / 1000)}초`;

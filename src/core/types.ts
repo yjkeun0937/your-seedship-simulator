@@ -272,6 +272,8 @@ export interface WorldInfo {
     lifeExpectancy?: number;
     /** 0.2.1: 해동자가 깨어날 때 나이 범위(기본 25~45) */
     thawAge?: [number, number];
+    /** 0.2.2: 자연 출생 기준 합계출산율(기본 2.2) */
+    fertility?: number;
   };
   /** 천체별 물리 보조값(중력, 지표→궤도 Δv, 자원, 폐열 상한) */
   bodies?: Record<string, Record<string, unknown>>;

@@ -543,6 +543,8 @@ h3 {
 .overlay-layer {
   position: absolute;
   inset: 0;
+  /* 0.2.2: 레이어 순서 = 선택지(20) > 천체·인공물 상세(8) > 이벤트·통계(4) */
+  z-index: 20;
   pointer-events: none;
   display: flex;
   align-items: center;
@@ -556,7 +558,7 @@ h3 {
   width: min(560px, calc(100% - 24px));
   max-height: calc(100% - 24px);
   overflow: auto;
-  background: rgba(12, 19, 34, 0.97);
+  background: #0c1322; /* 0.2.2: 뒤가 비치지 않게 */
   border: 1px solid #3a6aa8;
   border-radius: 14px;
   padding: 18px 20px;
@@ -1183,7 +1185,7 @@ select {
 }
 .info-box {
   position: absolute;
-  z-index: 5;
+  z-index: 8; /* 0.2.2: 이벤트·통계(4)보다 위 */
   left: 10px;
   bottom: 10px;
   width: min(680px, calc(100% - 20px));
@@ -1376,7 +1378,7 @@ select {
   left: 50%;
   bottom: 14px;
   transform: translateX(-50%);
-  z-index: 6;
+  z-index: 9;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1447,10 +1449,96 @@ select {
 .choice-note {
   font-size: 0.85em;
 }
+/* 0.2.2: 자동 결정까지 남은 시간 = 안내 상자가 왼쪽에서 오른쪽으로 차오른다 */
+.choice-foot .auto-box {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  border: 1px solid #2c4a74;
+  border-radius: 8px;
+  padding: 7px 12px;
+  background: #101b2e;
+  font-size: 0.85em;
+  color: var(--text);
+}
+.auto-box > span {
+  position: relative;
+  color: #d5e2f5;
+}
+.auto-box .auto-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  background: #1f4476;
+  transition: width 0.1s linear;
+}
+.auto-box .auto-fill.css {
+  width: 100%;
+  transform-origin: left;
+  animation: fill-up linear forwards;
+}
+@keyframes fill-up {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+.date-sum {
+  gap: 18px;
+}
+.sum-part {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
 
 /* AI 사용량 */
 .ai-chip {
   font-size: 0.85em;
   color: var(--muted);
   white-space: nowrap;
+}
+
+/* 0.2.2: 인구 연령 구조 */
+.age-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.age-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.age-row {
+  display: grid;
+  grid-template-columns: 72px 1fr 118px;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85em;
+}
+.age-label {
+  color: var(--muted);
+  text-align: right;
+}
+.age-track {
+  height: 12px;
+  background: #142036;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.age-track i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+}
+.age-val {
+  font-variant-numeric: tabular-nums;
+}
+.age-note {
+  font-size: 0.78em;
 }

@@ -23,7 +23,7 @@ export const KEIRON_WORLD: WorldInfo = {
     { card: '생명유지 부족', text: '착륙 직후 생명유지 설비가 120명분뿐이라 120명만 먼저 깨웠다. 나머지 373명은 동면 중.' },
   ],
   // 0.2.1: 연령 계산 값. 평균 수명은 0.3에서 출발 연도별 값으로 바꾼다.
-  derived: { initialDoublingDays: 70, childRatioCap: 2, yearsToAdult: 18, elderlyAge: 65, lifeExpectancy: 90, thawAge: [25, 45] },
+  derived: { initialDoublingDays: 70, childRatioCap: 2, yearsToAdult: 18, elderlyAge: 65, lifeExpectancy: 90, thawAge: [25, 45], fertility: 2.2 },
   bodies: {
     bulssi: { gravity_g: 0.38, resources: ['금속', '규산염'], note: '햇빛이 새터의 7배' },
     saeter: { gravity_g: 1.0, dv_surface_orbit_kms: 9.4, resources: ['물', '현무암', '해저 황화물', '해수 원소'], heat_cap_W: 1.2e14 },

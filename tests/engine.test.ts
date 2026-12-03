@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import badOutputs from './fixtures/bad-outputs.json';
 import { newKeironRecord } from '../src/engine/world';
 import { GameSession } from '../src/engine/session';
 import { validateRecord } from '../src/core/validate';
@@ -7,8 +8,11 @@ import { checkSegment, emptyLedger } from '../src/engine/check';
 import { mockSegmentText } from '../src/engine/mock';
 import { buildPrompt, type SegmentPlan } from '../src/engine/prompt';
 import { thresholds } from '../src/engine/dice';
+import { growthRef } from '../src/engine/growth';
+import { previewSegment } from '../src/core/demography';
 import { Timeline } from '../src/core/timeline';
 import type { AiConfig } from '../src/ai/config';
+import { AiError } from '../src/ai/providers';
 
 const mockCfg = (plan: 'normal' | 'flaky'): AiConfig => ({ provider: 'mock', plan, keys: {}, modelOverride: {} });
 
@@ -101,6 +105,8 @@ describe('엔진: 모의 AI로 한 판', () => {
 function ctx0() {
   const rec = newRec();
   const plan: SegmentPlan = { index: 0, startDay: 0, endDay: 700, dice: [0.42, 0.91, 0.17, 0.66, 0.08, 0.73, 0.29, 0.55, 0.97, 0.31], optionCount: '2-3', lastSegment: false };
+  plan.growth = growthRef(rec, rec.initialState, 0, 700);
+  plan.demo = previewSegment(rec, 0, 0, 700);
   return { rec, plan, ctx: { rec, base: rec.initialState, baseLedger: emptyLedger(), plan, history: [] } };
 }
 
@@ -187,7 +193,7 @@ describe('검산', () => {
 });
 
 // ---------------------------------------------------------------- 인구 연령(0.2.1)
-import { Cohorts, demoParams, migrateDemography } from '../src/core/demography';
+import { Cohorts, demoParams, migrateDemography, ageBands } from '../src/core/demography';
 import type { PlayRecord, Segment, Site } from '../src/core/types';
 
 describe('인구 연령 계산', () => {
@@ -287,4 +293,137 @@ describe('이동 흐름', () => {
     expect(e?.amount).toBeCloseTo(900);
     expect(r?.amount).toBeCloseTo(60);
   });
+});
+
+// ---------------------------------------------------------------- 0.2.2
+describe('출력 읽기: 줄 단위 문법 실수', () => {
+  it('Gemini 판에서 state 줄을 잃었던 두 출력을 읽는다', () => {
+    const bad: string[] = badOutputs;
+    for (const text of bad) {
+      const p = parseJsonLines(text);
+      expect(p.errors).toEqual([]);
+      expect(p.objects.some((o) => o.type === 'state')).toBe(true);
+      expect(p.fixed!.length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('산업 성장 기준·자연 출생', () => {
+  it('설비가 기준보다 크게 느리게 늘면 규칙 위반, 실패한 판정이 있으면 경고, repair면 키운다', () => {
+    const { rec, plan, ctx } = ctx0();
+    const lines = mockSegmentText({ rec, base: rec.initialState, ledger: emptyLedger(), plan }, 1, false).split('\n').map((l) => JSON.parse(l));
+    const st = lines.find((l) => l.type === 'state');
+    for (const s of st.sites) s.industryT = (s.industryT / 100) * 1.2; // 0.2의 Gemini처럼 거의 안 늘린다
+    const r = checkSegment(lines, ctx);
+    expect(r.errors.join()).toMatch(/산업 설비가 .*배로만/);
+    const fixed = checkSegment(lines, ctx, true);
+    expect(fixed.segment!.endState.industryT).toBeGreaterThanOrEqual(rec.initialState.industryT * plan.growth!.minRatio * 0.99);
+    const ev = lines.find((l) => l.type === 'event' && l.roll);
+    ev.roll = { category: '기적', die: 'R1', value: 0.42, result: '실패' };
+    const r2 = checkSegment(lines, ctx);
+    expect(r2.errors.join()).not.toMatch(/산업 설비가/);
+    expect(r2.warnings.join()).toMatch(/산업 성장이 기준보다 느리다/);
+  });
+
+  it('지표 전력이 폐열 상한을 넘으면 규칙 위반', () => {
+    const { rec, plan, ctx } = ctx0();
+    const lines = mockSegmentText({ rec, base: rec.initialState, ledger: emptyLedger(), plan }, 1, false).split('\n').map((l) => JSON.parse(l));
+    const st = lines.find((l) => l.type === 'state');
+    st.sites[0].energyProdW = 5e14;
+    expect(checkSegment(lines, ctx).errors.join()).toMatch(/폐열 상한/);
+  });
+
+  it('자연 출생이 기준의 절반보다 적으면 코드가 맞춘다', () => {
+    const { rec, plan, ctx } = ctx0();
+    const lines = mockSegmentText({ rec, base: rec.initialState, ledger: emptyLedger(), plan }, 1, false).split('\n').map((l) => JSON.parse(l));
+    lines.find((l) => l.type === 'state').vital.birthsNatural = 0;
+    const r = checkSegment(lines, ctx);
+    const ref = plan.demo!.naturalBirths;
+    expect(ref).toBeGreaterThan(2);
+    expect(r.segment!.endState.vital.birthsNatural).toBe(Math.floor(ref * 0.5));
+    expect(r.warnings.join()).toMatch(/자연 출생/);
+  });
+
+  it('구간 지시에 산업 성장 기준과 출생 기준이 들어간다', () => {
+    const { rec, plan } = ctx0();
+    const p = buildPrompt(rec, rec.initialState, emptyLedger(), [], plan);
+    expect(p.user).toMatch(/산업 성장 기준/);
+    expect(p.user).toMatch(/자연 출생 약 \d+명/);
+  });
+
+  it('모의 AI 40년: 전력이 연대기 규모(1e15 W 이상)로 크고 성인이 늘어난다', async () => {
+    const rec = newRec();
+    const s = new GameSession(rec, mockCfg('normal'));
+    await s.start();
+    while (rec.segments[rec.segments.length - 1].endDay < 40 * 365.25) await s.choose('A');
+    const segs = rec.segments;
+    const last = segs[segs.length - 1].endState;
+    expect(last.energyW).toBeGreaterThan(1e15);
+    expect(last.vital.birthsNatural).toBeGreaterThan(100);
+    const at20 = segs.find((x) => x.endDay > 20 * 365.25)!.endState.population.adults;
+    expect(last.population.adults).toBeGreaterThan(at20);
+    expect(validateRecord(rec).filter((x) => x.level === 'error')).toEqual([]);
+  }, 60_000);
+});
+
+describe('구간 생성 실패 자동 재시도', () => {
+  class Flaky extends GameSession {
+    fails = 0;
+    constructor(rec: PlayRecord, private failTimes: number) {
+      super(rec, mockCfg('normal'));
+    }
+    override async generate(...a: Parameters<GameSession['generate']>) {
+      if (this.fails < this.failTimes) {
+        this.fails++;
+        throw new AiError('server', 'This model is currently experiencing high demand');
+      }
+      return super.generate(...a);
+    }
+  }
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  it('두 번 실패해도 자동으로 다시 시도해 구간을 붙인다', async () => {
+    GameSession.autoRetryMs = 20;
+    const s = new Flaky(newRec(), 2);
+    await s.start();
+    expect(s.status.kind).toBe('error');
+    await wait(150);
+    expect(s.rec.segments.length).toBe(1);
+    expect(s.fails).toBe(2);
+  });
+
+  it('세 번 연속 실패하면 멈추고 사용자를 기다린다', async () => {
+    GameSession.autoRetryMs = 20;
+    const s = new Flaky(newRec(), 5);
+    await s.start();
+    await wait(200);
+    expect(s.fails).toBe(3);
+    expect(s.status.kind).toBe('error');
+    expect(s.status.kind === 'error' && s.status.autoRetryAt).toBeFalsy();
+    expect(s.status.kind === 'error' && s.status.failCount).toBe(3);
+    // 사용자가 다시 시도하면 다시 자동 재시도가 시작된다
+    s.retry();
+    await wait(200);
+    expect(s.rec.segments.length).toBe(1);
+    GameSession.autoRetryMs = 10_000;
+  });
+});
+
+describe('연령 구조', () => {
+  it('연령대 합이 그날 인구와 같고, 시간이 지나면 위 연령대로 옮겨 간다', async () => {
+    const rec = newRec();
+    const s = new GameSession(rec, mockCfg('normal'));
+    await s.start();
+    while (rec.segments[rec.segments.length - 1].endDay < 30 * 365.25) await s.choose('A');
+    const tl = new Timeline(rec);
+    const day = 25 * 365.25;
+    const p = tl.at(day).population;
+    const bands = ageBands(rec, day, p);
+    const total = bands.reduce((a, b) => a + b.n, 0);
+    expect(total).toBeCloseTo(p.adults + p.children + p.elderly, 0);
+    expect(bands.find((b) => b.label === '18~29세')!.n).toBeGreaterThan(0); // 개척지 태생 첫 세대
+    const early = ageBands(rec, 1 * 365.25);
+    expect(early.find((b) => b.label === '18~29세')!.n).toBeGreaterThan(0); // 해동자 25~29세
+    expect(early.find((b) => b.label === '65~79세')!.n).toBe(0);
+  }, 60_000);
 });

@@ -17,7 +17,12 @@ export interface DemoParams {
   elderlyAge: number;
   lifeExpectancy: number;
   thawAge: [number, number];
+  /** 0.2.2: 자연 출생 기준 합계출산율(여성 한 명이 20~44세에 낳는 아이 수) */
+  fertility: number;
 }
+
+/** 자연 출생을 낳는 나이 범위(여성은 깨어 있는 사람의 절반으로 본다) */
+const FERTILE: [number, number] = [20, 45];
 
 export function demoParams(rec: PlayRecord): DemoParams {
   const d = rec.world?.derived;
@@ -26,6 +31,7 @@ export function demoParams(rec: PlayRecord): DemoParams {
     elderlyAge: d?.elderlyAge ?? 65,
     lifeExpectancy: d?.lifeExpectancy ?? 90,
     thawAge: d?.thawAge ?? [25, 45],
+    fertility: d?.fertility ?? 2.2,
   };
 }
 
@@ -44,6 +50,10 @@ export interface DemoPreview {
   firstNativeAdults: boolean;
   /** 해동자 첫 세대가 이번 구간에 처음 노년에 든다 */
   firstElderly: boolean;
+  /** 0.2.2: 자연 출생 기준(가임 여성 × 합계출산율 ÷ 25년) */
+  naturalBirths: number;
+  /** 0.2.2: 가임 나이(20~44세) 여성 수(구간 시작) */
+  fertileWomen: number;
 }
 
 /** 출생 연도 묶음(연 번호 → 인원). 연 번호 y의 대표 출생일은 (y + 0.5)년. 개척지 태생은 y ≥ 0. */
@@ -168,7 +178,30 @@ export class Cohorts {
       agingDeaths: Math.round(agingDeaths),
       firstNativeAdults: nativeAdultNow && !nativeAdultBefore,
       firstElderly: elderlyNow && !elderlyBefore,
+      naturalBirths: Math.round(this.naturalBirths(from, to)),
+      fertileWomen: Math.round(this.fertileWomen(from)),
     };
+  }
+
+  /** 그날 가임 나이 여성 수(깨어 있는 사람의 절반) */
+  fertileWomen(day: number): number {
+    let n = 0;
+    for (const [y, c] of this.b) {
+      const a = this.ageOf(y, day);
+      if (a >= FERTILE[0] && a < FERTILE[1]) n += c;
+    }
+    return n / 2;
+  }
+
+  /** from~to일의 자연 출생 기준(이번 구간 출생·해동은 빼고 나이만 먹는다고 본다) */
+  naturalBirths(from: number, to: number): number {
+    if (to <= from) return 0;
+    const steps = Math.max(1, Math.ceil((to - from) / 91));
+    const dt = (to - from) / steps;
+    const perYear = this.p.fertility / (FERTILE[1] - FERTILE[0]);
+    let births = 0;
+    for (let k = 0; k < steps; k++) births += this.fertileWomen(from + dt * (k + 0.5)) * perYear * (dt / YEAR);
+    return births;
   }
 }
 
@@ -319,4 +352,100 @@ export function fitSites(st: State): void {
     acc += s.population;
   }
   st.sites.reduce((a, b) => (b.population > a.population ? b : a), st.sites[0]).population += awake - acc;
+}
+
+// ---------------------------------------------------------------- 연령 구조(통계 화면, 0.2.2)
+
+export interface AgeBand {
+  label: string;
+  lo: number;
+  hi: number;
+  n: number;
+  group: 'children' | 'adults' | 'elderly';
+}
+
+const BAND_EDGES: [number, number, string][] = [
+  [0, 10, '0~9세'],
+  [10, 18, '10~17세'],
+  [18, 30, '18~29세'],
+  [30, 45, '30~44세'],
+  [45, 65, '45~64세'],
+  [65, 80, '65~79세'],
+  [80, 200, '80세 이상'],
+];
+
+const startCache = new WeakMap<PlayRecord, Map<number, { cohorts: Cohorts; aging: number }>>();
+
+/** i번째 구간 시작 묶음(캐시). 앞 구간은 바뀌지 않으므로 다시 계산하지 않는다. */
+function startOf(rec: PlayRecord, i: number): Cohorts {
+  let m = startCache.get(rec);
+  if (!m) startCache.set(rec, (m = new Map()));
+  let hit = m.get(i);
+  if (!hit) {
+    // 가장 가까운 앞 캐시에서 이어 계산한다
+    let k = i;
+    while (k > 0 && !m.has(k)) k--;
+    const from = m.get(k);
+    const c = from ? from.cohorts.clone() : initialCohorts(rec);
+    let aging = from ? from.aging : 0;
+    if (!from) k = 0;
+    for (let j = k; j < i; j++) {
+      const seg = rec.segments[j];
+      const base = j === 0 ? rec.initialState : rec.segments[j - 1].endState;
+      const end = seg.endState;
+      const agingSeg = (end.vital.deathsAging ?? 0) - (base.vital.deathsAging ?? 0);
+      const v = { ...end.vital, deaths: end.vital.deaths - agingSeg };
+      aging = stepSegment(c, base, v, end.population.dormant, seg.startDay, seg.endDay, aging).agingAfter;
+      m.set(j + 1, { cohorts: c.clone(), aging });
+    }
+    hit = m.get(i) ?? { cohorts: c, aging };
+  }
+  return hit.cohorts.clone();
+}
+
+/**
+ * 그날의 연령대별 인원. 구간 중간이면 그 구간의 출생·해동·사망을 지난 비율만큼 넣는다.
+ * 나눔(아동·성인·노년)의 합은 그날 상태 값에 맞춘다(샘플처럼 코드가 계산하지 않은 기록도 모양은 같게 보인다).
+ */
+export function ageBands(rec: PlayRecord, day: number, target?: { children: number; adults: number; elderly: number }): AgeBand[] {
+  const p = demoParams(rec);
+  const segs = rec.segments;
+  let i = segs.findIndex((s) => day < s.endDay);
+  if (i < 0) i = segs.length - 1;
+  const c = i >= 0 ? startOf(rec, i) : initialCohorts(rec);
+  if (i >= 0) {
+    const seg = segs[i];
+    const base = i === 0 ? rec.initialState : segs[i - 1].endState;
+    const end = seg.endState;
+    const t = Math.max(0, Math.min(1, (day - seg.startDay) / Math.max(1, seg.endDay - seg.startDay)));
+    const lerp = (a: number, b: number) => a + (b - a) * t;
+    const agingSeg = (end.vital.deathsAging ?? 0) - (base.vital.deathsAging ?? 0);
+    const v = {
+      birthsWomb: lerp(base.vital.birthsWomb, end.vital.birthsWomb),
+      birthsNatural: lerp(base.vital.birthsNatural, end.vital.birthsNatural),
+      thawed: lerp(base.vital.thawed, end.vital.thawed),
+      deaths: lerp(base.vital.deaths, end.vital.deaths - agingSeg),
+    };
+    stepSegment(c, base, v, lerp(base.population.dormant, end.population.dormant), seg.startDay, Math.max(seg.startDay, day), 0);
+  }
+  const out: AgeBand[] = BAND_EDGES.map(([lo, hi, label]) => ({
+    label,
+    lo,
+    hi,
+    n: 0,
+    group: hi <= p.adultAge ? 'children' : lo >= p.elderlyAge ? 'elderly' : 'adults',
+  }));
+  for (const [y, n] of c.b) {
+    const a = day / YEAR - (y + 0.5);
+    const band = out.find((x) => a >= x.lo && a < x.hi) ?? out[out.length - 1];
+    band.n += n;
+  }
+  if (target) {
+    for (const g of ['children', 'adults', 'elderly'] as const) {
+      const sum = out.filter((x) => x.group === g).reduce((a, x) => a + x.n, 0);
+      const want = target[g];
+      if (sum > 0) out.filter((x) => x.group === g).forEach((x) => (x.n *= want / sum));
+    }
+  }
+  return out;
 }

@@ -11,6 +11,7 @@ import { retryInstruction } from './promptText';
 import { parseJsonLines } from './parse';
 import { checkSegment, emptyLedger, type CheckResult } from './check';
 import { previewSegment } from '../core/demography';
+import { growthRef } from './growth';
 import { rollDice } from './dice';
 import { mockSegmentText } from './mock';
 import { saveRecord } from '../core/store';
@@ -18,7 +19,17 @@ import { saveRecord } from '../core/store';
 export type SessionStatus =
   | { kind: 'generating'; label: string }
   | { kind: 'ready' }
-  | { kind: 'error'; message: string; detail?: string; aiKind?: AiError['kind']; retryAfterSec?: number }
+  | {
+      kind: 'error';
+      message: string;
+      detail?: string;
+      aiKind?: AiError['kind'];
+      retryAfterSec?: number;
+      /** 0.2.2: 자동 재시도 예정 시각(ms, Date.now 기준). 없으면 사용자의 결정을 기다린다. */
+      autoRetryAt?: number;
+      /** 연속 실패 횟수 */
+      failCount?: number;
+    }
   | { kind: 'ended' };
 
 /** 검산을 끝내 통과하지 못했을 때 */
@@ -44,7 +55,12 @@ export class GameSession {
   private branches = new Map<string, Promise<GenResult | Error>>();
   private abort = new AbortController();
   private retryFn: (() => void) | null = null;
+  private autoTimer: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
+
+  /** 0.2.2: 구간 생성이 실패하면 이 시간 뒤 자동으로 다시 시도한다. 연속 MAX_AUTO_FAILS번 실패하면 사용자를 기다린다. */
+  static autoRetryMs = 10_000;
+  static readonly MAX_AUTO_FAILS = 3;
 
   constructor(
     readonly rec: PlayRecord,
@@ -77,7 +93,13 @@ export class GameSession {
 
   destroy(): void {
     this.destroyed = true;
+    this.clearAutoRetry();
     this.abort.abort();
+  }
+
+  private clearAutoRetry(): void {
+    if (this.autoTimer) clearTimeout(this.autoTimer);
+    this.autoTimer = null;
   }
 
   // ---------------------------------------------------------------- 시작·선택·재시도
@@ -129,7 +151,9 @@ export class GameSession {
     return this.cfg;
   }
 
+  /** 지금 다시 시도(자동 재시도를 기다리지 않는다). 연속 실패 횟수는 처음부터 센다. */
   retry(): void {
+    this.clearAutoRetry();
     const f = this.retryFn;
     this.retryFn = null;
     f?.();
@@ -137,6 +161,8 @@ export class GameSession {
 
   /** '이 판 여기서 끝내기' */
   finish(): void {
+    this.clearAutoRetry();
+    this.retryFn = null;
     this.abort.abort();
     this.abort = new AbortController();
     const last = this.rec.segments[this.rec.segments.length - 1];
@@ -152,7 +178,8 @@ export class GameSession {
   // ---------------------------------------------------------------- 진행
 
   private async advance(chosen: string | undefined): Promise<void> {
-    const run = async () => {
+    let fails = 0;
+    const run = async (): Promise<void> => {
       try {
         let res: GenResult | Error | undefined;
         if (chosen && this.branches.has(chosen)) {
@@ -170,8 +197,34 @@ export class GameSession {
         this.append(res);
       } catch (e) {
         if (this.destroyed || (e instanceof AiError && e.kind === 'aborted')) return;
-        this.retryFn = () => void run();
-        this.set(errorStatus(e));
+        fails++;
+        const st = errorStatus(e) as Extract<SessionStatus, { kind: 'error' }>;
+        st.failCount = fails;
+        // 기다려서 나아질 수 있는 실패면 10초 뒤 자동으로 다시 시도한다(연속 3번째 실패부터는 사용자를 기다린다)
+        const waitMs = Math.max(GameSession.autoRetryMs, (e instanceof AiError && e.retryAfterSec ? e.retryAfterSec : 0) * 1000);
+        if (fails < GameSession.MAX_AUTO_FAILS && autoRetryable(e) && waitMs <= 120_000) {
+          st.autoRetryAt = Date.now() + waitMs;
+          log.warn('ai', `구간 생성 실패 ${fails}회: ${Math.round(waitMs / 1000)}초 뒤 자동 재시도`, { game: this.rec.id, err: st.detail?.slice(0, 200) ?? st.message });
+          this.retryFn = () => {
+            fails = 0;
+            void run();
+          };
+          this.clearAutoRetry();
+          this.autoTimer = setTimeout(() => {
+            this.autoTimer = null;
+            if (this.destroyed || this.status !== st) return;
+            this.retryFn = null;
+            void run();
+          }, waitMs);
+          this.set(st);
+          return;
+        }
+        if (fails >= GameSession.MAX_AUTO_FAILS) log.warn('ai', `구간 생성 ${fails}회 연속 실패: 사용자의 결정을 기다린다`, { game: this.rec.id });
+        this.retryFn = () => {
+          fails = 0;
+          void run();
+        };
+        this.set(st);
       }
     };
     await run();
@@ -203,6 +256,8 @@ export class GameSession {
       optionCount: this.rec.settings.optionCount,
       lastSegment,
       demo: previewSegment(this.rec, segs.length, startDay, endDay),
+      growth: growthRef(this.rec, last ? last.endState : this.rec.initialState, startDay, endDay),
+      wombMax: Math.floor(((this.rec.world?.ship.wombs ?? 40) * (endDay - startDay)) / DAYS_PER_YEAR / 0.75),
     };
   }
 
@@ -252,6 +307,7 @@ export class GameSession {
       ms += resp.ms;
       model = resp.model;
       const parsed = parseJsonLines(resp.text);
+      if (parsed.fixed?.length) log.warn('validate', `구간 ${plan.index + 1}: AI 출력의 JSON 문법 실수를 고쳐 읽었다`, { branch, fixed: parsed.fixed });
       result = checkSegment(parsed.objects, ctx, false);
       const errs = [...parsed.errors, ...result.fatal, ...result.errors];
       log.info('validate', `구간 ${plan.index + 1} 검산(${attempt === 0 ? '첫 시도' : '다시 요청'})`, {
@@ -403,6 +459,12 @@ export class GameSession {
       log.error('app', '기록 저장 실패', { err: String(e) });
     }
   }
+}
+
+/** 시간이 지나면 나아질 수 있는 실패인가(키·잔액·일일 한도·잘못된 요청은 아니다) */
+function autoRetryable(e: unknown): boolean {
+  if (e instanceof AiError) return e.kind === 'server' || e.kind === 'network' || e.kind === 'rate' || e.kind === 'cut';
+  return true; // 검산을 끝내 통과하지 못한 출력, 알 수 없는 오류
 }
 
 function errorStatus(e: unknown): SessionStatus {

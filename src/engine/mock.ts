@@ -5,6 +5,7 @@
 import type { Ledger, PlayRecord, Site, State } from '../core/types';
 import { adDate, DAYS_PER_YEAR } from '../core/time';
 import { seeded, thresholds } from './dice';
+import { heatCaps } from './growth';
 import type { SegmentPlan } from './prompt';
 
 interface MockCtx {
@@ -54,7 +55,7 @@ export function mockSegmentText(ctx: MockCtx, attempt: number, flaky: boolean): 
   const cap = 2 * (p.adults + p.elderly);
   const wombs = rec.world?.ship.wombs ?? 40;
   const womb = Math.max(0, Math.min(Math.floor((wombs * years) / 0.75), Math.floor(cap - p.children)));
-  const natural = yearsIn > 12 ? Math.max(0, Math.min(Math.round(p.adults * 0.012 * years), Math.floor(cap - p.children - womb))) : 0;
+  const natural = Math.max(0, Math.min(demo ? demo.naturalBirths : yearsIn > 12 ? Math.round(p.adults * 0.012 * years) : 0, Math.floor(cap - p.children - womb)));
   p.children += womb + natural;
   st.vital.birthsWomb += womb;
   st.vital.birthsNatural += natural;
@@ -65,13 +66,31 @@ export function mockSegmentText(ctx: MockCtx, attempt: number, flaky: boolean): 
 
   // ------------------------------------------------ 산업 성장(배가 시간이 점점 길어진다)
   // 배가 시간이 구간마다 길어지고, 한 구간의 성장은 2.5배를 넘지 않는다(모의 AI라 단순화)
-  const dbl = Math.min(400, 160 + plan.index * 25);
-  const g = Math.min(2.5, Math.pow(2, (plan.endDay - plan.startDay) / dbl));
+  // 0.2.2: 코드가 준 산업 성장 기준이 있으면 그 범위의 가운데 배가 시간을 쓴다
+  const dbl = plan.growth ? Math.round((plan.growth.doubling[0] + plan.growth.doubling[1]) / 2) : Math.min(400, 160 + plan.index * 25);
+  const g = plan.growth ? Math.pow(2, (plan.endDay - plan.startDay) / dbl) : Math.min(2.5, Math.pow(2, (plan.endDay - plan.startDay) / dbl));
   for (const s of st.sites) {
     for (const k of ['drones', 'energyProdW', 'energyUseW', 'resProdTpy', 'resUseTpy', 'indOutTpy', 'indUseTpy', 'industryT'] as const) s[k] *= g;
     s.drones = Math.round(s.drones);
   }
   for (const m of [st.energyUse, st.resourceUse, st.industryUse]) for (const k of Object.keys(m)) m[k] *= g * 0.98;
+  // 폐열 상한: 지표 거점 전력이 상한의 80%를 넘으면 넘는 몫을 궤도 거점으로 옮긴다
+  for (const [body, cap] of heatCaps(rec)) {
+    const surf = st.sites.filter((x) => x.body === body && !x.orbital);
+    const e = surf.reduce((a, x) => a + x.energyProdW, 0);
+    const orb = st.sites.find((x) => x.orbital);
+    if (e > cap * 0.8 && orb) {
+      const f = (cap * 0.8) / e;
+      for (const x of surf) {
+        for (const k of ['drones', 'energyProdW', 'energyUseW', 'resProdTpy', 'resUseTpy', 'indOutTpy', 'indUseTpy', 'industryT'] as const) {
+          orb[k] += x[k] * (1 - f);
+          x[k] *= f;
+        }
+        x.drones = Math.round(x.drones);
+      }
+      orb.drones = Math.round(orb.drones);
+    }
+  }
 
   // ------------------------------------------------ 새 거점(네 구간마다 하나)
   let newSite: Site | null = null;

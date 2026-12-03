@@ -13,7 +13,8 @@ import { checkState, type Issue } from '../core/validate';
 import { DAYS_PER_YEAR, parseDate } from '../core/time';
 import { Timeline } from '../core/timeline';
 import { CATEGORIES, thresholds, type Category } from './dice';
-import { applySegmentDemography } from '../core/demography';
+import { applySegmentDemography, previewSegment } from '../core/demography';
+import { growthRef, heatCaps } from './growth';
 import type { SegmentPlan } from './prompt';
 
 export interface CheckContext {
@@ -179,6 +180,9 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
       fix('사건이 없어 추세 사건 하나를 넣었다');
     } else errors.push('사건이 하나도 없다(3~12개)');
   } else if (evs.length < 3 || evs.length > 12) warnings.push(`사건 수 ${evs.length}개(권장 3~12개)`);
+
+  // ---------------------------------------------------------------- 산업 성장 기준(0.2.2)
+  checkGrowth(ctx, end, evs, errors, warnings, repair, fix);
 
   // ---------------------------------------------------------------- 선택지·결말
   let ending: Ending | undefined;
@@ -390,9 +394,33 @@ function checkPopulation(ctx: CheckContext, end: State, years: number, errors: s
     warnings.push(`동면이 해동보다 ${left - p.dormant}명 더 줄었는데 사망은 ${aiDeaths}명이라 동면을 ${left - aiDeaths}명으로 맞췄다`);
     p.dormant = left - aiDeaths;
   }
+  // 0.2.2: 자연 출생은 가임 여성 수에서 구한 기준의 0.5~1.5배 안으로 맞춘다(다시 요청하지 않는다)
+  const ref = (plan.demo ?? previewSegment(rec, plan.index, plan.startDay, plan.endDay)).naturalBirths;
+  let raised = 0;
+  if (ref >= 2) {
+    const dNat = end.vital.birthsNatural - base.vital.birthsNatural;
+    const lo = Math.floor(ref * 0.5);
+    const hi = Math.ceil(ref * 1.5);
+    if (dNat < lo) {
+      raised = lo - dNat;
+      end.vital.birthsNatural += raised;
+      warnings.push(`자연 출생 ${dNat}명이 기준(약 ${ref}명)의 절반보다 적어 ${lo}명으로 맞췄다`);
+    } else if (dNat > hi) {
+      end.vital.birthsNatural -= dNat - hi;
+      warnings.push(`자연 출생 ${dNat}명이 기준(약 ${ref}명)의 1.5배보다 많아 ${hi}명으로 맞췄다`);
+    }
+  }
   // 연령 계산
   const written = { ...p };
   let demo = applySegmentDemography(rec, plan.index, base, end, plan.startDay, plan.endDay);
+  // 코드가 올린 자연 출생 때문에 양육 비율을 넘으면 그만큼 되돌린다
+  const capOf = () => (rec.world?.derived.childRatioCap ?? 2) * (p.adults + p.elderly);
+  if (raised > 0 && p.children > capOf() + 0.5) {
+    const back = Math.min(raised, Math.ceil(p.children - capOf()));
+    end.vital.deaths -= demo.agingDeaths;
+    end.vital.birthsNatural -= back;
+    demo = applySegmentDemography(rec, plan.index, base, end, plan.startDay, plan.endDay);
+  }
   const awakeWritten = written.adults + written.children + written.elderly;
   const awake = p.adults + p.children + p.elderly;
   if (Math.abs(awakeWritten - awake) > Math.max(5, awake * 0.05)) warnings.push(`AI가 적은 깨어 있는 인구 ${awakeWritten}명을 코드 계산 ${awake}명으로 바꿨다`);
@@ -429,6 +457,46 @@ function checkIndustry(base: State, end: State, days: number, errors: string[], 
       fix(`산업 설비 증가를 배가 시간 70일 상한으로 줄였다`);
     } else errors.push(`산업 설비가 ${ratio.toExponential(2)}배로 늘었다. ${days.toFixed(0)}일 동안 배가 시간 70일 하한으로는 최대 ${maxRatio.toExponential(2)}배다`);
   }
+}
+
+/**
+ * 0.2.2: 산업 성장 기준. 설비가 기대(단계별 배가 시간의 긴 쪽 × 2)보다 느리게 늘었는데
+ * 실패한 판정이 하나도 없으면 규칙 위반으로 본다. repair 모드에서는 거점 경제 수치를 같은 배율로 키운다.
+ * 전력이 설비 1톤당 0.3~3 kW를 벗어나면 경고만 남긴다.
+ */
+function checkGrowth(ctx: CheckContext, end: State, evs: GameEvent[], errors: string[], warnings: string[], repair: boolean, fix: (m: string) => void): void {
+  const { rec, base, plan } = ctx;
+  if (base.industryT <= 0) return;
+  const g = plan.growth ?? growthRef(rec, base, plan.startDay, plan.endDay);
+  const days = plan.endDay - plan.startDay;
+  const ratio = end.industryT / base.industryT;
+  if (ratio < g.minRatio) {
+    const dbl = ratio > 1 ? Math.round((days * Math.LN2) / Math.log(ratio)) : Infinity;
+    const failed = evs.some((e) => e.roll?.result === '실패');
+    const msg = `산업 설비가 ${ratio.toFixed(2)}배로만 늘었다(배가 시간 ${Number.isFinite(dbl) ? `약 ${dbl}일` : '없음'}). 지금은 '${g.phase}'라 배가 시간 ${g.doubling[0]}~${g.doubling[1]}일이 보통이다. 구간 끝 industryT를 ${Math.round(g.industryT[0])}~${Math.round(g.industryT[1])} t로 쓰고 거점 생산·소비·전력도 맞춰 키우거나, 느린 원인을 판정 실패 사건으로 쓴다`;
+    if (failed) warnings.push(`산업 성장이 기준보다 느리다(${ratio.toFixed(2)}배). 실패한 판정이 있어 그대로 둔다`);
+    else if (repair) {
+      const f = (base.industryT * g.minRatio) / end.industryT;
+      for (const x of end.sites) {
+        for (const k of ['energyProdW', 'energyUseW', 'resProdTpy', 'resUseTpy', 'indOutTpy', 'indUseTpy', 'industryT', 'drones'] as const) x[k] *= f;
+        x.drones = Math.round(x.drones);
+      }
+      for (const m of [end.energyUse, end.resourceUse, end.industryUse]) for (const k of Object.keys(m)) m[k] *= f;
+      recomputeTotals(end);
+      fix(`산업 성장을 기준의 가장 느린 값(${g.minRatio.toFixed(2)}배)으로 키웠다`);
+    } else errors.push(msg);
+  }
+  // 한 천체 지표 거점의 전력 합은 폐열 상한을 넘지 못한다
+  for (const [body, cap] of heatCaps(rec)) {
+    const e = end.sites.filter((x) => x.body === body && !x.orbital).reduce((a, x) => a + x.energyProdW, 0);
+    if (e > cap * 1.05) {
+      const msg = `${body} 지표 거점의 전력 합 ${e.toExponential(2)} W가 폐열 상한 ${cap.toExponential(2)} W를 넘는다. 늘어난 산업은 궤도(orbital) 거점이나 다른 천체 거점에 둔다`;
+      if (repair) warnings.push(msg);
+      else errors.push(msg);
+    }
+  }
+  const kwPerT = end.energyW / Math.max(1, end.industryT) / 1000;
+  if (end.industryT > 0 && (kwPerT < 0.3 || kwPerT > 3)) warnings.push(`전력이 설비 1톤당 ${kwPerT.toFixed(2)} kW다(보통 약 1 kW)`);
 }
 
 /** repair 모드: 소비가 생산을 넘거나 없는 천체·흐름을 가리키는 것을 고친다 */

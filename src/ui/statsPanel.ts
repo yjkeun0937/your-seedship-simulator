@@ -1,5 +1,5 @@
 // 오른쪽 아래: 탭으로 나뉜 통계 패널(실시간 갱신)
-// - 인구: 성인·아동·노년·동면 + 누적 사망
+// - 인구: '추이'(성인·아동·노년·동면 + 누적 사망)와 '연령'(연령대별 인원과 비율, 0.2.2)
 // - 출생·사망: 1년 단위 인공자궁 출생, 자연 출생, 동면 해제, 사망
 // - 에너지·자원·산업: '추이'(그래프)와 '흐름'(생키 다이어그램: 생산처 → 합계 → 용도)
 // - 사회: 결속, 사기
@@ -8,10 +8,11 @@ import type { Timeline, Snapshot } from '../core/timeline';
 import { DAYS_PER_YEAR } from '../core/time';
 import { clear, fmtInt, fmtKo, fmtPower, h, s } from './dom';
 import { attachTip, esc } from './tooltip';
+import { ageBands, demoParams } from '../core/demography';
 
 type Tab = '인구' | '출생·사망' | '에너지' | '자원' | '산업' | '사회';
 const TABS: Tab[] = ['인구', '출생·사망', '에너지', '자원', '산업', '사회'];
-type View = '추이' | '흐름';
+type View = '추이' | '흐름' | '연령';
 
 interface Series {
   name: string;
@@ -110,7 +111,7 @@ export class StatsPanel {
       bar.append(b);
     }
     this.viewBar = h('div', { class: 'view-toggle' });
-    for (const v of ['추이', '흐름'] as View[]) {
+    for (const v of ['추이', '흐름', '연령'] as View[]) {
       const b = h('button', { class: 'btn small', onclick: () => this.setView(v) }, v);
       this.viewButtons.set(v, b);
       this.viewBar.append(b);
@@ -130,7 +131,12 @@ export class StatsPanel {
   select(t: Tab): void {
     this.tab = t;
     this.tabButtons.forEach((b, k) => b.setAttribute('aria-selected', String(k === t)));
-    this.viewBar.hidden = !FLOW_TABS.includes(t);
+    this.viewBar.hidden = !FLOW_TABS.includes(t) && t !== '인구';
+    // 탭마다 보이는 보기 단추: 에너지·자원·산업은 추이/흐름, 인구는 추이/연령
+    this.viewButtons.get('흐름')!.hidden = t === '인구';
+    this.viewButtons.get('연령')!.hidden = t !== '인구';
+    if ((t === '인구' && this.view === '흐름') || (t !== '인구' && this.view === '연령')) this.view = '추이';
+    this.viewButtons.forEach((b, k) => b.setAttribute('aria-pressed', String(k === this.view)));
     this.update(this.lastDay);
   }
 
@@ -145,6 +151,10 @@ export class StatsPanel {
     clear(this.body);
     if (FLOW_TABS.includes(this.tab) && this.view === '흐름') {
       this.body.append(this.flow(this.tl.at(day)));
+      return;
+    }
+    if (this.tab === '인구' && this.view === '연령') {
+      this.body.append(this.ages(day));
       return;
     }
     const cfg = CHART[this.tab];
@@ -231,6 +241,35 @@ export class StatsPanel {
       );
     });
     return svg;
+  }
+
+  /** 연령 구조: 연령대별 인원(가로 막대)과 아동·성인·노년 비율. 출생 연도별 계산으로 구한다. */
+  private ages(day: number): HTMLElement {
+    const rec = this.tl.rec;
+    const snap = this.tl.at(day);
+    const p = snap.population;
+    const bands = ageBands(rec, day, p);
+    const awake = p.adults + p.children + p.elderly;
+    const pct = (n: number) => (awake > 0 ? (n / awake) * 100 : 0);
+    const color = { children: 'var(--c-chart-2)', adults: 'var(--c-chart-1)', elderly: 'var(--c-chart-3)' } as const;
+    const max = Math.max(1, ...bands.map((b) => b.n));
+    const dp = demoParams(rec);
+    const legend = h('div', { class: 'legend' },
+      h('span', { class: 'legend-item' }, h('i', { style: `background:${color.children}` }), `아동 `, h('b', {}, `${pct(p.children).toFixed(0)}%`)),
+      h('span', { class: 'legend-item' }, h('i', { style: `background:${color.adults}` }), `성인 `, h('b', {}, `${pct(p.adults).toFixed(0)}%`)),
+      h('span', { class: 'legend-item' }, h('i', { style: `background:${color.elderly}` }), `노년 `, h('b', {}, `${pct(p.elderly).toFixed(0)}%`)),
+      h('span', { class: 'legend-item muted' }, `깨어 있는 ${fmtInt(awake)}명${p.dormant ? ` · 동면 ${fmtInt(p.dormant)}명` : ''}`));
+    const rows = h('div', { class: 'age-rows' });
+    for (const b of [...bands].reverse()) {
+      const row = h('div', { class: 'age-row' },
+        h('span', { class: 'age-label' }, b.label),
+        h('span', { class: 'age-track' }, h('i', { style: `width:${((b.n / max) * 100).toFixed(1)}%;background:${color[b.group]}` })),
+        h('span', { class: 'age-val' }, `${fmtInt(Math.round(b.n))}명 · ${pct(b.n).toFixed(1)}%`));
+      attachTip(row, () => `<b>${esc(b.label)}</b> ${fmtInt(Math.round(b.n))}명 (${pct(b.n).toFixed(1)}%)`);
+      rows.append(row);
+    }
+    const note = h('div', { class: 'age-note muted' }, `아동 ${dp.adultAge}세 미만 · 노년 ${dp.elderlyAge}세 이상 · 해동자는 깨어날 때 ${dp.thawAge[0]}~${dp.thawAge[1]}세로 본다`);
+    return h('div', { class: 'age-wrap' }, legend, rows, note);
   }
 
   /** 생키 다이어그램: 생산처(거주지) → 합계 → 소비 지역(거주지·기지) 또는 용도 */

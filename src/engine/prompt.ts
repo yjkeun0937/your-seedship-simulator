@@ -7,6 +7,7 @@ import { FIXED_INSTRUCTIONS } from './promptText';
 import { physicsTable } from './world';
 import { thresholds } from './dice';
 import type { DemoPreview } from '../core/demography';
+import { growthLine, type GrowthRef } from './growth';
 
 /** 숫자를 유효숫자 3자리로 줄여 토큰을 아낀다 */
 export function round3(v: unknown): unknown {
@@ -126,16 +127,21 @@ export interface SegmentPlan {
   lastSegment: boolean;
   /** 0.2.1: 나이만 먹었을 때의 이번 구간 인구 변화 예상(코드 계산) */
   demo?: DemoPreview;
+  /** 0.2.2: 산업 성장 기준(코드 계산) */
+  growth?: GrowthRef;
+  /** 0.2.2: 이번 구간 인공자궁 출생 상한 */
+  wombMax?: number;
 }
 
 /** 이번 구간 인구 변화 예상 문장 */
-export function demoLine(d: DemoPreview | undefined): string {
+export function demoLine(d: DemoPreview | undefined, wombMax?: number): string {
   if (!d) return '';
+  const births = `출생 기준: 자연 출생 약 ${d.naturalBirths}명(가임 나이 여성 약 ${d.fertileWomen}명, 합계출산율 기준), 사회 상황에 따라 0.5~1.5배 안에서 정한다${wombMax !== undefined ? `. 인공자궁 출생은 최대 ${wombMax}명` : ''}. 아동은 (성인+노년)×2를 넘지 못한다.`;
   const parts = [`아동 약 ${d.toAdult}명이 성인이 되고`, `약 ${d.toElderly}명이 노년에 들며`, `노화로 약 ${d.agingDeaths}명이 숨진다`];
   const notes: string[] = [];
   if (d.firstNativeAdults) notes.push('개척지에서 태어난 첫 세대가 이번 구간에 처음 성인이 된다.');
   if (d.firstElderly) notes.push('해동 세대가 이번 구간에 처음 노년에 들기 시작한다.');
-  return `인구 변화(코드 계산, 상태에 자동 반영): 이번 구간에 ${parts.join(', ')}(이번 구간 출생·해동 제외).${notes.length ? ' ' + notes.join(' ') : ''}`;
+  return `인구 변화(코드 계산, 상태에 자동 반영): 이번 구간에 ${parts.join(', ')}(이번 구간 출생·해동 제외).${notes.length ? ' ' + notes.join(' ') : ''}\n${births}`;
 }
 
 export function blockF(rec: PlayRecord, plan: SegmentPlan): string {
@@ -153,7 +159,8 @@ export function blockF(rec: PlayRecord, plan: SegmentPlan): string {
 방금의 선택: ${choice}
 범주별 성공 기준: 거의확실 ${th.거의확실} / 유력 ${th.유력} / 반반 ${th.반반} / 희박 ${th.희박} / 기적 ${th.기적}
 주사위: ${dice}
-${demoLine(plan.demo)}
+${demoLine(plan.demo, plan.wombMax)}
+${growthLine(plan.growth)}
 외부 사건: 없음
 강제 개입: 없음
 선택안 수: ${plan.optionCount === '2' ? '정확히 2개' : '2개 또는 3개'}

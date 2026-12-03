@@ -41,12 +41,15 @@ export function mountStarting(root: HTMLElement, session: GameSession, cfg: AiCo
 
   const t0 = Date.now();
   const tick = window.setInterval(() => {
-    if (session.status.kind === 'generating') timer.textContent = `${Math.round((Date.now() - t0) / 1000)}초 지남`;
+    const st = session.status;
+    if (st.kind === 'generating') timer.textContent = `${Math.round((Date.now() - t0) / 1000)}초 지남`;
+    else if (st.kind === 'error' && st.autoRetryAt) timer.textContent = `${Math.max(0, Math.ceil((st.autoRetryAt - Date.now()) / 1000))}초 뒤 자동으로 다시 시도한다 (연속 실패 ${st.failCount ?? 1}/3)`;
   }, 500);
   const draw = () => {
     const s = session.status;
     box.classList.toggle('error', s.kind === 'error');
     retry.hidden = s.kind !== 'error';
+    retry.textContent = s.kind === 'error' && s.autoRetryAt ? '지금 다시 시도' : '다시 시도';
     aiBtn.hidden = s.kind !== 'error';
     if (s.kind === 'generating') {
       msg.textContent = s.label;
@@ -55,7 +58,7 @@ export function mountStarting(root: HTMLElement, session: GameSession, cfg: AiCo
       msg.textContent = s.message;
       detail.textContent = s.detail ?? '';
       detail.hidden = !s.detail;
-      timer.textContent = '';
+      timer.textContent = (s.failCount ?? 0) >= 3 ? `연속 ${s.failCount}번 실패해 자동 재시도를 멈췄다.` : '';
     }
     if (session.rec.segments.length) {
       stop();

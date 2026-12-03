@@ -5,9 +5,45 @@
 export interface Parsed {
   objects: Record<string, unknown>[];
   errors: string[];
+  /** 0.2.2: 줄 단위로 문법 실수를 고쳐 읽은 경우 그 내용 */
+  fixed?: string[];
 }
 
+/**
+ * 중괄호 짝으로 읽다가 문법 오류가 나면, 한 줄에 객체 하나씩 쓴 출력으로 보고 줄마다 흔한 실수를 고쳐 다시 읽는다.
+ * (Gemini 판에서 숫자 뒤 따옴표 `2850"`, 키 뒤 쉼표 `"합의_위",0.3` 때문에 state 줄을 잃은 적이 있다)
+ */
 export function parseJsonLines(text: string): Parsed {
+  const first = parseByBraces(text);
+  if (!first.errors.length) return first;
+  const byLine = parseByLines(text);
+  if (byLine && byLine.objects.length >= first.objects.length && byLine.objects.some((o) => o.type === 'state')) return byLine;
+  return first;
+}
+
+function parseByLines(text: string): Parsed | null {
+  const lines = text.replace(/```[a-zA-Z]*\s*/g, '').replace(/```/g, '').split('\n').map((l) => l.trim()).filter((l) => l.startsWith('{'));
+  if (!lines.length) return null;
+  const objects: Record<string, unknown>[] = [];
+  const fixed: string[] = [];
+  for (const line of lines) {
+    let obj = tryParse(line);
+    if (!obj) {
+      const repaired = line
+        // 숫자 뒤에 붙은 따옴표: "indOutTpy":2850",
+        .replace(/(:\s*-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)"(?=\s*[,}\]])/g, '$1')
+        // 키 뒤 쉼표: {"a":1,"합의_위",0.3}
+        .replace(/([{,]\s*"[^"]*")\s*,\s*(?=-?\d)/g, '$1:');
+      obj = tryParse(repaired);
+      if (obj) fixed.push(`줄의 JSON 문법 실수를 고쳐 읽었다: ${line.slice(0, 60)}…`);
+    }
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+    objects.push(obj as Record<string, unknown>);
+  }
+  return { objects, errors: [], fixed };
+}
+
+function parseByBraces(text: string): Parsed {
   const objects: Record<string, unknown>[] = [];
   const errors: string[] = [];
   const src = text.replace(/```[a-zA-Z]*\s*/g, '').replace(/```/g, '');
