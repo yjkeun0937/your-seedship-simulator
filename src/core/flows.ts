@@ -14,6 +14,8 @@ export interface DerivedFlow {
   amount: number; // W 또는 t/년
   /** 기록에 적힌 경로를 따랐는가 */
   declared: boolean;
+  /** 0.2.1: 생산·소비 차이로는 안 나오지만 기록(flows)에 적힌 경로. 양은 보내는 곳의 남는 양으로 어림한다. */
+  recordedOnly?: boolean;
 }
 
 /** 위성은 모천체로 올린 '선 위 천체' */
@@ -73,5 +75,25 @@ export function deriveFlows(rec: PlayRecord, sites: Site[], declared: Flow[]): D
   const total = (k: FlowKind) => out.filter((f) => f.kind === k).reduce((a, f) => a + f.amount, 0);
   const te = total('에너지');
   const tr = total('자원');
-  return out.filter((f) => f.amount >= (f.kind === '에너지' ? te : tr) * 0.005);
+  const kept = out.filter((f) => f.amount >= (f.kind === '에너지' ? te : tr) * 0.005);
+
+  // 0.2.1: 기록에 적힌 에너지·자원 경로는 계산으로 흐름이 안 나와도 그린다.
+  // 양은 보내는 곳의 남는 양을 그곳에서 나가는 기록 경로의 scale 비로 나눈 값, 남는 양이 없으면 생산 합의 0.5%×scale.
+  const byId = new Map(sites.map((s) => [s.id, s]));
+  for (const [kind, net, prod] of [
+    ['에너지', (s: Site) => s.energyProdW - s.energyUseW, (s: Site) => s.energyProdW],
+    ['자원', (s: Site) => s.resProdTpy - s.resUseTpy, (s: Site) => s.resProdTpy],
+  ] as [FlowKind, (s: Site) => number, (s: Site) => number][]) {
+    const routes = declared.filter((f) => f.kind === kind && byId.has(f.from) && byId.has(f.to) && f.from !== f.to);
+    const prodSum = sites.reduce((a, s) => a + prod(s), 0);
+    for (const f of routes) {
+      if (kept.some((x) => x.kind === kind && x.from === f.from && x.to === f.to)) continue;
+      const src = byId.get(f.from)!;
+      const scales = routes.filter((x) => x.from === f.from).reduce((a, x) => a + x.scale, 0) || 1;
+      const spare = Math.max(0, net(src)) - kept.filter((x) => x.kind === kind && x.from === f.from).reduce((a, x) => a + x.amount, 0);
+      const amount = spare > 0 ? (spare * f.scale) / scales : prodSum * 0.005 * f.scale;
+      if (amount > 0) kept.push({ from: f.from, to: f.to, kind, amount, declared: true, recordedOnly: true });
+    }
+  }
+  return kept;
 }

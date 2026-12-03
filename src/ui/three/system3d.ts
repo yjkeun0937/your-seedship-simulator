@@ -220,7 +220,8 @@ export class SystemView3D {
     let ang = (-28 * Math.PI) / 180;
     for (const b of line) {
       const r = orbitR.get(b.id)!;
-      this.addOrbit(r, 0x4a6fd6, 0.75);
+      // 소행성대는 궤도선(원)을 그리지 않는다(0.2.1)
+      if (b.kind !== '소행성대') this.addOrbit(r, 0x4a6fd6, 0.75);
       if (b.kind === '소행성대') {
         this.buildBelt(b, beltRange.get(b.id)!, ang);
       } else {
@@ -309,9 +310,6 @@ export class SystemView3D {
   }
 
   private buildBelt(b: Body, [r0, r1]: [number, number], baseAng: number): void {
-    // 띠 경계선
-    this.addOrbit(r0, 0x4a6fd6, 0.45);
-    this.addOrbit(r1, 0x4a6fd6, 0.45);
     // 알갱이
     const n = 3200;
     const arr = new Float32Array(n * 3);
@@ -326,7 +324,7 @@ export class SystemView3D {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(arr, 3));
-    const belt = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xbfb6a8, size: 0.13, sizeAttenuation: true, map: dotTexture(), alphaTest: 0.3, transparent: true }));
+    const belt = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xbfb6a8, size: 0.39, sizeAttenuation: true, map: dotTexture(), alphaTest: 0.3, transparent: true }));
     this.scene.add(belt);
     this.spinners.push({ obj: belt, ax: 0, ay: 0.004 });
 
@@ -349,11 +347,11 @@ export class SystemView3D {
       this.pickables.push(mesh);
       this.featurePos.set(`${b.id}/${f.id}`, p);
       this.bodyR.set(`${b.id}/${f.id}`, R);
-      this.addLabel(f.name, p.clone().add(new THREE.Vector3(0, -R, 0)), 'mid', 10);
+      // 이름 있는 큰 소행성은 행성과 같은 위상: 축소 화면부터 이름을 보인다(0.2.1)
+      this.addLabel(f.name, p.clone().add(new THREE.Vector3(0, -R, 0)), 'far', 11);
     });
-    // 띠 자체의 이름은 첫 큰 소행성 쪽 바깥에
+    // 소행성대 자체의 이름은 표시하지 않는다(0.2.1)
     const la = baseAng;
-    this.addLabel(b.name, new THREE.Vector3(Math.cos(la) * (r1 + 1.2), 0, Math.sin(la) * (r1 + 1.2)), 'far', 12);
     // 띠의 대표 위치: 시설이 있는 큰 소행성(없으면 첫 번째)
     const p0 = this.featurePos.get(`${b.id}/${feats[0]?.id}`) ?? new THREE.Vector3(Math.cos(la) * ((r0 + r1) / 2), 0, Math.sin(la) * ((r0 + r1) / 2));
     this.bodyPos.set(b.id, p0.clone());
@@ -893,11 +891,18 @@ export class SystemView3D {
       }
       return bigCache.get(bodyId)!;
     };
+    // 소행성대 안의 시설은 그 큰 소행성에 붙인다(특정 소행성이 없으면 띠의 첫 큰 소행성). 큰 소행성은 행성과 같은 위상이다(0.2.1).
+    const featKey = (st: Site): string | null => {
+      const body = this.rec.system.bodies.find((b) => b.id === st.body);
+      if (body?.kind !== '소행성대') return null;
+      const fid = st.feature && this.featurePos.has(`${st.body}/${st.feature}`) ? st.feature : body.features?.[0]?.id;
+      return fid ? `feat:${st.body}/${fid}` : null;
+    };
     const nodeOf = (siteId: string): string | null => {
       const st = sites.find((x) => x.id === siteId);
       if (!st) return null;
       const lb = lineBodyId(this.rec, st.body);
-      if (mode === 'far') return lb === STAR_BODY ? '__star' : lb;
+      if (mode === 'far') return featKey(st) ?? (lb === STAR_BODY ? '__star' : lb);
       if (!sys || lb !== sys.id) return null;
       // 확대 단계, 또는 행성이 화면에서 충분히 크면 시설 하나하나를 잇는다(표면 정착지끼리도)
       if (this.sitePos.has(st.id) && (mode === 'near' || st.orbital || detailed(st.body))) return `site:${st.id}`;
@@ -905,6 +910,11 @@ export class SystemView3D {
       return st.body === lb ? `body:${lb}` : `moon:${st.body}`;
     };
     const nodePos = (key: string): [THREE.Vector3, number] | null => {
+      if (key.startsWith('feat:')) {
+        const id = key.slice(5);
+        const p = this.featurePos.get(id);
+        return p ? [p, this.bodyR.get(id) ?? 0.5] : null;
+      }
       if (mode === 'far') {
         const p = this.bodyPos.get(key);
         return p ? [p, this.bodyR.get(key) ?? 1] : null;
@@ -935,14 +945,14 @@ export class SystemView3D {
     const nameOf = (id: string) => sites.find((x) => x.id === id)?.name ?? id;
     for (const f of flows) {
       const fmt = f.kind === '에너지' ? fmtPower(f.amount) : `${fmtTons(f.amount)}/년`;
-      add(nodeOf(f.from), nodeOf(f.to), f.kind, f.amount, `${nameOf(f.from)} → ${nameOf(f.to)} · ${fmt}`);
+      add(nodeOf(f.from), nodeOf(f.to), f.kind, f.amount, `${nameOf(f.from)} → ${nameOf(f.to)} · ${f.recordedOnly ? `약 ${fmt}(기록된 경로, 남는 양으로 어림)` : fmt}`);
     }
-    for (const f of people) add(nodeOf(f.from), nodeOf(f.to), '사람', 1, `${nameOf(f.from)} → ${nameOf(f.to)}`);
+    for (const f of people) add(nodeOf(f.from), nodeOf(f.to), f.kind, 1, `${nameOf(f.from)} → ${nameOf(f.to)}`);
 
     const nodes = new Map<string, ScreenNode>();
     const specs: ArrowSpec[] = [];
     const nodeName = (key: string) => {
-      if (mode === 'far') return key === '__star' ? this.rec.system.star.name : (this.rec.system.bodies.find((b) => b.id === key)?.name ?? key);
+      if (mode === 'far' && !key.startsWith('feat:')) return key === '__star' ? this.rec.system.star.name : (this.rec.system.bodies.find((b) => b.id === key)?.name ?? key);
       const id = key.slice(key.indexOf(':') + 1);
       if (key.startsWith('site:')) return nameOf(id);
       if (key.startsWith('feat:')) {
@@ -968,7 +978,7 @@ export class SystemView3D {
         weight: a.amount,
         group: a.kind,
         tip: () =>
-          `<b>${esc(a.kind)} 이동${a.kind === '사람' ? '' : ' (추정)'}</b><br>${esc(nodeName(a.from))} → ${esc(nodeName(a.to))}${amountTxt ? ` · <b>${amountTxt}</b>` : ''}<ul class="tip-list">${a.parts.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>`,
+          `<b>${esc(a.kind)} 이동${a.kind === '사람' || a.kind === '정보' ? '' : ' (추정)'}</b><br>${esc(nodeName(a.from))} → ${esc(nodeName(a.to))}${amountTxt ? ` · <b>${amountTxt}</b>` : ''}<ul class="tip-list">${a.parts.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>`,
       });
     }
     const [sx, sy] = mode === 'far' ? this.project(new THREE.Vector3()) : sys ? this.project(sys.center) : [this.W / 2, this.H / 2];

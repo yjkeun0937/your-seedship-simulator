@@ -5,6 +5,7 @@
 import type { PlayRecord } from '../core/types';
 import { DAYS_PER_YEAR } from '../core/time';
 import { validateRecord } from '../core/validate';
+import { migrateDemography } from '../core/demography';
 import { deleteRecord, downloadRecord, listRecords, saveRecord } from '../core/store';
 import { log } from '../core/log';
 import { clear, h } from './dom';
@@ -27,6 +28,7 @@ export function mountContinue(root: HTMLElement, opts: ContinueOptions): () => v
     if (!f) return;
     try {
       const rec = JSON.parse(await f.text()) as PlayRecord;
+      migrateDemography(rec);
       const errs = validateRecord(rec).filter((i) => i.level === 'error');
       if (rec.format !== 'seedship-play' || errs.length) throw new Error(errs[0]?.msg ?? '플레이 기록 형식이 아니다');
       await saveRecord(rec);

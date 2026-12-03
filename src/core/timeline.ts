@@ -180,6 +180,7 @@ export class Timeline {
         birthsNatural: lerp(a.vital.birthsNatural, b.vital.birthsNatural, t),
         thawed: lerp(a.vital.thawed, b.vital.thawed, t),
         deaths: lerp(a.vital.deaths, b.vital.deaths, t),
+        ...(b.vital.deathsAging !== undefined ? { deathsAging: lerp(a.vital.deathsAging ?? 0, b.vital.deathsAging, t) } : {}),
       },
       drones: Math.round(sumOf('drones')),
       energyW,

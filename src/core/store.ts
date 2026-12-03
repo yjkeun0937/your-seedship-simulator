@@ -2,6 +2,8 @@
 // IndexedDB를 못 쓰는 환경에서는 이번 실행 동안만 메모리에 둔다.
 
 import type { PlayRecord } from './types';
+import { migrateDemography } from './demography';
+import { log } from './log';
 
 const DB = 'seedship';
 const STORE = 'records';
@@ -46,6 +48,8 @@ export async function listRecords(): Promise<PlayRecord[]> {
   if (!db) return [...memory.values()];
   const all = await tx<PlayRecord[]>(db, 'readonly', (s) => s.getAll());
   db.close();
+  // 0.2에서 만든 AI 판은 인구 연령 계산을 적용해 보여 준다(0.2.1)
+  for (const r of all) if (migrateDemography(r)) log.info('app', '인구 연령 계산 적용(0.2 기록)', { id: r.id });
   return all.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 

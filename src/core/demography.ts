@@ -1,0 +1,322 @@
+// 인구 연령 계산(0.2.1)
+// AI는 출생·해동·사망(사고·질병 등) 누적값만 정하고, 성인·아동·노년의 나눔과 노화 사망은 코드가 계산한다.
+// 사람을 한 명씩 따라가지 않고 '출생 연도 묶음'(1년 단위)의 인원만 센다.
+//   - 아동: 성인 나이(기본 18세) 미만 / 노년: 노년 나이(기본 65세) 이상
+//   - 해동자는 동면 중에는 나이를 먹지 않으며, 깨어날 때 thawAge 범위의 나이로 고르게 나뉜다.
+//   - 노화 사망은 곰페르츠 사망률 μ(x) = A·e^(B·x)로 계산한다. A는 평균 수명에서 정한다.
+//   - AI가 적은 사망(사고·질병)은 깨어 있는 사람에서 나이대 가중치로 뺀다.
+
+import type { PlayRecord, State } from './types';
+
+const YEAR = 365.25;
+const GOMPERTZ_B = 0.1;
+const EULER = 0.5772;
+
+export interface DemoParams {
+  adultAge: number;
+  elderlyAge: number;
+  lifeExpectancy: number;
+  thawAge: [number, number];
+}
+
+export function demoParams(rec: PlayRecord): DemoParams {
+  const d = rec.world?.derived;
+  return {
+    adultAge: d?.yearsToAdult ?? 18,
+    elderlyAge: d?.elderlyAge ?? 65,
+    lifeExpectancy: d?.lifeExpectancy ?? 90,
+    thawAge: d?.thawAge ?? [25, 45],
+  };
+}
+
+export interface Composition {
+  children: number;
+  adults: number;
+  elderly: number;
+}
+
+/** 다음 구간 지시에 넣는 예상치(이번 구간 출생·해동을 빼고 나이만 먹었을 때) */
+export interface DemoPreview {
+  toAdult: number;
+  toElderly: number;
+  agingDeaths: number;
+  /** 개척지에서 태어난 첫 세대가 이번 구간에 처음 성인이 된다 */
+  firstNativeAdults: boolean;
+  /** 해동자 첫 세대가 이번 구간에 처음 노년에 든다 */
+  firstElderly: boolean;
+}
+
+/** 출생 연도 묶음(연 번호 → 인원). 연 번호 y의 대표 출생일은 (y + 0.5)년. 개척지 태생은 y ≥ 0. */
+export class Cohorts {
+  constructor(
+    readonly p: DemoParams,
+    readonly b = new Map<number, number>(),
+  ) {}
+
+  clone(): Cohorts {
+    return new Cohorts(this.p, new Map(this.b));
+  }
+
+  private ageOf(y: number, day: number): number {
+    return day / YEAR - (y + 0.5);
+  }
+
+  private add(y: number, n: number): void {
+    if (n > 0) this.b.set(y, (this.b.get(y) ?? 0) + n);
+  }
+
+  total(): number {
+    let t = 0;
+    for (const v of this.b.values()) t += v;
+    return t;
+  }
+
+  composition(day: number): Composition {
+    const c: Composition = { children: 0, adults: 0, elderly: 0 };
+    for (const [y, n] of this.b) {
+      const a = this.ageOf(y, day);
+      if (a < this.p.adultAge) c.children += n;
+      else if (a < this.p.elderlyAge) c.adults += n;
+      else c.elderly += n;
+    }
+    return c;
+  }
+
+  /** 나이 범위 [lo, hi)로 고르게 n명을 그날 넣는다 */
+  addAges(n: number, day: number, lo: number, hi: number): void {
+    if (n <= 0) return;
+    const span = Math.max(1, Math.round(hi - lo));
+    for (let k = 0; k < span; k++) {
+      const age = lo + k + 0.5;
+      this.add(Math.floor(day / YEAR - age), n / span);
+    }
+  }
+
+  addBirths(n: number, day: number): void {
+    this.add(Math.floor(day / YEAR), n);
+  }
+
+  addThawed(n: number, day: number): void {
+    this.addAges(n, day, this.p.thawAge[0], this.p.thawAge[1]);
+  }
+
+  /** 사고·질병 사망: 아동 0.3, 성인 1, 노년 1.5의 가중치로 나눠 뺀다 */
+  removeDeaths(n: number, day: number): void {
+    if (n <= 0) return;
+    let wsum = 0;
+    const w = new Map<number, number>();
+    for (const [y, c] of this.b) {
+      const a = this.ageOf(y, day);
+      const k = a < this.p.adultAge ? 0.3 : a < this.p.elderlyAge ? 1 : 1.5;
+      w.set(y, c * k);
+      wsum += c * k;
+    }
+    if (wsum <= 0) return;
+    const take = Math.min(n, this.total());
+    for (const [y, c] of this.b) {
+      const left = c - (take * (w.get(y) ?? 0)) / wsum;
+      if (left > 1e-9) this.b.set(y, left);
+      else this.b.delete(y);
+    }
+  }
+
+  /** from~to일 동안 노화 사망을 적용하고 죽은 인원(실수)을 돌려준다 */
+  age(from: number, to: number): number {
+    if (to <= from) return 0;
+    const A = GOMPERTZ_B * Math.exp(-(GOMPERTZ_B * this.p.lifeExpectancy + EULER));
+    let dead = 0;
+    for (const [y, c] of this.b) {
+      const a0 = Math.max(0, this.ageOf(y, from));
+      const a1 = Math.max(0, this.ageOf(y, to));
+      if (a1 <= a0) continue;
+      const h = (A / GOMPERTZ_B) * (Math.exp(GOMPERTZ_B * a1) - Math.exp(GOMPERTZ_B * a0));
+      const d = c * (1 - Math.exp(-h));
+      dead += d;
+      const left = c - d;
+      if (left > 1e-9) this.b.set(y, left);
+      else this.b.delete(y);
+    }
+    return dead;
+  }
+
+  /** 출생·해동 없이 from~to일 동안 나이만 먹었을 때의 예상 */
+  preview(from: number, to: number): DemoPreview {
+    let toAdult = 0;
+    let toElderly = 0;
+    let nativeAdultBefore = false;
+    let nativeAdultNow = false;
+    let elderlyBefore = false;
+    let elderlyNow = false;
+    for (const [y, n] of this.b) {
+      const a0 = this.ageOf(y, from);
+      const a1 = this.ageOf(y, to);
+      if (a0 < this.p.adultAge && a1 >= this.p.adultAge) {
+        toAdult += n;
+        if (y >= 0) nativeAdultNow = true;
+      }
+      if (y >= 0 && a0 >= this.p.adultAge) nativeAdultBefore = true;
+      if (a0 < this.p.elderlyAge && a1 >= this.p.elderlyAge) {
+        toElderly += n;
+        elderlyNow = true;
+      }
+      if (a0 >= this.p.elderlyAge) elderlyBefore = true;
+    }
+    const agingDeaths = this.clone().age(from, to);
+    return {
+      toAdult: Math.round(toAdult),
+      toElderly: Math.round(toElderly),
+      agingDeaths: Math.round(agingDeaths),
+      firstNativeAdults: nativeAdultNow && !nativeAdultBefore,
+      firstElderly: elderlyNow && !elderlyBefore,
+    };
+  }
+}
+
+/** 시작 상태의 깨어 있는 사람으로 묶음을 만든다(성인은 해동 나이, 아동은 0~성인 나이, 노년은 노년 나이~+10세) */
+export function initialCohorts(rec: PlayRecord): Cohorts {
+  const p = demoParams(rec);
+  const c = new Cohorts(p);
+  const pop = rec.initialState.population;
+  c.addAges(pop.adults, 0, p.thawAge[0], p.thawAge[1]);
+  c.addAges(pop.children, 0, 0, p.adultAge);
+  c.addAges(pop.elderly, 0, p.elderlyAge, p.elderlyAge + 10);
+  return c;
+}
+
+export interface SegmentDemography {
+  /** 구간 끝 성인·아동·노년(정수, 합 = 깨어 있는 인구) */
+  composition: Composition;
+  /** 이번 구간 노화 사망(정수) */
+  agingDeaths: number;
+  /** 이번 구간 AI 사망 가운데 동면 중 사망으로 본 인원 */
+  dormantDeaths: number;
+}
+
+/**
+ * 한 구간을 진행한다. c는 구간 시작 묶음이며 끝 묶음으로 바뀐다.
+ * base: 시작 상태, endVital·endDormant: AI가 적은 끝 상태(노화 사망을 더하기 전).
+ * agingBefore: 시작 시점까지의 노화 사망 누적(실수). 반올림 누적 차이를 없애려고 쓴다.
+ */
+export function stepSegment(
+  c: Cohorts,
+  base: State,
+  endVital: State['vital'],
+  endDormant: number,
+  startDay: number,
+  endDay: number,
+  agingBefore: number,
+): SegmentDemography & { agingAfter: number } {
+  const births = Math.max(0, endVital.birthsWomb + endVital.birthsNatural - base.vital.birthsWomb - base.vital.birthsNatural);
+  const thawed = Math.max(0, endVital.thawed - base.vital.thawed);
+  const aiDeaths = Math.max(0, endVital.deaths - base.vital.deaths);
+  // 동면자가 해동보다 더 줄었으면 그만큼은 동면 중 사망으로 본다
+  const dormantDeaths = Math.min(aiDeaths, Math.max(0, base.population.dormant - thawed - endDormant));
+  const awakeDeaths = aiDeaths - dormantDeaths;
+
+  const steps = Math.max(1, Math.ceil((endDay - startDay) / 91));
+  const dt = (endDay - startDay) / steps;
+  let aging = agingBefore;
+  for (let k = 0; k < steps; k++) {
+    const d0 = startDay + dt * k;
+    const mid = d0 + dt / 2;
+    aging += c.age(d0, d0 + dt);
+    c.addBirths(births / steps, mid);
+    c.addThawed(thawed / steps, mid);
+    c.removeDeaths(awakeDeaths / steps, mid);
+  }
+  const agingDeaths = Math.round(aging) - Math.round(agingBefore);
+  const awake0 = base.population.adults + base.population.children + base.population.elderly;
+  const awake = Math.max(0, awake0 + births + thawed - awakeDeaths - agingDeaths);
+  const f = c.composition(endDay);
+  const children = Math.min(awake, Math.max(0, Math.round(f.children)));
+  const elderly = Math.min(awake - children, Math.max(0, Math.round(f.elderly)));
+  return { composition: { children, adults: awake - children - elderly, elderly }, agingDeaths, dormantDeaths, agingAfter: aging };
+}
+
+/** 앞 구간들을 따라가 n번째 구간 시작 시점의 묶음과 노화 사망 누적(실수)을 구한다 */
+export function cohortsBefore(rec: PlayRecord, n: number): { cohorts: Cohorts; aging: number } {
+  const c = initialCohorts(rec);
+  let aging = 0;
+  for (let i = 0; i < n && i < rec.segments.length; i++) {
+    const seg = rec.segments[i];
+    const base = i === 0 ? rec.initialState : rec.segments[i - 1].endState;
+    const end = seg.endState;
+    // 기록된 사망에는 노화 사망이 들어 있으므로 빼고 AI 사망만 넘긴다
+    const agingSeg = (end.vital.deathsAging ?? 0) - (base.vital.deathsAging ?? 0);
+    const v = { ...end.vital, deaths: end.vital.deaths - agingSeg };
+    aging = stepSegment(c, base, v, end.population.dormant, seg.startDay, seg.endDay, aging).agingAfter;
+  }
+  return { cohorts: c, aging };
+}
+
+/**
+ * 새 구간의 끝 상태(AI가 적은 값)에 연령 계산을 적용한다.
+ * end.population의 성인·아동·노년을 바꾸고, 노화 사망을 vital.deaths와 vital.deathsAging에 더한다.
+ */
+export function applySegmentDemography(rec: PlayRecord, history: number, base: State, end: State, startDay: number, endDay: number): SegmentDemography & { preview: DemoPreview } {
+  const { cohorts, aging } = cohortsBefore(rec, history);
+  const preview = cohorts.preview(startDay, endDay);
+  const r = stepSegment(cohorts, base, end.vital, end.population.dormant, startDay, endDay, aging);
+  end.population.adults = r.composition.adults;
+  end.population.children = r.composition.children;
+  end.population.elderly = r.composition.elderly;
+  end.vital.deathsAging = (base.vital.deathsAging ?? 0) + r.agingDeaths;
+  end.vital.deaths += r.agingDeaths;
+  return { ...r, preview };
+}
+
+/** 다음 구간(history번째)의 예상치 */
+export function previewSegment(rec: PlayRecord, history: number, startDay: number, endDay: number): DemoPreview {
+  return cohortsBefore(rec, history).cohorts.preview(startDay, endDay);
+}
+
+/** 연령 계산 이전(0.2)에 만든 AI 판을 고친다. 이미 고쳤거나 AI 판이 아니면 그대로 둔다. */
+export function migrateDemography(rec: PlayRecord): boolean {
+  if (!rec.ai || (rec.popModel ?? 0) >= 1) return false;
+  const c = initialCohorts(rec);
+  let aging = 0;
+  let addedAging = 0; // 앞 구간들에서 더한 노화 사망 누적(정수)
+  // 원래 값으로 계산해야 하므로 끝 상태의 원래 vital을 먼저 복사해 둔다
+  const orig = rec.segments.map((s) => ({ ...s.endState.vital }));
+  const origInit = { ...rec.initialState.vital };
+  rec.segments.forEach((seg, i) => {
+    const base = i === 0 ? rec.initialState : rec.segments[i - 1].endState;
+    const baseOrig = { ...base, vital: i === 0 ? origInit : orig[i - 1] };
+    // 시작 상태의 인구 나눔은 이미 고친 값이어야 한다(base는 앞 반복에서 고쳐졌다)
+    baseOrig.population = base.population;
+    const r = stepSegment(c, baseOrig, orig[i], seg.endState.population.dormant, seg.startDay, seg.endDay, aging);
+    aging = r.agingAfter;
+    addedAging += r.agingDeaths;
+    const end = seg.endState;
+    end.population.adults = r.composition.adults;
+    end.population.children = r.composition.children;
+    end.population.elderly = r.composition.elderly;
+    end.vital.deaths = orig[i].deaths + addedAging;
+    end.vital.deathsAging = addedAging;
+    fitSites(end);
+    // AI가 적었던 인구 기준점은 코드 계산과 맞지 않으므로 뺀다
+    if (seg.anchors) {
+      seg.anchors = seg.anchors.filter((a) => !['population.adults', 'population.children', 'population.elderly'].includes(a.key));
+      if (!seg.anchors.length) delete seg.anchors;
+    }
+  });
+  rec.popModel = 1;
+  return true;
+}
+
+/** 거점 인구 합을 깨어 있는 인구에 비례로 맞춘다 */
+export function fitSites(st: State): void {
+  const awake = st.population.adults + st.population.children + st.population.elderly;
+  const sum = st.sites.reduce((a, x) => a + x.population, 0);
+  if (!st.sites.length || sum === awake) return;
+  if (sum <= 0) {
+    (st.sites.find((s) => s.kind === '거주지') ?? st.sites[0]).population = awake;
+    return;
+  }
+  let acc = 0;
+  for (const s of st.sites) {
+    s.population = Math.round((s.population * awake) / sum);
+    acc += s.population;
+  }
+  st.sites.reduce((a, b) => (b.population > a.population ? b : a), st.sites[0]).population += awake - acc;
+}

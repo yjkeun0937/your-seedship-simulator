@@ -98,7 +98,10 @@ export interface Vital {
   birthsWomb: number;
   birthsNatural: number;
   thawed: number;
+  /** 모든 사망(사고·질병·노화). 0.2.1부터 노화 사망을 코드가 더한다. */
   deaths: number;
+  /** 0.2.1: deaths 가운데 코드가 계산한 노화 사망 누적 */
+  deathsAging?: number;
 }
 
 export interface Flow {
@@ -259,7 +262,17 @@ export interface WorldInfo {
   };
   conditions: { grade: string; D: number };
   arrivalCards: { card: string; text: string }[];
-  derived: { initialDoublingDays: number; childRatioCap: number; yearsToAdult: number };
+  derived: {
+    initialDoublingDays: number;
+    childRatioCap: number;
+    yearsToAdult: number;
+    /** 0.2.1: 노년이 되는 나이(기본 65) */
+    elderlyAge?: number;
+    /** 0.2.1: 노화만 따진 평균 수명(기본 90) */
+    lifeExpectancy?: number;
+    /** 0.2.1: 해동자가 깨어날 때 나이 범위(기본 25~45) */
+    thawAge?: [number, number];
+  };
   /** 천체별 물리 보조값(중력, 지표→궤도 Δv, 자원, 폐열 상한) */
   bodies?: Record<string, Record<string, unknown>>;
 }
@@ -320,4 +333,6 @@ export interface PlayRecord {
   initialState: State;
   segments: Segment[];
   ending?: Ending;
+  /** 0.2.1: 인구 연령을 코드가 계산한 판이면 1 */
+  popModel?: number;
 }

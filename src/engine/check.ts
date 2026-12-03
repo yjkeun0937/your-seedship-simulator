@@ -13,6 +13,7 @@ import { checkState, type Issue } from '../core/validate';
 import { DAYS_PER_YEAR, parseDate } from '../core/time';
 import { Timeline } from '../core/timeline';
 import { CATEGORIES, thresholds, type Category } from './dice';
+import { applySegmentDemography } from '../core/demography';
 import type { SegmentPlan } from './prompt';
 
 export interface CheckContext {
@@ -84,8 +85,9 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
   const end = toState(stateObj, base, bodyIds, errors, warnings, repair, fix);
 
   const years = (plan.endDay - plan.startDay) / DAYS_PER_YEAR;
-  checkPopulation(base, end, rec, years, errors, warnings, repair, fix);
+  checkPopulation(ctx, end, years, errors, warnings, repair, fix);
   checkIndustry(base, end, plan.endDay - plan.startDay, errors, repair, fix);
+  fitSitePopulation(end, warnings);
 
   // 기록 검산(합계·소비 ≤ 생산·거점 참조 등)
   const issues: Issue[] = [];
@@ -355,45 +357,63 @@ export function recomputeTotals(st: State): void {
   st.drones = Math.round(s('drones'));
 }
 
-/** 4. 인구 규칙: 양육 비율, 인공자궁 출산 상한, 인구 보존 */
-function checkPopulation(base: State, end: State, rec: PlayRecord, years: number, errors: string[], warnings: string[], repair: boolean, fix: (m: string) => void): void {
+/**
+ * 4. 인구 규칙(0.2.1): 인공자궁 출산 상한, 해동·동면, 양육 비율.
+ * 성인·아동·노년의 나눔과 노화 사망은 코드가 계산해 end에 덮어쓴다(core/demography).
+ */
+function checkPopulation(ctx: CheckContext, end: State, years: number, errors: string[], warnings: string[], repair: boolean, fix: (m: string) => void): void {
+  const { rec, base, plan } = ctx;
   const p = end.population;
-  const cap = (rec.world?.derived.childRatioCap ?? 2) * (p.adults + p.elderly);
   const wombs = rec.world?.ship.wombs ?? 40;
   const wombCap = Math.ceil((wombs * years) / 0.75 * 1.05) + 1;
   const dWomb = end.vital.birthsWomb - base.vital.birthsWomb;
   if (dWomb > wombCap) {
     if (repair) {
-      const over = dWomb - wombCap;
-      end.vital.birthsWomb -= over;
-      p.children = Math.max(0, p.children - over);
+      end.vital.birthsWomb -= dWomb - wombCap;
       fix(`인공자궁 출산을 상한 ${wombCap}명으로 줄였다`);
     } else errors.push(`이번 구간 인공자궁 출생 ${dWomb}명이 상한(인공자궁 ${wombs}대 × ${years.toFixed(2)}년 ÷ 0.75 ≈ ${wombCap}명)을 넘는다`);
   }
-  if (p.children > cap + 0.5) {
-    if (repair) {
-      const over = Math.ceil(p.children - cap);
-      p.children -= over;
-      const fromWomb = Math.min(over, end.vital.birthsWomb - base.vital.birthsWomb);
-      end.vital.birthsWomb -= Math.max(0, fromWomb);
-      end.vital.birthsNatural -= Math.max(0, Math.min(over - Math.max(0, fromWomb), end.vital.birthsNatural - base.vital.birthsNatural));
-      fix(`아동을 양육 비율 상한 ${Math.floor(cap)}명으로 줄였다`);
-    } else errors.push(`아동 ${p.children}명이 양육 비율 상한((성인+노년)×2 = ${Math.floor(cap)}명)을 넘는다`);
-  }
-  const total = (x: State) => x.population.adults + x.population.children + x.population.elderly + x.population.dormant;
-  const births = end.vital.birthsWomb + end.vital.birthsNatural - base.vital.birthsWomb - base.vital.birthsNatural;
-  const deaths = end.vital.deaths - base.vital.deaths;
-  const expected = total(base) + births - deaths;
-  const actual = total(end);
-  if (Math.abs(actual - expected) > Math.max(2, expected * 0.01)) {
-    if (repair) {
-      p.adults = Math.max(0, p.adults + (expected - actual));
-      fix(`인구 보존이 맞도록 성인 수를 ${expected - actual > 0 ? '+' : ''}${expected - actual}명 고쳤다`);
-    } else errors.push(`인구 보존이 맞지 않는다: 시작 ${total(base)} + 출생 ${births} − 사망 ${deaths} = ${expected}명이어야 하는데 끝 상태는 ${actual}명이다`);
-  }
+  // 해동과 동면: 동면 감소 = 해동 + 동면 중 사망
   const dThaw = end.vital.thawed - base.vital.thawed;
-  const dDorm = base.population.dormant - p.dormant;
-  if (Math.abs(dThaw - dDorm) > Math.max(2, dDorm * 0.05)) warnings.push(`해동 누적 증가 ${dThaw}명과 동면 감소 ${dDorm}명이 다르다`);
+  if (dThaw > base.population.dormant) {
+    if (repair) {
+      end.vital.thawed = base.vital.thawed + base.population.dormant;
+      fix(`해동을 남은 동면 인원 ${base.population.dormant}명으로 줄였다`);
+    } else errors.push(`이번 구간 해동 ${dThaw}명이 시작 때 동면 인원 ${base.population.dormant}명보다 많다`);
+  }
+  const left = base.population.dormant - Math.min(base.population.dormant, end.vital.thawed - base.vital.thawed);
+  const aiDeaths = end.vital.deaths - base.vital.deaths;
+  if (p.dormant > left) {
+    warnings.push(`동면 ${p.dormant}명이 해동 뒤 남은 ${left}명보다 많아 ${left}명으로 맞췄다`);
+    p.dormant = left;
+  } else if (left - p.dormant > aiDeaths) {
+    warnings.push(`동면이 해동보다 ${left - p.dormant}명 더 줄었는데 사망은 ${aiDeaths}명이라 동면을 ${left - aiDeaths}명으로 맞췄다`);
+    p.dormant = left - aiDeaths;
+  }
+  // 연령 계산
+  const written = { ...p };
+  let demo = applySegmentDemography(rec, plan.index, base, end, plan.startDay, plan.endDay);
+  const awakeWritten = written.adults + written.children + written.elderly;
+  const awake = p.adults + p.children + p.elderly;
+  if (Math.abs(awakeWritten - awake) > Math.max(5, awake * 0.05)) warnings.push(`AI가 적은 깨어 있는 인구 ${awakeWritten}명을 코드 계산 ${awake}명으로 바꿨다`);
+  // 양육 비율: 아동은 (성인 + 노년) × 2를 넘지 못한다
+  const ratio = rec.world?.derived.childRatioCap ?? 2;
+  const cap = ratio * (p.adults + p.elderly);
+  if (p.children > cap + 0.5) {
+    const births = end.vital.birthsWomb + end.vital.birthsNatural - base.vital.birthsWomb - base.vital.birthsNatural;
+    // 아동 1명을 줄이면 상한 계산의 성인 수는 그대로이므로 넘친 만큼 출생을 줄인다
+    const over = Math.min(births, Math.ceil(p.children - cap));
+    if (repair && over > 0) {
+      end.vital.deaths -= demo.agingDeaths; // 노화 사망을 되돌리고 다시 계산한다
+      const fromWomb = Math.min(over, end.vital.birthsWomb - base.vital.birthsWomb);
+      end.vital.birthsWomb -= fromWomb;
+      end.vital.birthsNatural -= over - fromWomb;
+      demo = applySegmentDemography(rec, plan.index, base, end, plan.startDay, plan.endDay);
+      fix(`양육 비율 상한에 맞게 이번 구간 출생을 ${over}명 줄였다`);
+    } else if (!repair) {
+      errors.push(`아동이 ${p.children}명이 되어 양육 비율 상한((성인 ${p.adults} + 노년 ${p.elderly}) × ${ratio} = ${Math.floor(cap)}명)을 넘는다. 이번 구간 출생을 약 ${over}명 줄여야 한다`);
+    }
+  }
 }
 
 /** 5. 산업 배가 시간 하한(70일) */
@@ -462,7 +482,7 @@ function fitSitePopulation(st: State, warnings: string[]): void {
     const home = st.sites.find((s) => s.kind === '거주지') ?? st.sites[0];
     home.population = awake;
   }
-  if (Math.abs(sitePop - awake) > Math.max(2, awake * 0.02)) warnings.push(`거점 인구 합 ${sitePop}명을 깨어 있는 인구 ${awake}명에 맞췄다`);
+  void warnings; // 거점 인구는 코드가 계산한 인구에 맞추므로 경고하지 않는다
 }
 
 function checkRoll(r: Record<string, unknown>, dice: number[], th: Record<Category, number>, label: string, errors: string[], repair: boolean, fix: (m: string) => void): GameEvent['roll'] | null {
@@ -634,7 +654,9 @@ function applyLedger(base: Ledger, o: Record<string, unknown> | undefined, error
 
 // ---------------------------------------------------------------- facts
 
-const ANCHORABLE: AnchorKey[] = ['population.adults', 'population.children', 'population.elderly', 'population.dormant', 'energyW', 'productionTpy', 'industryOutTpy', 'industryT', 'drones'];
+// 성인·아동·노년·깨어 있는 인구·사망은 코드가 계산하므로 기준점으로 쓰지 않고 경고만 남긴다(0.2.1)
+const CODE_PATHS = ['population.adults', 'population.children', 'population.elderly', 'population.awake', 'vital.deaths'];
+const ANCHORABLE: AnchorKey[] = ['population.dormant', 'energyW', 'productionTpy', 'industryOutTpy', 'industryT', 'drones'];
 
 function checkFacts(seg: Segment, ctx: CheckContext, errors: string[], warnings: string[], repair: boolean, fix: (m: string) => void): void {
   const facts = seg.events.flatMap((e) => (e.facts ?? []).map((f) => ({ e, f })));
@@ -665,13 +687,9 @@ function checkFacts(seg: Segment, ctx: CheckContext, errors: string[], warnings:
         anchors.push({ day: e.day, key, value: f.value });
         continue; // 작은 차이: 보간 기준점으로 맞춘다
       }
-    } else if (f.path === 'population.awake') {
-      // 깨어 있는 인구는 성인 기준점으로 맞춘다
-      const diff = f.value - got;
-      if (Math.abs(diff) <= Math.max(5, got * 0.3)) {
-        anchors.push({ day: e.day, key: 'population.adults', value: Math.max(0, snap.population.adults + diff) });
-        continue;
-      }
+    } else if (CODE_PATHS.includes(f.path)) {
+      warnings.push(`"${e.title}"의 ${f.path}=${f.value}가 코드가 계산한 값(${round(got)})과 다르다`);
+      continue;
     } else if (rel <= 0.5) {
       warnings.push(`"${e.title}"의 ${f.path}=${f.value}가 상태(${round(got)})와 조금 다르다`);
       continue;

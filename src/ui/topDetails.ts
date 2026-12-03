@@ -42,11 +42,12 @@ function sparkline(values: number[], w = 220, h = 40): string {
 export function populationDetail(tl: Timeline, day: number): string {
   const now = tl.at(day);
   const before = tl.at(Math.max(0, day - DAYS_PER_YEAR));
-  const dv = (k: keyof Snapshot['vital']) => now.vital[k] - before.vital[k];
+  const dv = (k: keyof Snapshot['vital']) => (now.vital[k] ?? 0) - (before.vital[k] ?? 0);
   const womb = dv('birthsWomb');
   const natural = dv('birthsNatural');
   const thawed = dv('thawed');
   const deaths = dv('deaths');
+  const agingDeaths = dv('deathsAging');
   const span = Math.min(10, day / DAYS_PER_YEAR);
   const series: number[] = [];
   for (let i = 0; i <= 40; i++) series.push(tl.at(Math.max(0, day - span * DAYS_PER_YEAR * (1 - i / 40))).awake);
@@ -61,7 +62,7 @@ export function populationDetail(tl: Timeline, day: number): string {
     <tr><td>인공자궁 출생</td><td class="up">+${fmtInt(womb)}</td></tr>
     <tr><td>자연 출생</td><td class="up">+${fmtInt(natural)}</td></tr>
     <tr><td>동면 해제</td><td class="up">+${fmtInt(thawed)}</td></tr>
-    <tr><td>사망</td><td class="down">−${fmtInt(deaths)}</td></tr>
+    <tr><td>사망${agingDeaths > 0.5 ? ` <span class="muted">(노화 ${fmtInt(agingDeaths)})</span>` : ''}</td><td class="down">−${fmtInt(deaths)}</td></tr>
     <tr class="tot-row"><td>깨어 있는 인구 증감</td><td>${fmtDelta(now.awake - before.awake)}</td></tr>
   </table>
   <div class="tip-sub">최근 ${span.toFixed(span < 1 ? 1 : 0)}년 추이</div>${sparkline(series)}

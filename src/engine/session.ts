@@ -10,6 +10,7 @@ import { buildPrompt, type SegmentPlan } from './prompt';
 import { retryInstruction } from './promptText';
 import { parseJsonLines } from './parse';
 import { checkSegment, emptyLedger, type CheckResult } from './check';
+import { previewSegment } from '../core/demography';
 import { rollDice } from './dice';
 import { mockSegmentText } from './mock';
 import { saveRecord } from '../core/store';
@@ -201,6 +202,7 @@ export class GameSession {
       ...(c && opt ? { lastChoice: { question: c.question, label: opt.label, auto: branchChoice ? false : c.auto, weight: c.weight } } : {}),
       optionCount: this.rec.settings.optionCount,
       lastSegment,
+      demo: previewSegment(this.rec, segs.length, startDay, endDay),
     };
   }
 
@@ -220,7 +222,8 @@ export class GameSession {
     const rec = this.rec;
     const base = this.baseState();
     const ledger = this.baseLedger();
-    const history = rec.segments.filter((s) => s.choice?.chosen || !s.choice);
+    // 선택이 아직 안 된 마지막 구간(미리 생성 중)도 이야기와 상태의 앞 구간이므로 넣는다
+    const history = rec.segments.slice();
     const prompt = buildPrompt(rec, base, ledger, history, plan);
     const ctx = { rec, base, baseLedger: ledger, plan, history };
     const messages: AiMessage[] = [{ role: 'user', content: prompt.user }];

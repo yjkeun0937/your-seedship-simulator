@@ -46,24 +46,22 @@ export function mockSegmentText(ctx: MockCtx, attempt: number, flaky: boolean): 
   p.adults += thaw;
   st.vital.thawed += thaw;
   const yearsIn = plan.startDay / DAYS_PER_YEAR;
-  const grow = yearsIn > 18 ? Math.min(p.children, Math.round(p.children * (years / 18))) : 0;
-  p.children -= grow;
+  // 0.2.1: 성인·아동·노년 나눔과 노화 사망은 코드가 계산한다. 모의 AI는 출생·해동·사고 사망만 정한다.
+  const demo = plan.demo;
+  const grow = demo?.toAdult ?? 0;
+  p.children = Math.max(0, p.children - grow);
   p.adults += grow;
   const cap = 2 * (p.adults + p.elderly);
   const wombs = rec.world?.ship.wombs ?? 40;
-  const womb = Math.max(0, Math.min(Math.floor((wombs * years) / 0.75), cap - p.children));
-  const natural = yearsIn > 12 ? Math.max(0, Math.min(Math.round(p.adults * 0.012 * years), cap - p.children - womb)) : 0;
+  const womb = Math.max(0, Math.min(Math.floor((wombs * years) / 0.75), Math.floor(cap - p.children)));
+  const natural = yearsIn > 12 ? Math.max(0, Math.min(Math.round(p.adults * 0.012 * years), Math.floor(cap - p.children - womb))) : 0;
   p.children += womb + natural;
   st.vital.birthsWomb += womb;
   st.vital.birthsNatural += natural;
-  const aging = yearsIn > 35 ? Math.round(p.adults * 0.01 * years) : 0;
-  p.adults -= aging;
-  p.elderly += aging;
-  const deathsAdults = Math.round(p.adults * 0.002 * years + rnd() * 2);
-  const deathsOld = Math.round(p.elderly * 0.04 * years);
-  p.adults = Math.max(0, p.adults - deathsAdults);
-  p.elderly = Math.max(0, p.elderly - deathsOld);
-  st.vital.deaths += deathsAdults + deathsOld;
+  const deathsAdults = Math.min(p.adults, Math.round(p.adults * 0.002 * years + rnd() * 2));
+  p.adults -= deathsAdults;
+  st.vital.deaths += deathsAdults;
+  const agingDeaths = demo?.agingDeaths ?? 0;
 
   // ------------------------------------------------ 산업 성장(배가 시간이 점점 길어진다)
   // 배가 시간이 구간마다 길어지고, 한 구간의 성장은 2.5배를 넘지 않는다(모의 AI라 단순화)
@@ -133,24 +131,27 @@ export function mockSegmentText(ctx: MockCtx, attempt: number, flaky: boolean): 
     events.push({ type: 'event', date: date(plan.startDay + (plan.endDay - plan.startDay) * 0.6), kind: '이정표', title: `${newSite.name} 개설`, text: `${newSite.note}인 ${newSite.name}를 열었다.`, sites: [newSite.id], roll: null, facts: [] });
   }
   if (womb + natural > 0) {
-    events.push({ type: 'event', date: date(plan.startDay + (plan.endDay - plan.startDay) * 0.75), kind: '탄생·사망', title: '새 아이들', text: `이번 시기에 ${womb + natural}명이 태어나고 ${deathsAdults + deathsOld}명이 세상을 떠났다.`, roll: null, facts: [] });
+    events.push({ type: 'event', date: date(plan.startDay + (plan.endDay - plan.startDay) * 0.75), kind: '탄생·사망', title: '새 아이들', text: `이번 시기에 ${womb + natural}명이 태어나고 ${deathsAdults + agingDeaths}명이 세상을 떠났다.`, roll: null, facts: [] });
   }
   events.push({
     type: 'event',
     date: date(plan.endDay - 1),
     kind: '추세',
     title: '설비의 복제',
-    text: `산업 설비가 약 ${dbl}일마다 두 배가 되었다. 깨어 있는 사람은 ${awake}명이 되었다.`,
+    text: `산업 설비가 약 ${dbl}일마다 두 배가 되었다. 깨어 있는 사람은 ${Math.max(0, awake - agingDeaths)}명이 되었다.`,
     roll: null,
-    facts: [{ path: 'population.awake', value: awake }],
+    facts: [],
   });
+  if (demo?.firstNativeAdults) {
+    events.push({ type: 'event', date: date(plan.startDay + (plan.endDay - plan.startDay) * 0.5), kind: '이정표', title: '첫 세대의 성인식', text: '개척지에서 태어난 첫 아이들이 열여덟 살이 되었다. 정착지가 처음으로 자기 세대의 어른을 맞았다.', roll: null, facts: [] });
+  }
   for (const e of events) lines.push(JSON.stringify(e));
 
   // ------------------------------------------------ 일부러 어기기(재요청 시험)
   const broken = flaky && attempt === 0 && rnd() < 0.4;
   const out = structuredClone(st);
   if (broken) {
-    if (rnd() < 0.5) out.population.children = Math.ceil(2 * (out.population.adults + out.population.elderly) + 40);
+    if (rnd() < 0.5) out.vital.birthsWomb += Math.ceil(((rec.world?.ship.wombs ?? 40) * years) / 0.75) * 3 + 10;
     else out.sites[0].energyUseW = out.sites[0].energyProdW * 3;
   }
   const { energyW: _e, productionTpy: _p, industryOutTpy: _i, industryT: _t, drones: _d, ...rest } = out;
