@@ -177,13 +177,13 @@ export class SystemView3D {
     sc.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0x9fb3d1, size: 1.6, sizeAttenuation: false })));
 
     // 항성
-    const star = new THREE.Mesh(new THREE.SphereGeometry(STAR_R, 48, 32), new THREE.MeshBasicMaterial({ map: starTexture(this.rec.system.star.name) }));
+    const star = new THREE.Mesh(new THREE.SphereGeometry(STAR_R, 48, 32), new THREE.MeshBasicMaterial({ map: starTexture(this.rec.system.star.name, this.rec.system.star.type) }));
     star.userData.sel = { type: 'star' } satisfies Selection;
     star.userData.name = this.rec.system.star.name;
     sc.add(star);
     this.spinners.push({ obj: star, ax: 0, ay: 0.03 });
     this.pickables.push(star);
-    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture('rgba(255,214,110,0.9)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(({ F: 'rgba(255,250,230,0.9)', G: 'rgba(255,230,140,0.9)', M: 'rgba(255,130,80,0.9)' } as Record<string, string>)[this.rec.system.star.type.charAt(0)] ?? 'rgba(255,214,110,0.9)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     glow.scale.set(STAR_R * 4.2, STAR_R * 4.2, 1);
     sc.add(glow);
     this.bodyPos.set('__star', new THREE.Vector3());

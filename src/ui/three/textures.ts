@@ -56,17 +56,26 @@ function blobs(ctx: CanvasRenderingContext2D, w: number, h: number, r: () => num
   ctx.globalAlpha = 1;
 }
 
-export function starTexture(seed: string): THREE.CanvasTexture {
+/** 0.3.1: 분광형에 따라 색이 다르다(F 흰빛, G 노랑, K 주황, M 붉음) */
+const STAR_TONES: Record<string, [string, string, string, string]> = {
+  F: ['#fff6d8', '#ffeeb8', '#ffffff', '#f2d98a'],
+  G: ['#ffe27a', '#ffd23f', '#fff0a8', '#f0b021'],
+  K: ['#ffcf40', '#ffb81f', '#ffe27a', '#f59a12'],
+  M: ['#ff9a5a', '#f2662f', '#ffb27a', '#c9401c'],
+};
+
+export function starTexture(seed: string, spectral = 'K'): THREE.CanvasTexture {
   const [c, ctx] = canvas(512, 256);
   const r = rng(seed);
+  const [a, b, hi, lo] = STAR_TONES[spectral.trim().charAt(0).toUpperCase()] ?? STAR_TONES.K;
   const g = ctx.createLinearGradient(0, 0, 0, 256);
-  g.addColorStop(0, '#ffcf40');
-  g.addColorStop(0.5, '#ffb81f');
-  g.addColorStop(1, '#ffcf40');
+  g.addColorStop(0, a);
+  g.addColorStop(0.5, b);
+  g.addColorStop(1, a);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 512, 256);
-  blobs(ctx, 512, 256, r, 26, '#ffe27a', 8, 26, 0.85);
-  blobs(ctx, 512, 256, r, 14, '#f59a12', 5, 14, 0.6);
+  blobs(ctx, 512, 256, r, 26, hi, 8, 26, 0.85);
+  blobs(ctx, 512, 256, r, 14, lo, 5, 14, 0.6);
   return tex(c);
 }
 

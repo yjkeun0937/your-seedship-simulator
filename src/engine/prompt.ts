@@ -1,7 +1,7 @@
 // 프롬프트 조립: 고정(A) → 판 단위(B) → 구간 단위(C 상태, D 대장, E 히스토리, F 이번 구간 지시)
 // 앞부분일수록 덜 바뀌므로 그 순서대로 두면 프롬프트 캐시를 가장 많이 받는다.
 
-import type { Ledger, PlayRecord, Segment, State } from '../core/types';
+import type { Effect, Ledger, PlayRecord, Segment, State } from '../core/types';
 import { adDate, colonyLabel, DAYS_PER_YEAR } from '../core/time';
 import { FIXED_INSTRUCTIONS } from './promptText';
 import { physicsTable } from './world';
@@ -61,7 +61,8 @@ export function blockB(rec: PlayRecord): string {
     ship,
     derived: w?.derived ?? { initialDoublingDays: 70, childRatioCap: 2, yearsToAdult: 18 },
     conditions: { grade: rec.start.grade, arrival_luck: rec.start.arrivalLuck, D: w?.conditions.D ?? 0 },
-    arrival_cards: w?.arrivalCards ?? [],
+    // 0.3.1: 지연 공개 카드는 드러나기 전까지 세계 설정에 넣지 않는다
+    arrival_cards: (w?.arrivalCards ?? []).filter((c) => c.revealed !== false).map((c) => ({ card: c.card, text: c.text, ...(c.kind ? { kind: c.kind } : {}) })),
   };
   return `[세계 설정] 한 판 동안 바뀌지 않는다. 천체의 arrival_desc는 도착 당시 값이고, 바뀐 환경은 현재 상태의 environment가 우선한다.
 ${JSON.stringify(round3(body))}`;
@@ -126,7 +127,7 @@ export function blockD(ledger: Ledger): string {
 
 /** E: 오래된 구간은 한 줄 요약, 최근 2구간은 사건 원문 */
 export function blockE(rec: PlayRecord, segs: Segment[]): string {
-  if (!segs.length) return '[히스토리]\n도착 직후다. 아직 기록이 없다. 첫 구간은 도착과 첫 해동, 첫 거주지 이야기부터 시작한다.';
+  if (!segs.length) return '[히스토리]\n도착 직후다. 아직 기록이 없다. 첫 구간은 도착과 첫 해동, 첫 거주지 이야기부터 시작한다. 첫 사건은 \'도착 점검 보고서\'다: 관리 AI가 승무원을 깨우며 세계 설정의 arrival_cards(행운·불행)를 읽어 준다. 카드의 수치는 이미 시작 상태에 들어 있다.';
   const lines: string[] = [];
   const recent = segs.slice(-2);
   const old = segs.slice(0, -2);
@@ -171,6 +172,9 @@ export interface SegmentPlan {
   wombMax?: number;
   /** 0.3: 식량 문장(코드 계산) */
   food?: string;
+  /** 0.3.1: 이번 구간에 드러나는 지연 공개 카드(arrivalCards 번호)와 그 효과 */
+  reveals?: { index: number; card: string; text: string }[];
+  cardEffects?: Effect[];
 }
 
 /** 이번 구간 인구 변화 예상 문장 */
@@ -184,12 +188,23 @@ export function demoLine(d: DemoPreview | undefined, wombMax?: number): string {
   return `인구 변화(코드 계산, 상태에 자동 반영): 이번 구간에 ${parts.join(', ')}(이번 구간 출생·해동 제외).${notes.length ? ' ' + notes.join(' ') : ''}\n${births}`;
 }
 
+/** 이 주사위 값으로 성공하는 범주: '거의확실만 성공', '유력까지 성공', '모두 실패' … */
+export function diceOutcome(v: number, th: Record<string, number>): string {
+  const order = ['거의확실', '유력', '반반', '희박', '기적'];
+  const ok = order.filter((c) => v < th[c]);
+  if (!ok.length) return '모두 실패';
+  if (ok.length === order.length) return '모두 성공';
+  if (ok.length === 1) return '거의확실만 성공';
+  return `${ok[ok.length - 1]}까지 성공`;
+}
+
 export function blockF(rec: PlayRecord, plan: SegmentPlan): string {
   const s = adDate(rec.start.arrivalDate, plan.startDay);
   const e = adDate(rec.start.arrivalDate, plan.endDay);
   const months = ((plan.endDay - plan.startDay) / DAYS_PER_YEAR) * 12;
   const th = thresholds(rec.world?.conditions.D ?? 0);
-  const dice = plan.dice.map((v, i) => `R${i + 1}=${v.toFixed(2)}`).join(', ');
+  // 0.3.1: 주사위마다 성공하는 범주를 함께 적는다(로그: 거의확실 0.95에 0.85를 '실패'로 읽은 것이 4회)
+  const dice = plan.dice.map((v, i) => `R${i + 1}=${v.toFixed(2)}(${diceOutcome(v, th)})`).join(', ');
   const choice = plan.lastChoice
     ? `"${plan.lastChoice.label}" (질문: ${plan.lastChoice.question} / ${plan.lastChoice.weight}, ${plan.lastChoice.auto ? '방치되어 자동 결정' : '플레이어 결정'})`
     : '없음(첫 구간)';
@@ -197,13 +212,14 @@ export function blockF(rec: PlayRecord, plan: SegmentPlan): string {
 구간 번호: ${plan.index + 1}
 시작: ${s} (${colonyLabel(plan.startDay)}) / 종료: ${e} (${colonyLabel(plan.endDay)}) (${months.toFixed(1)}개월)
 방금의 선택: ${choice}
-범주별 성공 기준: 거의확실 ${th.거의확실} / 유력 ${th.유력} / 반반 ${th.반반} / 희박 ${th.희박} / 기적 ${th.기적}
-주사위: ${dice}
+범주별 성공 기준: 거의확실 ${th.거의확실} / 유력 ${th.유력} / 반반 ${th.반반} / 희박 ${th.희박} / 기적 ${th.기적} (주사위 값이 기준보다 작으면 성공)
+주사위(괄호는 그 값으로 성공하는 범주): ${dice}
 ${demoLine(plan.demo, plan.wombMax)}
 ${growthLine(plan.growth)}
 ${plan.food ?? ''}
 실패한 판정에서 손실이 생기면 roll에 effect(대상·크기)를 적는다. 산업 성장 기준의 하한은 effect 대상이 산업·전력·거점인 실패만 낮춘다.
 외부 사건: 없음
+지연 공개 카드: ${plan.reveals?.length ? plan.reveals.map((x) => `${x.card} — ${x.text}`).join(' / ') + ' (이번 구간에 이 일이 드러나는 사건을 판정 없이 쓴다. 수치 손실은 코드가 적용한다)' : '없음'}
 강제 개입: 없음
 선택안 수: 정확히 ${plan.optionN ?? 2}개
 ${plan.lastSegment ? '이번 구간으로 한 판의 기록 상한(400년)에 닿는다. 선택지 대신 ending 줄을 쓰되, 결말이 아니면 ending을 "기록 상한"으로 한다.' : ''}

@@ -79,7 +79,17 @@ export function infoHtml(rec: PlayRecord, snap: Snapshot, sel: Selection): strin
     orbitalCount ? `궤도 시설 ${orbitalCount}곳(각각 눌러서 본다)` : '',
     b.features?.length ? `큰 소행성: ${b.features.map((f) => esc(f.name)).join(', ')}` : '',
   ].filter(Boolean);
-  return `<b>${esc(b.name)}</b> · ${esc(b.typeLabel)}${orbit ? ` · ${orbit}` : ''}${extra.length ? `<br>${extra.join(' · ')}` : ''}
+  // 0.3.1: 세계 설정의 물리 보조값(행성 등급, 중력, Δv, 농경 가능 면적, 자원)
+  const ph = (rec.world?.bodies?.[b.id] ?? {}) as Record<string, unknown>;
+  const physLine = [
+    typeof ph.class === 'string' && ph.class !== '거대 행성' ? esc(ph.class) : '',
+    typeof ph.gravity_g === 'number' ? `중력 ${ph.gravity_g}G` : '',
+    typeof ph.dv_surface_orbit_kms === 'number' ? `궤도까지 Δv ${ph.dv_surface_orbit_kms} km/s` : '',
+    typeof ph.arable_km2 === 'number' ? `농경 가능 ${fmtKo(ph.arable_km2)} km²` : '',
+    Array.isArray(ph.resources) ? `자원: ${(ph.resources as string[]).map(esc).join(', ')}` : '',
+  ].filter(Boolean);
+  if (physLine.length) extra.push(physLine.join(' · '));
+  return `<b>${esc(b.name)}</b> · ${esc(b.typeLabel)}${orbit ? ` · ${orbit}` : ''}${extra.length ? `<br>${extra.join('<br>')}` : ''}
     ${envTable(snap.environment?.[b.id])}
     <div class="tip-desc">${snap.environment?.[b.id] ? '도착 당시: ' : ''}${esc(b.desc)}</div>
     <div class="tip-sub">${b.kind === '소행성대' ? '소행성대 시설' : '표면 시설'}</div>${sitesTable(b.kind === '소행성대' ? snap.sites.filter((x) => x.body === b.id) : sites)}`;

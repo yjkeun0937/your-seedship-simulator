@@ -14,6 +14,7 @@ import { previewSegment } from '../core/demography';
 import { growthRef } from './growth';
 import { rollDice, thresholds } from './dice';
 import { mockSegmentText } from './mock';
+import { cardsRevealing } from './conditions';
 import { saveRecord } from '../core/store';
 
 export type SessionStatus =
@@ -43,6 +44,8 @@ interface GenResult {
   segment: Segment;
   ending?: Ending;
   ai: SegmentAi;
+  /** 0.3.1: 이 구간에서 드러난 지연 공개 카드 번호 */
+  reveals?: number[];
 }
 
 const MAX_TOKENS = 16000;
@@ -264,6 +267,14 @@ export class GameSession {
       growth: growthRef(this.rec, last ? last.endState : this.rec.initialState, startDay, endDay),
       wombMax: Math.floor(((this.rec.world?.ship.wombs ?? 40) * (endDay - startDay)) / DAYS_PER_YEAR / 0.75),
       food: foodLine(this.rec, base, plan0, last),
+      ...(() => {
+        const rv = cardsRevealing(this.rec, startDay, endDay);
+        if (!rv.length) return {};
+        return {
+          reveals: rv.map(({ c, i }) => ({ index: i, card: c.card, text: c.text })),
+          cardEffects: rv.flatMap(({ c }) => (c.effect ? [c.effect] : [])),
+        };
+      })(),
     };
   }
 
@@ -322,7 +333,11 @@ export class GameSession {
         parsed.objects = [...firstObjects.filter((o) => o.type !== 'choice' && o.type !== 'ending'), ...tail];
         parsed.errors = parsed.errors.filter(() => !tail.length);
       }
+      // 0.3.1: 사건 줄 하나를 읽지 못한 것(로그: 따옴표 실수)은 그 사건만 빼고 다시 요청하지 않는다
+      const lostEvents = parsed.objects.some((o) => o.type === 'state') ? parsed.errors.filter((e) => /^JSON 객체를 읽지 못했다: \{\s*"type"\s*:\s*"event"/.test(e)) : [];
+      if (lostEvents.length) parsed.errors = parsed.errors.filter((e) => !lostEvents.includes(e));
       result = checkSegment(parsed.objects, ctx, false);
+      if (lostEvents.length) result.repairs.push(...lostEvents.map((e) => `읽지 못한 사건 줄을 뺐다: ${e.slice(18, 120)}`));
       const errs = [...parsed.errors, ...result.fatal, ...result.errors];
       log.info('validate', `구간 ${plan.index + 1} 검산(${attempt === 0 ? '첫 시도' : '다시 요청'})`, {
         game: rec.id, segment: plan.index, branch, errors: errs.length, warnings: result.warnings.length,
@@ -360,7 +375,7 @@ export class GameSession {
       warnings: result.warnings.length,
     };
     seg.ai = ai;
-    return { segment: seg, ending: result.ending, ai };
+    return { segment: seg, ending: result.ending, ai, ...(plan.reveals?.length ? { reveals: plan.reveals.map((x) => x.index) } : {}) };
   }
 
   /** 서버 혼잡·연결 실패는 3초 뒤 한 번 더 시도한다(규칙 위반 재요청과는 별개) */
@@ -423,6 +438,11 @@ export class GameSession {
     const rec = this.rec;
     const seg = res.segment;
     rec.segments.push(seg);
+    for (const i of res.reveals ?? []) {
+      const c = rec.world?.arrivalCards[i];
+      if (c) c.revealed = true;
+    }
+    if (res.reveals?.length) log.info('ai', '지연 공개 카드가 드러났다', { game: rec.id, segment: seg.index, cards: res.reveals.map((i) => rec.world?.arrivalCards[i]?.card) });
     let ending = res.ending;
     const p = seg.endState.population;
     if (!ending && p.adults + p.children + p.elderly + p.dormant === 0) {

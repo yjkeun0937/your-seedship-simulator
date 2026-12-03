@@ -109,7 +109,8 @@ export function collectEffects(events: Record<string, unknown>[], dice: number[]
     if (!failed) continue;
     const e = readEffect(r.effect);
     if (e) out.push({ index, effect: e, title: str(o.title), guessed: false });
-    else {
+    else if (!/탄생|사망|추세/.test(str(o.kind))) {
+      // 0.3.1: 탄생·사망·추세 사건의 '노화 사망' 같은 낱말로 인구 손실을 짐작하지 않는다(로그: '인구 성장 및 성년식 개최')
       const g = guessEffect(str(o.title), str(o.text));
       if (g) out.push({ index, effect: g, title: str(o.title), guessed: true });
     }

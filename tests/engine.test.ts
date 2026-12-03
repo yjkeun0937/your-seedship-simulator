@@ -532,9 +532,11 @@ describe('0.2.3: 선택안 수는 코드가 정한다', () => {
     for (let i = 0; i < 24; i++) if (!rec.ending) await s.choose('A');
     const ns = rec.segments.filter((x) => x.choice).map((x) => x.choice!.options.length);
     expect(ns.every((n) => n === 2 || n === 3)).toBe(true);
-    const three = ns.filter((n) => n === 3).length;
-    expect(three).toBeGreaterThan(ns.length * 0.2);
-    expect(three).toBeLessThan(ns.length * 0.8);
+    // 비율은 계획(코드가 정한 수)으로 본다. 모의 AI의 질문 일부는 선택안이 2개뿐이라 출력으로 세면 흔들린다
+    const plans = Array.from({ length: 400 }, () => s.planNext().optionN);
+    const three = plans.filter((n) => n === 3).length;
+    expect(three).toBeGreaterThan(400 * 0.4);
+    expect(three).toBeLessThan(400 * 0.6);
   }, 60_000);
   it('3개로 지시했는데 4개를 쓰면 줄이고, 2개만 쓰면 경고만 남긴다', () => {
     const { plan, ctx } = ctx0();
@@ -777,5 +779,29 @@ describe('0.3: 숫자만의 문제는 코드가 고친다', () => {
     const objs = parseJsonLines(t).objects;
     expect(objs.length).toBe(1);
     expect(objs[0].type).toBe('choice');
+  });
+});
+
+describe('0.3.1: 0.3 판 로그에서 나온 작은 문제', () => {
+  it('연도 오타, vital facts, totals 경로, 탄생·사망 짐작 제외, 식량 2배 상한', () => {
+    const { rec, plan, ctx } = ctx0();
+    const lines = mockSegmentText({ rec, base: rec.initialState, ledger: emptyLedger(), plan }, 1, false).split('\n').map((l) => JSON.parse(l));
+    const ev = lines.find((l) => l.type === 'event' && l.roll);
+    // 2269-06-01이 구간 안인데 2369로 적었다
+    lines.splice(1, 0, { type: 'event', date: '2369-06-01', kind: '추세', title: '연도 오타', text: '전력을 쟀다.', facts: [{ path: 'totals.energyW', value: rec.initialState.energyW * 1.05 }, { path: 'vital.birthsWomb', value: 9999 }] });
+    lines.splice(2, 0, { type: 'event', date: '2269-07-01', kind: '탄생·사망', title: '출생과 노화 사망', text: '아이들이 태어나고 노인 둘이 숨졌다.', roll: { category: '기적', die: 'R1', value: 0.42, result: '실패' } });
+    for (const x of lines.find((l) => l.type === 'state').sites) x.foodProdTpy = 5000;
+    void ev;
+    const r = checkSegment(lines, ctx);
+    expect(r.errors).toEqual([]);
+    const all = r.repairs.join('\n');
+    expect(all).toMatch(/연도가 구간 밖/);
+    expect(r.warnings.join()).toMatch(/vital\.birthsWomb=9999/);
+    expect(r.warnings.join()).not.toMatch(/facts 경로를 모른다/);
+    expect(all).not.toMatch(/출생과 노화 사망.*짐작/);
+    expect(all).toMatch(/수요의 2배를 넘어/);
+    const e = r.segment!.endState;
+    const awake = e.population.adults + e.population.children + e.population.elderly;
+    expect(e.foodProdTpy!).toBeLessThanOrEqual(Math.max(60, awake * 0.45 * 2) * 1.02);
   });
 });

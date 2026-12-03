@@ -20,7 +20,7 @@ export function mountTitle(root: HTMLElement, opts: TitleOptions): () => void {
     <path d="M178 30 L184 30"/></g>
     <path d="M8 30 L0 27 L0 33 Z" fill="#ffb56c"/></svg>`;
 
-  const newBtn = h('button', { class: 'btn big primary' }, '새로 하기', h('small', {}, '케이론 시작 조건으로 새 이야기'));
+  const newBtn = h('button', { class: 'btn big primary' }, '새로 하기', h('small', {}, '항성계와 개척선을 정하고 새 이야기'));
   newBtn.addEventListener('click', opts.onNew);
   const contBtn = h('button', { class: 'btn big' }, '이어서 하기', h('small', {}, '지난 이야기와 샘플 리플레이'));
   contBtn.addEventListener('click', opts.onContinue);

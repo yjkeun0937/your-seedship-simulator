@@ -320,9 +320,14 @@ export interface WorldInfo {
     foodStockMonths?: number;
     /** 0.3: 시작 식량 시설 */
     foodFacilities?: string;
+    /** 0.3.1: 출발 연도, 화물(t), 개척선 특성(재동면, 프린터, 드론 자율 등급 등) */
+    era?: number;
+    cargoT?: number;
+    traits?: string[];
   };
   conditions: { grade: string; D: number };
-  arrivalCards: { card: string; text: string }[];
+  /** 도착 점검 카드. 0.3.1: 지연 공개 카드는 revealed=false로 시작해 revealDay가 든 구간에 드러난다 */
+  arrivalCards: { card: string; text: string; kind?: '행운' | '불행' | '양면'; revealed?: boolean; revealDay?: number; effect?: Effect }[];
   derived: {
     initialDoublingDays: number;
     childRatioCap: number;
@@ -402,4 +407,14 @@ export interface PlayRecord {
   ending?: Ending;
   /** 0.2.1: 인구 연령을 코드가 계산한 판이면 1 */
   popModel?: number;
+  /** 0.3.1: 새로 하기에서 고른 항성계·시작 조건(분석·다시 하기용) */
+  setup?: {
+    system: string;
+    seed?: number;
+    hidden?: boolean;
+    config: unknown;
+    gradeScore?: number;
+    luckTarget?: number;
+    luckTotal?: number;
+  };
 }

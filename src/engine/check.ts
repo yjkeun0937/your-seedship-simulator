@@ -112,7 +112,9 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
     }
     if (r.guessed) fix(`"${r.title}": 실패한 판정에 effect가 없어 문장으로 ${r.effect.target}·${r.effect.size}로 짐작했다`);
   }
-  const eff = raw.map((r) => r.effect);
+  // 0.3.1: 이번 구간에 드러나는 지연 공개 카드(숨은 결함 등)의 효과도 함께 적용한다
+  const eff = [...raw.map((r) => r.effect), ...(plan.cardEffects ?? [])];
+  for (const ce of plan.cardEffects ?? []) fix(`지연 공개 카드의 효과(${ce.target} ${ce.size})를 적용했다`);
 
   const years = (plan.endDay - plan.startDay) / DAYS_PER_YEAR;
   const food = checkPopulation(ctx, end, years, eff, errors, warnings, repair, fix);
@@ -157,6 +159,14 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
         day = plan.startDay;
         fix(`${label}: 날짜를 구간 시작일로`);
       } else return void errors.push(`${label}: 날짜 "${str(o.date)}"를 읽을 수 없다(YYYY-MM-DD)`);
+    }
+    if (day < plan.startDay - 1 || day > plan.endDay + 1) {
+      // 0.3.1: 연도만 틀린 오타(로그: 2280을 2380으로)는 구간 안에 드는 연도로 고친다
+      const fixedDay = fixYear(rec.start.arrivalDate, str(o.date), plan.startDay, plan.endDay);
+      if (fixedDay !== null) {
+        fix(`${label}: 날짜 ${str(o.date)}의 연도가 구간 밖이라 구간 안의 같은 월일로 고쳤다`);
+        day = fixedDay;
+      }
     }
     if (day < plan.startDay - 1 || day > plan.endDay + 1) {
       // 0.3: 구간 경계에서 두 달 안쪽으로 벗어난 날짜는 숫자만의 문제로 보고 잘라 맞춘다
@@ -267,6 +277,23 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
 }
 
 // ================================================================ 세부
+
+/** 0.3.1: 월일은 두고 연도만 바꿔 구간 안에 드는 날이 하나뿐이면 그날 */
+function fixYear(arrival: string, date: string, startDay: number, endDay: number): number | null {
+  const m = /^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?/.exec(date.trim());
+  if (!m) return null;
+  const y0 = Number(arrival.slice(0, 4)) + Math.floor(startDay / DAYS_PER_YEAR) - 1;
+  const hits: { d: number; diff: number }[] = [];
+  for (let y = y0; y <= y0 + Math.ceil((endDay - startDay) / DAYS_PER_YEAR) + 2; y++) {
+    const d = dateToDay(arrival, `${y}-${m[2]}-${m[3] ?? '15'}`);
+    // 연도 숫자 가운데 몇 자리가 다른가(오타는 보통 한 자리)
+    const diff = [...String(y)].filter((ch, i) => ch !== m[1][i]).length;
+    if (d >= startDay - 1 && d <= endDay + 1) hits.push({ d, diff });
+  }
+  const one = hits.filter((x) => x.diff === 1);
+  if (one.length === 1) return one[0].d;
+  return hits.length === 1 ? hits[0].d : null;
+}
 
 export function dateToDay(arrival: string, date: string): number {
   const m = /^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?/.exec(date.trim());
@@ -453,7 +480,7 @@ function checkPopulation(ctx: CheckContext, end: State, years: number, eff: Effe
   const foodOn = hasFood(base);
   const awake0 = awakeOf(base);
   const prod0 = base.foodProdTpy ?? sitesFood(base);
-  const prod1 = sitesFood(end);
+  let prod1 = sitesFood(end);
   const lossFrac = foodLossFrac(eff);
   let est: FoodStep | null = null;
   if (foodOn) {
@@ -545,6 +572,15 @@ function checkPopulation(ctx: CheckContext, end: State, years: number, eff: Effe
   }
 
   if (!foodOn) return undefined;
+  // 0.3.1: 식량 시설은 수요의 2배까지만 센다(로그: AI가 수요의 5~8배를 써서 식량이 한 번도 문제가 되지 않았다).
+  // 넘치는 시설은 일손과 전력만 쓴다. 이미 있던 생산보다 줄이지는 않는다.
+  const capFood = Math.max(prod0, FOOD_CAP_RATIO * awakeOf(end) * fp.perCapitaTpy);
+  if (prod1 > capFood * 1.01) {
+    const f = capFood / prod1;
+    for (const x of end.sites) if (x.foodProdTpy) x.foodProdTpy = Math.round(x.foodProdTpy * f * 10) / 10;
+    fix(`식량 생산 ${fmt(prod1)} t/년이 수요의 ${FOOD_CAP_RATIO}배를 넘어 ${fmt(capFood)} t/년으로 줄였다`);
+    prod1 = sitesFood(end);
+  }
   // 0.3: 연령 계산이 끝난 인구로 식량 수지를 다시 계산해 비축을 정한다
   const fin = foodStep(fp, awake0, awakeOf(end), prod0, prod1, base.foodStockT ?? 0, years, lossFrac);
   end.foodStockT = Math.round(fin.stock1 * 10) / 10;
@@ -559,9 +595,12 @@ function checkPopulation(ctx: CheckContext, end: State, years: number, eff: Effe
     }
   }
   const demand1 = awakeOf(end) * fp.perCapitaTpy;
-  if (prod1 > demand1 * 30 && prod1 > 1000) warnings.push(`식량 생산 ${fmt(prod1)} t/년이 수요 ${fmt(demand1)} t/년의 30배가 넘는다`);
+  void demand1;
   return { demandTpy: round2(fin.demandAvg), prodTpy: round2(fin.prodAvg), shortage: Math.round(short * 1000) / 1000, famineDeaths: famine, lostT: Math.round(fin.lostT) };
 }
+
+/** 0.3.1: 식량 생산은 구간 끝 수요의 이 배수까지만 센다 */
+export const FOOD_CAP_RATIO = 2;
 
 const round2 = (v: number) => (Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 100) / 100);
 
@@ -1002,6 +1041,8 @@ function checkFacts(seg: Segment, ctx: CheckContext, errors: string[], warnings:
   };
   for (const { e, f } of facts) {
     if (typeof f.value !== 'number') continue;
+    // 0.3.1: 현재 상태 블록의 totals.* 경로를 그대로 쓰는 일이 있다(로그 5회)
+    if (f.path.startsWith('totals.')) f.path = f.path.slice(7);
     const snap = tl.at(e.day);
     const got = valueAt(snap, f.path);
     if (got === undefined) {
@@ -1029,6 +1070,10 @@ function checkFacts(seg: Segment, ctx: CheckContext, errors: string[], warnings:
       continue;
     } else if (CODE_PATHS.includes(f.path)) {
       warnings.push(`"${e.title}"의 ${f.path}=${f.value}가 코드가 계산한 값(${round(got)})과 다르다`);
+      continue;
+    } else if (f.path.startsWith('vital.')) {
+      // 0.3.1: 누적 출생·해동은 구간 안에서 직선 보간이라 사건 날짜의 값과 어긋나기 쉽다(로그 재요청 2회). 경고만
+      warnings.push(`"${e.title}"의 ${f.path}=${f.value}가 그날 보간 값(${round(got)})과 다르다`);
       continue;
     } else if (rel <= 0.5) {
       warnings.push(`"${e.title}"의 ${f.path}=${f.value}가 상태(${round(got)})와 조금 다르다`);

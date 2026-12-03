@@ -26,13 +26,20 @@ const QUESTIONS: { q: string; w: string; opts: [string, string][] }[] = [
   { q: '산업 설비 복제 속도를 어떻게 둘 것인가?', w: '사소', opts: [['최대 속도로 복제한다', '성장이 빠르지만 정비가 밀린다'], ['정비 주기를 지키며 복제한다', '느리지만 고장이 적다'], ['복제를 잠시 멈추고 연구 설비를 짓는다', '당장은 정체되지만 기술이 앞선다']] },
 ];
 
-const NEW_SITES: { body: string; name: string; kind: Site['kind']; feature?: string; orbital?: boolean; note: string }[] = [
-  { body: 'didim', name: '디딤 기지', kind: '기지', note: '저중력 위성의 발사 기지' },
-  { body: 'saeter', name: '물마루', kind: '거주지', note: '바닷가 두 번째 마을' },
-  { body: 'gravel', name: '첫돌', kind: '광산', feature: 'soeal', note: '금속 소행성 무인 광산' },
-  { body: 'bulssi', name: '불씨 집광 기지', kind: '발전소', note: '햇빛이 강한 안쪽 행성의 집광 발전소' },
-  { body: 'saeter', name: '궤도 정거장', kind: '정거장', orbital: true, note: '새터 궤도의 조립 정거장' },
-];
+/** 0.3.1: 항성계에 맞춰 새 거점 후보를 고른다(케이론이면 0.2와 같은 순서) */
+function newSiteCandidates(rec: PlayRecord, home: string): { body: string; name: string; kind: Site['kind']; feature?: string; orbital?: boolean; note: string }[] {
+  const bodies = rec.system.bodies;
+  const moon = bodies.find((b) => b.parent === home) ?? bodies.find((b) => b.kind === '위성');
+  const belt = bodies.find((b) => b.kind === '소행성대');
+  const inner = bodies.filter((b) => b.kind === '행성' && b.id !== home).sort((a, b) => (a.orbitAU ?? 9) - (b.orbitAU ?? 9))[0];
+  const out: ReturnType<typeof newSiteCandidates> = [];
+  if (moon) out.push({ body: moon.id, name: `${moon.name} 기지`, kind: '기지', note: '저중력 위성의 발사 기지' });
+  out.push({ body: home, name: '물마루', kind: '거주지', note: '두 번째 마을' });
+  if (belt) out.push({ body: belt.id, name: '첫돌', kind: '광산', ...(belt.features?.[0] ? { feature: belt.features[0].id } : {}), note: '소행성 무인 광산' });
+  if (inner) out.push({ body: inner.id, name: `${inner.name} 집광 기지`, kind: '발전소', note: '햇빛이 강한 안쪽 행성의 집광 발전소' });
+  out.push({ body: home, name: '궤도 정거장', kind: '정거장', orbital: true, note: '궤도의 조립 정거장' });
+  return out;
+}
 
 export function mockSegmentText(ctx: MockCtx, attempt: number, flaky: boolean, choiceOnly = false): string {
   const { rec, base, plan } = ctx;
@@ -99,7 +106,8 @@ export function mockSegmentText(ctx: MockCtx, attempt: number, flaky: boolean, c
   let newSite: Site | null = null;
   const used = new Set(st.sites.map((s) => s.name));
   if (plan.index % 4 === 2) {
-    const pick = NEW_SITES.find((x) => !used.has(x.name));
+    const homeBody = (st.sites.find((s) => s.kind === '거주지') ?? st.sites[0]).body;
+    const pick = newSiteCandidates(rec, homeBody).find((x) => !used.has(x.name));
     if (pick) {
       const home = st.sites.find((s) => s.kind === '거주지') ?? st.sites[0];
       const share = 0.12;
