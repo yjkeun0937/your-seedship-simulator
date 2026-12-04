@@ -227,7 +227,7 @@ export const ERAS: Record<EraYear, Era> = {
   2050: {
     year: 2050, e: 1.0, level: 1, ve: [4.4, 20], droneSpan: 5, ai: 20, thawLimit: 30, birthBase: 0.95, shipSpinG: 0, link: 1, lifeExp: 85,
     dormant: 150, embryos: 5000, dormantSurvival: 0.9, shipSpace: 1500, reactorE: 1000, reactorFuel: 'fuel', shipHousing: 2, shipHydro: 8, wombs: 4,
-    drones: 60, androids: 0, kit: { greenhouse: 6, housing: 4, mine: 2, solar: 4, smelter: 1, goodsplant: 1, chipfab: 1, raremine: 1 }, kitBases: ['outpost'],
+    drones: 60, androids: 0, kit: { greenhouse: 6, housing: 4, mine: 2, icemine: 1, solar: 4, smelter: 1, goodsplant: 1, chipfab: 1, raremine: 1 }, kitBases: ['outpost'],
     stock: { alloy: 200, chip: 1500, prop: 100, fuel: 400, rare: 100 }, goodsMonths: 12, foodMonths: 12,
   },
   2070: {
@@ -305,6 +305,8 @@ export const FLARE: Record<string, { rate: number; dmg: number }> = {
   K: { rate: 0.3, dmg: 1.0 },
   M: { rate: 1.5, dmg: 2.0 },
 };
+// 0.10 조정(플레어가 성장의 주된 장애물이 되지 않게): 빈도 배율, 피해 등급 확률[경미, 중대, 치명], 시설 손실 배율
+export const FLARE_TUNE = { rate: 0.5, sev: [0.8, 0.18, 0.02] as [number, number, number], loss: 0.7 };
 
 // ---------------------------------------------------------------- 사람(11장)
 

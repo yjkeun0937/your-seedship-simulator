@@ -1,6 +1,6 @@
 // 위험 사건(13장)과 지구 링크(15-2). 월마다 시드로 굴린다(용도별 스트림).
 
-import { FAC, FLARE, LOSS, RES_NAME, type ResId, type Sev } from './data';
+import { FAC, FLARE, FLARE_TUNE, LOSS, RES_NAME, type ResId, type Sev } from './data';
 import { addMod, capOf, event, fmt, modMul, popSplit } from './model';
 import { between, rng } from './rng';
 import type { Base, SimState, Trace } from './types';
@@ -153,17 +153,18 @@ export function risksStep(s: SimState): void {
     const r = rng(s.seed, '플레어', m);
     const fl = FLARE[w.starType] ?? FLARE.G;
     const strong = /매우 높음/.test(String(w.spec.star.flare)) ? 1.3 : 1;
-    const rate = fl.rate * strong * modMul(s, 'risk', undefined, 'flare');
+    // 0.10 조정: 빈도 ×0.5, 중대·치명 비율 완화, 시설 손실 ×0.7(플레어가 판을 지배하지 않게)
+    const rate = fl.rate * FLARE_TUNE.rate * strong * modMul(s, 'risk', undefined, 'flare');
     if (r() < P(rate)) {
-      const tr: Trace = { base: rate, factors: [{ name: `별 ${w.starType}형`, value: fl.rate }, { name: '피해 계수', value: fl.dmg }] };
+      const tr: Trace = { base: rate, factors: [{ name: `별 ${w.starType}형`, value: fl.rate }, { name: '피해 계수', value: fl.dmg }, { name: '빈도 조정', value: FLARE_TUNE.rate }] };
       const exposed = s.bases.filter((b) => b.loc !== 'surface' || !w.bodies[b.body]?.atmosphere);
       const out: string[] = [];
       for (const base of exposed) {
-        let sev = pickSev(r, [0.7, 0.25, 0.05]);
+        let sev = pickSev(r, FLARE_TUNE.sev);
         if (fl.dmg >= 2 && r() < 0.3) sev = sev === 'minor' ? 'major' : 'fatal';
         sev = cohesionSoften(s, r, sev, tr);
         const res = lossAt(s, r, base, sev, {
-          facs: (t) => (['solar', 'spacesolar', 'swarm', 'observatory', 'compute', 'dronefab'].includes(t) ? 1 : 0.3) * (base.kind === 'ship' && t === 'housing' ? 0 : 1),
+          facs: (t) => FLARE_TUNE.loss * (['solar', 'spacesolar', 'swarm', 'observatory', 'compute', 'dronefab'].includes(t) ? 1 : 0.3) * (base.kind === 'ship' && t === 'housing' ? 0 : 1),
           people: sev === 'fatal' ? obs : 0,
           machines: true,
         });

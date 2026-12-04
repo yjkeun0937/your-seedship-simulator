@@ -3,7 +3,7 @@
 
 import { BASES, ENV, FAC, FLARE, LEAP, RES_IDS, RES_MASS, type BaseKind, type FacDef, type ResId } from './data';
 import {
-  bodySpaceUsed, capOf, event, extractCoef, facEff, facName, fmt, gestating, gravityOf, popSplit, resZero, solarFactor,
+  bodySpaceUsed, capOf, chipPressure, event, extractCoef, facEff, facName, fmt, gestating, gravityOf, popSplit, resZero, solarFactor,
   spaceFree, thawingCount,
 } from './model';
 import { startLeap, startThaw, startWombs } from './people';
@@ -52,6 +52,8 @@ interface Balance {
   supply: Record<ResId, number>;
   energyDemand: number;
   energySupply: number;
+  /** 공사 중인 발전 시설이 더할 전력(이미 착공한 몫) */
+  energyPending: number;
   surfaceEnergy: Record<string, number>;
 }
 
@@ -60,6 +62,7 @@ function balance(s: SimState): Balance {
   const supply = resZero();
   let energyDemand = 0;
   let energySupply = 0;
+  let energyPending = 0;
   const surfaceEnergy: Record<string, number> = {};
   const fuelMonths: Partial<Record<ResId, number>> = {};
   for (const r of ['fuel', 'ffuel'] as ResId[]) {
@@ -67,7 +70,7 @@ function balance(s: SimState): Balance {
     const prod = s.lastFlow[r].prod;
     if (use > prod) fuelMonths[r] = s.stock[r] / Math.max(1e-6, use - prod);
   }
-  const add = (base: Base, type: string, cap: number) => {
+  const add = (base: Base, type: string, cap: number, pending = false) => {
     const d = FAC[type];
     const eff = facEff(s, base, type);
     for (const [r, v] of Object.entries(d.inputs ?? {}) as [ResId, number][]) {
@@ -88,6 +91,7 @@ function balance(s: SimState): Balance {
       // 연료가 2년 안에 바닥나고 공급이 없으면 발전량을 믿지 않는다
       if (fr && (fuelMonths[fr] ?? Infinity) < 24) e *= 0.3;
       energySupply += e;
+      if (pending) energyPending += e;
       if (base.loc === 'surface') surfaceEnergy[base.body] = (surfaceEnergy[base.body] ?? 0) + e;
     }
   };
@@ -98,7 +102,7 @@ function balance(s: SimState): Balance {
   for (const st of s.sites) {
     if ((st.kind === 'build' || st.kind === 'relocate') && st.fac) {
       const b = s.bases.find((x) => x.id === st.base);
-      if (b) add(b, st.fac, st.cap);
+      if (b) add(b, st.fac, st.cap, true);
     }
     for (const r of Object.keys(st.need) as ResId[]) demand[r] += Math.max(0, (st.need[r] ?? 0) - (st.got[r] ?? 0)) / 6;
   }
@@ -123,7 +127,7 @@ function balance(s: SimState): Balance {
     const L = LEAP[(s.tech.leap.to - 1) as 1 | 2];
     for (const [r, v] of Object.entries(L.cost) as [ResId, number][]) demand[r] += v;
   }
-  return { demand, supply, energyDemand, energySupply, surfaceEnergy };
+  return { demand, supply, energyDemand, energySupply, energyPending, surfaceEnergy };
 }
 
 // ---------------------------------------------------------------- 위치 후보
@@ -367,6 +371,10 @@ function scoreCand(s: SimState, need: Need, fac: string, l: Loc2, gap: number, b
 
 export function operate(s: SimState): void {
   const so = s.society;
+  // 칩 예산: 압박 중에는 미룰 수 있는 칩 지출(탐사·드론 생산·새 거점)을 미룬다
+  const chip = chipPressure(s);
+  if (chip.tight && !s.op.chipTight) event(s, 'policy', `칩 압박: 비축 ${fmt(s.stock.chip)}(버티는 데 월 ${fmt(chip.load)}, 순소모 월 ${fmt(chip.drain)}) — 탐사·드론 생산·새 거점을 미루고 칩 공장을 앞세운다`);
+  s.op.chipTight = chip.tight;
   const ax = so.axes;
   // 방침(10-2)
   const raw = {
@@ -485,6 +493,7 @@ export function operate(s: SimState): void {
   const chipOk = s.drones < chipCapDrones;
   if (firstShort > 0 && chipOk && s.drones < supCap) s.op.wantDrones = Math.min(firstShort / 4 + 5, supCap - s.drones, chipCapDrones - s.drones);
   else if (s.op.wantDrones > 0 && !chipOk) s.op.wantDrones = 0;
+  if (chip.tight) s.op.wantDrones = 0;
   if (upperShort > 0 && s.androids * 3 < chipForMachines * 0.3 && (s.tech.level >= 2 || ax.ai > 0.6)) s.op.wantAndroids = Math.min(upperShort / 4 + 1, 20);
 
   // ---- 필요 목록
@@ -509,8 +518,9 @@ export function operate(s: SimState): void {
   }
   {
     const gap = bal.energyDemand * (1 + margin) - bal.energySupply;
-    const cutGap = s.op.energyCut * (1 + margin);
-    pushNeed('energy', Math.max(gap, cutGap), s.op.energyCut > 0 ? 3 : 1.5, `수요 ${fmt(bal.energyDemand)}, 공급 ${fmt(bal.energySupply)}${s.op.energyCut > 0 ? `, 정전 ${fmt(s.op.energyCut)}` : ''}`);
+    // 정전량은 지금 모자란 전력이다. 이미 착공한 발전 시설이 메울 몫은 빼야 같은 정전에 발전소를 거듭 짓지 않는다
+    const cutGap = s.op.energyCut * (1 + margin) - bal.energyPending;
+    pushNeed('energy', Math.max(gap, cutGap), s.op.energyCut > 0 ? 3 : 1.5, `수요 ${fmt(bal.energyDemand)}, 공급 ${fmt(bal.energySupply)}${bal.energyPending > 0 ? `(공사 중 ${fmt(bal.energyPending)})` : ''}${s.op.energyCut > 0 ? `, 정전 ${fmt(s.op.energyCut)}` : ''}`);
   }
   const soonThaw = Math.min(s.people.dormant, s.world.era.thawLimit * 6);
   const births10 = ((sp.women * 2.2) / 25 / 12) * 10;
@@ -518,8 +528,10 @@ export function operate(s: SimState): void {
   pushNeed('housing', (people + soonThaw + gest + births10 + wombSoon) * 1.05 - housingCap, s.shortage.housing > 0 ? 3 : 1.5, `사람 ${Math.round(people)}, 곧 해동 ${soonThaw}, 정원 ${housingCap}`);
   pushNeed('childcare', sp.children + gest + births10 + wombSoon - ccCap, s.shortage.childcare > 0 ? 3 : 1.5, `아동 ${Math.round(sp.children)}, 태아 ${gest}, 정원 ${ccCap}`);
   if (people > 200) pushNeed('medical', people - capOf(s, 'medical') - s.sites.filter((x) => x.fac === 'medical').length * 500, 0.8, `인구 ${Math.round(people)}`);
-  if ((s.op.wantDrones > 0 || firstShort > 20) && !s.bases.some((b) => b.fac.dronefab) && !s.sites.some((x) => x.fac === 'dronefab')) pushNeed('drones', 1, 2, `1차 관리력 부족 ${Math.round(firstShort)}`);
-  if (s.op.wantAndroids > 0 && !s.bases.some((b) => b.fac.androidfab) && !s.sites.some((x) => x.fac === 'androidfab')) pushNeed('androids', 1, 1.5, `2·3차 관리력 부족 ${Math.round(upperShort)}`);
+  // 드론 공장이 플레어 등으로 깎여 1기 몫이 안 되면(용량 0.1 같은 잔해) 없는 것으로 본다
+  const droneFabCap = s.bases.reduce((a, b) => a + (b.fac.dronefab?.cap ?? 0), 0);
+  if ((s.op.wantDrones > 0 || firstShort > 20) && droneFabCap < 1 && !s.sites.some((x) => x.fac === 'dronefab')) pushNeed('drones', 1, 2, `1차 관리력 부족 ${Math.round(firstShort)}`);
+  if (s.op.wantAndroids > 0 && s.bases.reduce((a, b) => a + (b.fac.androidfab?.cap ?? 0), 0) < 1 && !s.sites.some((x) => x.fac === 'androidfab')) pushNeed('androids', 1, 1.5, `2·3차 관리력 부족 ${Math.round(upperShort)}`);
   if (s.world.era.year !== 2050 && s.people.dormant <= 0) {
     const devices = s.bases.reduce((a, b) => a + (b.fac.womb?.cap ?? 0) * 4, 0) + s.sites.reduce((a, x) => a + (x.fac === 'womb' ? x.cap * 4 : 0), 0);
     const emb = s.people.embryos.earth + s.people.embryos.local;
@@ -541,6 +553,8 @@ export function operate(s: SimState): void {
   const locs = candidateLocs(s);
   const centers = demandCenters(s);
 
+  // 꾸러미로 세우는 거점인가(꾸러미 종류는 모항 지표에서 정착지·전초기지끼리 바꿔 쓸 수 있다)
+  const kitBaseOk = (kind: BaseKind, loc: Loc, body: string) => s.kitBases.includes(kind) || (loc === 'surface' && body === s.world.home && s.kitBases.some((k) => k === 'settlement' || k === 'outpost'));
   const tryPlace = (bestIn: Cand, cands: Cand[], nd: { need: Need; urgency: number; why: string }): 'ok' | 'next' | 'stop' => {
     let best = bestIn;
     const def = FAC[best.fac];
@@ -569,7 +583,7 @@ export function operate(s: SimState): void {
     }
     const need = { base: per.base * best.n, alloy: per.alloy * best.n, chip: per.chip * best.n };
     if (!best.l.base && best.l.kind) {
-      const kitOk = s.kitBases.includes(best.l.kind) || (best.l.loc === 'surface' && best.l.body === s.world.home && s.kitBases.some((k) => k === 'settlement' || k === 'outpost'));
+      const kitOk = kitBaseOk(best.l.kind, best.l.loc, best.l.body);
       if (!kitOk) {
         const bd = BASES[best.l.kind];
         need.base += bd.cost[0] * env.base;
@@ -585,6 +599,8 @@ export function operate(s: SimState): void {
     if (!affordable && !(nd.urgency >= 3 && urgentOk)) return 'stop';
     if (!kit && gathering >= maxGather && nd.urgency < 3) return 'stop';
     if (!best.l.base) {
+      // 칩 압박 중 새 거점은 칩을 만들기 위한 것이거나 생존이 걸린 것(긴급도 3)만
+      if (chip.tight && nd.need !== 'chip' && nd.urgency < 3 && !(best.l.kind && kitBaseOk(best.l.kind, best.l.loc, best.l.body))) return 'next';
       if (!best.l.kind || newBodies.has(`${best.l.loc}:${best.l.body}`)) return 'next';
       newBodies.add(`${best.l.loc}:${best.l.body}`);
       const st = startNewBase(s, best.l.body, best.l.loc, best.l.kind, `${facName(best.fac)}를 지을 곳(${nd.need})`, { h: s.laborUse.humanAvail * 0.5, d: s.laborUse.droneAvail * 0.5, a: s.laborUse.androidAvail * 0.5 });
@@ -676,7 +692,7 @@ export function operate(s: SimState): void {
 
   // ---- 탐사(12-4)
   const maxMissions = 1 + Math.floor(s.drones / 400);
-  if (s.m >= 3 && s.missions.length < maxMissions && s.m - s.op.lastExploreM >= 3) {
+  if (!chip.tight && s.m >= 3 && s.missions.length < maxMissions && s.m - s.op.lastExploreM >= 3) {
     const wantRes = new Set<string>([...unmet, ...needs.filter((x) => x.urgency >= 1).map((x) => x.need)]);
     let best: { id: string; v: number } | undefined;
     for (const b of Object.values(s.world.bodies)) {

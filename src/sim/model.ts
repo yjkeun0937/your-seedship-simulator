@@ -109,6 +109,21 @@ export function upkeepOf(def: FacDef, base: Base): { alloy: number; chip: number
   return { alloy: def.cost[1] * em.alloy * 0.003 * em.upkeep, chip: def.cost[2] * em.chip * 0.003 * em.upkeep };
 }
 
+/**
+ * 칩 압박: 칩 비축이 '버티는 데 드는 칩(시설 유지보수 + 기계 유지비)' 6개월분보다 적거나,
+ * 지난달 순소모로 6개월 안에 바닥나거나, 유지보수가 이미 모자라면 참이다.
+ * 압박 중에는 칩 공장을 일손·전력에서 앞세우고, 탐사·드론 생산·새 거점 같은 미룰 수 있는 칩 지출을 미룬다.
+ */
+export function chipPressure(s: SimState): { tight: boolean; load: number; months: number; drain: number } {
+  let load = s.drones * 0.5 + s.androids * 3;
+  for (const b of s.bases) for (const f of Object.values(b.fac)) load += upkeepOf(FAC[f.type], b).chip * f.cap;
+  const drain = Math.max(0, s.lastFlow.chip.use - s.lastFlow.chip.prod);
+  const months = s.stock.chip / Math.max(1, load);
+  // 비축 상한이 '최대 생산 6개월분'이므로 기준도 6개월 안쪽으로 둔다(12개월로 두면 큰 정착지는 늘 압박으로 읽힌다)
+  const tight = s.stock.chip < load * 6 || (drain > 0 && s.stock.chip / drain < 6) || s.op.upkeepShort > 0;
+  return { tight, load, months, drain };
+}
+
 export function baseDef(kind: BaseKind) {
   return BASES[kind];
 }

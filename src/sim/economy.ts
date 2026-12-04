@@ -2,7 +2,7 @@
 
 import { BASES, CHAIN_ORDER, FAC, RES_IDS, RES_MASS, type ResId } from './data';
 import {
-  aiCap, capOf, event, extractCoef, facEff, gestating, locKey, modMul, popSplit, resZero, solarFactor, systemOf, thawingCount, upkeepOf,
+  aiCap, capOf, chipPressure, event, extractCoef, facEff, gestating, locKey, modMul, popSplit, resZero, solarFactor, systemOf, thawingCount, upkeepOf,
 } from './model';
 import type { Base, Facility, SimState } from './types';
 import { ENV } from './data';
@@ -58,6 +58,7 @@ export function allocateLabor(s: SimState): void {
   const span = era.droneSpan;
 
   const jobs: Job[] = [];
+  const chip = chipPressure(s);
   const children = sp.children;
   const ccCap = Object.values(s.bases).reduce((a, b) => a + (b.fac.childcare?.cap ?? 0) * 20, 0);
   for (const base of s.bases) {
@@ -81,11 +82,15 @@ export function allocateLabor(s: SimState): void {
         need *= ccCap > 0 ? Math.min(1, children / ccCap + 0.1) : 0;
       }
       if (f.type === 'dronefab' && s.op.wantDrones <= 0) need = 0;
+      // 드론이 모자라 사람이 1차 일에 묶이면 드론 공장에 일손이 안 가는 악순환을 끊는다(칩 한도는 wantDrones에 이미 반영)
+      if (f.type === 'dronefab' && s.op.wantDrones > 0) pri = Math.min(pri, 1.2);
       if (f.type === 'androidfab' && s.op.wantAndroids <= 0) need = 0;
       // 버팀 예외: 만드는 물건의 비축이 6개월분 아래면 순위를 올린다
       for (const [r] of Object.entries(d.outputs ?? {})) {
         const use = s.lastFlow[r as ResId].use;
         if (use > 0 && s.stock[r as ResId] < use * 6) pri = Math.min(pri, 1.2);
+        // 칩 압박 중 칩 공장은 1차 일자리보다 먼저 사람을 받는다. 비축이 0이면 지난달 소비도 0이라 위 조건이 안 걸리므로 따로 본다
+        if (r === 'chip' && chip.tight) pri = Math.min(pri, 1.2);
         if (s.stock[r as ResId] >= s.cap[r as ResId] * 0.98) need *= Math.min(1, use / Math.max(1, s.lastFlow[r as ResId].prod));
       }
       jobs.push({ base, f, need, job: d.job, care: !!d.care, pri, sys });
