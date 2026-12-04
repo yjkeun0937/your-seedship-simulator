@@ -1,0 +1,326 @@
+// 건설 site(9장)와 탐사 미션(12-4).
+
+import { BASES, ENV, FAC, RES_IDS, type BaseKind, type Res, type ResId } from './data';
+import {
+  addMod, buildCost, buildLabor, buildMonths, event, facName, spaceFree,
+} from './model';
+import { between, rng } from './rng';
+import type { Base, Loc, Site, SimState } from './types';
+import { EXPLORE_TIER_MULT } from './data';
+import { travelDv, travelMonths, k } from './world';
+
+const empty = (): Site['crew'] => ({ h: 0, d: 0, a: 0 });
+
+function siteBase(s: SimState, st: Site): Base | undefined {
+  return s.bases.find((b) => b.id === st.base);
+}
+
+// ---------------------------------------------------------------- 만들기
+
+export function startBuild(s: SimState, base: Base, fac: string, n: number, reason: string): Site | undefined {
+  const def = FAC[fac];
+  if (!def || n <= 0) return undefined;
+  if (spaceFree(s, base) < def.space * n - 1e-6) return undefined;
+  const need = buildCost(def, base, n);
+  const got: Res = {};
+  const kit = Math.min(n, s.kits[fac] ?? 0);
+  if (kit > 0) {
+    s.kits[fac] -= kit;
+    for (const r of Object.keys(need) as ResId[]) got[r] = ((need[r] ?? 0) * kit) / n;
+  }
+  const st: Site = {
+    id: `s${s.nextId++}`, kind: 'build', base: base.id, fac, cap: n, need, got, phase: 'gather', travelLeft: 0,
+    monthsTotal: buildMonths(def.months, base.env), monthsLeft: buildMonths(def.months, base.env),
+    labor: buildLabor(def.cost) * n, laborGot: 0, crew: empty(), reason: kit > 0 ? `${reason}(꾸러미 ${kit})` : reason, startM: s.m,
+    kit: kit > 0 ? kit : undefined, pri: kit > 0 ? 3 : undefined,
+  };
+  s.sites.push(st);
+  return st;
+}
+
+export function baseEnvFor(s: SimState, body: string, loc: Loc, kind: BaseKind) {
+  if (loc === 'star') return 'E7' as const;
+  const b = s.world.bodies[body];
+  if (kind === 'floatbase') return 'E8' as const;
+  if (loc === 'orbit') return b && (b.type === 'belt' || b.type.startsWith('ast')) ? ('E7' as const) : ('E6' as const);
+  return b?.env ?? 'E5';
+}
+
+export function startNewBase(
+  s: SimState, body: string, loc: Loc, kind: BaseKind, reason: string, crewPool: { h: number; d: number; a: number },
+): Site | undefined {
+  const def = BASES[kind];
+  const env = baseEnvFor(s, body, loc, kind);
+  const need = buildCost(def, { env }, 1);
+  const got: Res = {};
+  const surfaceKind = (k: BaseKind) => k === 'settlement' || k === 'outpost';
+  let ki = s.kitBases.indexOf(kind);
+  if (ki < 0 && loc === 'surface' && surfaceKind(kind)) ki = s.kitBases.findIndex(surfaceKind);
+  const useKit = ki >= 0 && (loc === 'surface' ? body === s.world.home : true);
+  let kitSpace = 0;
+  if (useKit) {
+    s.kitBases.splice(ki, 1);
+    Object.assign(got, need);
+    // 꾸러미 거점은 꾸러미 시설이 들어갈 가압 모듈을 함께 싣고 온다(첫 지표 거점이 받는다)
+    if (loc === 'surface' && !s.bases.some((b) => b.loc === 'surface') && !s.sites.some((x) => x.kind === 'newbase' && x.loc === 'surface')) {
+      kitSpace = Object.entries(s.kits).filter(([f]) => FAC[f].where !== 'space').reduce((a, [f, n]) => a + FAC[f].space * n, 0) * 1.2;
+    }
+  }
+  const labor = buildLabor(def.cost);
+  // 인력: 드론 → 안드로이드 → 인간(감독 몫으로 인간 최소 1)
+  const crew = empty();
+  let rem = labor;
+  crew.d = Math.min(crewPool.d, rem / 4);
+  rem -= crew.d * 4;
+  crew.a = Math.min(crewPool.a, rem / 4);
+  rem -= crew.a * 4;
+  crew.h = Math.min(crewPool.h, Math.max(rem, crew.d > 0 ? Math.ceil(crew.d / s.world.era.droneSpan) : 0));
+  rem -= crew.h;
+  if (rem > labor * 0.5) return undefined;
+  const from = s.world.home;
+  const travel = loc === 'star' ? 6 : body === from ? 1 : travelMonths(s.world, from, body);
+  // 인력 이동 추진제(9-2): 1명당 화물 2, 기계 1기당 0.5
+  const massMove = crew.h * 2 + (crew.d + crew.a) * 0.5;
+  const dv = body === from ? (s.world.bodies[body]?.dv[1] ?? 1) : travelDv(s.world, from, body) + (loc === 'surface' ? s.world.bodies[body]?.dv[1] ?? 0 : 0);
+  const propCost = massMove * k(dv, s.world.era.ve[1]);
+  if (s.stock.prop < propCost) return undefined;
+  s.stock.prop -= propCost;
+  s.flow.prop.use += propCost;
+  const st: Site = {
+    id: `s${s.nextId++}`, kind: 'newbase', body, loc, baseKind: kind, cap: 1, need, got, phase: 'travel', travelLeft: travel,
+    monthsTotal: buildMonths(def.months, env), monthsLeft: buildMonths(def.months, env), labor, laborGot: 0, crew,
+    reason: useKit ? `${reason}(꾸러미)` : reason, startM: s.m, kitSpace,
+  };
+  s.sites.push(st);
+  return st;
+}
+
+export function startSpace(s: SimState, base: Base, add: number, reason: string): Site | undefined {
+  const room = base.maxSpace - base.space;
+  let amt = Math.min(add, room);
+  if (base.loc === 'surface') {
+    const body = s.world.bodies[base.body];
+    const used = s.bases.filter((b) => b.body === base.body && b.loc === 'surface').reduce((a, b) => a + b.space, 0);
+    amt = Math.min(amt, (body?.space ?? 0) - used);
+  }
+  if (amt < 100 || base.kind === 'ship' || base.kind === 'swarm') return undefined;
+  const [eb, ea, ec] = ENV[base.env].expand;
+  const u = amt / 100;
+  const need: Res = { base: eb * u, alloy: ea * u, chip: ec * u };
+  const st: Site = {
+    id: `s${s.nextId++}`, kind: 'space', base: base.id, cap: amt, need, got: {}, phase: 'gather', travelLeft: 0,
+    monthsTotal: 3, monthsLeft: 3, labor: Math.max(2, Math.round(u * 2)), laborGot: 0, crew: empty(), reason, startM: s.m,
+  };
+  s.sites.push(st);
+  return st;
+}
+
+export function startRelocate(s: SimState, from: Base, to: Base, fac: string, n: number, reason: string): Site | undefined {
+  const f = from.fac[fac];
+  const def = FAC[fac];
+  if (!f || f.cap < n || spaceFree(s, to) < def.space * n) return undefined;
+  f.cap -= n;
+  if (f.cap <= 1e-9) delete from.fac[fac];
+  const full = buildCost(def, to, n);
+  const need: Res = {};
+  for (const r of Object.keys(full) as ResId[]) need[r] = (full[r] ?? 0) * 0.2;
+  const months = 1 + travelMonths(s.world, from.body, to.body) + Math.ceil(def.months / 2);
+  const st: Site = {
+    id: `s${s.nextId++}`, kind: 'relocate', base: to.id, from: from.id, fac, cap: n, need, got: {}, phase: 'gather', travelLeft: 0,
+    monthsTotal: months, monthsLeft: months, labor: Math.max(2, Math.round(buildLabor(def.cost) * n * 0.5)), laborGot: 0, crew: empty(), reason, startM: s.m,
+  };
+  s.sites.push(st);
+  return st;
+}
+
+// ---------------------------------------------------------------- 진행
+
+let baseCounter = 0;
+const KIND_NAME: Record<BaseKind, string> = {
+  settlement: '정착지', outpost: '기지', station: '정거장', deepbase: '우주 기지', floatbase: '부유 기지', habitat: '회전 거주구', swarm: '스웜', ship: '개척선',
+};
+
+export function sitesStep(s: SimState, take: (r: ResId, amt: number, baseId: string) => void): void {
+  const done: Site[] = [];
+  const reserve: Partial<Record<ResId, number>> = {};
+  for (const r of RES_IDS) reserve[r] = s.lastFlow[r].use * (r === 'alloy' || r === 'chip' || r === 'base' || r === 'food' || r === 'goods' || r === 'vol' || r === 'n2' ? 3 : 1);
+  for (const st of [...s.sites].sort((a, b) => (b.pri ?? 1) - (a.pri ?? 1) || a.startM - b.startM)) {
+    if (st.phase === 'travel') {
+      st.travelLeft -= 1;
+      if (st.travelLeft <= 0) st.phase = 'gather';
+      continue;
+    }
+    if (st.phase === 'gather') {
+      // 위기에는 긴급 site만 자재를 모은다
+      if (s.op.crisis && (st.pri ?? 1) < 3) continue;
+      let complete = true;
+      for (const r of Object.keys(st.need) as ResId[]) {
+        const rem = (st.need[r] ?? 0) - (st.got[r] ?? 0);
+        if (rem <= 1e-6) continue;
+        const avail = Math.max(0, s.stock[r] - (reserve[r] ?? 0));
+        const t = Math.min(rem, avail);
+        if (t > 0) {
+          take(r, t, st.base ?? 'ship');
+          st.got[r] = (st.got[r] ?? 0) + t;
+        }
+        if (rem - t > 1e-6) complete = false;
+      }
+      if (complete) st.phase = 'build';
+      continue;
+    }
+    // 건설
+    const prog = st.kind === 'newbase' ? 1 : st.laborGot;
+    st.monthsLeft -= prog;
+    if (st.monthsLeft <= 1e-6) done.push(st);
+  }
+  for (const st of done) complete(s, st);
+  s.sites = s.sites.filter((x) => !done.includes(x));
+  // 시운전 남은 달
+  for (const b of s.bases) for (const f of Object.values(b.fac)) if (f.commission) f.commission -= 1;
+}
+
+function complete(s: SimState, st: Site): void {
+  if (st.kind === 'build' || st.kind === 'relocate') {
+    const base = siteBase(s, st);
+    if (!base || !st.fac) return;
+    const def = FAC[st.fac];
+    const f = (base.fac[st.fac] ??= { type: st.fac, cap: 0, active: 1, labor: { h: 0, d: 0, a: 0, ai: 0 } });
+    f.cap += st.cap;
+    if (def.commission) f.commission = 3;
+    if (st.kind === 'relocate') event(s, 'relocate', `${facName(st.fac)} 이전 완료: ${base.name}`, { ref: base.id });
+    else event(s, 'complete', `${base.name}: ${facName(st.fac)} +${fmtCap(st.cap)} 완공`, { ref: base.id, data: { fac: st.fac, cap: st.cap } });
+    return;
+  }
+  if (st.kind === 'space') {
+    const base = siteBase(s, st);
+    if (!base) return;
+    base.space += st.cap;
+    // 가압: 공간 100당 질소 3(있는 만큼. 모자라면 나중에 채운다고 본다)
+    const n2 = Math.min(s.stock.n2, (st.cap / 100) * 3);
+    s.stock.n2 -= n2;
+    s.flow.n2.use += n2;
+    event(s, 'complete', `${base.name}: 공간 +${Math.round(st.cap)}`, { ref: base.id });
+    return;
+  }
+  if (st.kind === 'newbase' && st.body && st.loc && st.baseKind) {
+    const def = BASES[st.baseKind];
+    const body = s.world.bodies[st.body];
+    const env = baseEnvFor(s, st.body, st.loc, st.baseKind);
+    baseCounter++;
+    const same = s.bases.filter((b) => b.body === st.body && b.kind === st.baseKind).length + 1;
+    const name = st.loc === 'star' ? '스웜' : `${body?.name ?? st.body} ${KIND_NAME[st.baseKind]}${same > 1 ? `-${same}` : ''}`;
+    const base: Base = {
+      id: `b${s.nextId++}`, name, kind: st.baseKind, body: st.body, loc: st.loc, env,
+      space: def.space + (st.kitSpace ?? 0), maxSpace: def.maxSpace === 'body' ? body?.space ?? def.space : def.maxSpace, fac: {}, residents: 0,
+      gravity: st.baseKind === 'habitat' ? 1 : st.loc === 'surface' ? body?.gravity ?? 0 : 0, createdM: s.m,
+    };
+    s.bases.push(base);
+    event(s, 'newbase', `새 거점: ${name}(${def.name})`, { ref: base.id });
+    if (st.intent) {
+      const nx = startBuild(s, base, st.intent.fac, st.intent.n, `새 거점의 첫 시설(${facName(st.intent.fac)})`);
+      if (nx) nx.pri = Math.max(nx.pri ?? 1, st.intent.pri ?? 2);
+    }
+  }
+}
+
+const fmtCap = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
+
+// ---------------------------------------------------------------- 탐사 미션(12-4)
+
+export function startExplore(s: SimState, body: string, reason: string): boolean {
+  const b = s.world.bodies[body];
+  if (!b || s.explored[body] || s.missions.some((m) => m.body === body)) return false;
+  const drones = b.type.startsWith('ast') ? 5 : b.parent ? 10 : 20;
+  const free = s.drones - s.missions.reduce((a, m) => a + m.drones, 0) - s.sites.reduce((a, x) => a + x.crew.d, 0);
+  if (free < drones + 10) return false;
+  const need = { alloy: 100, chip: 200 };
+  const dv = travelDv(s.world, s.world.home, body) + (b.giant ? 0 : b.dv[1]);
+  const prop = (10 + 0.5 * drones) * k(dv, s.world.era.ve[1]);
+  if (s.stock.alloy < need.alloy + 50 || s.stock.chip < need.chip + 100 || s.stock.prop < prop) return false;
+  s.stock.alloy -= need.alloy;
+  s.stock.chip -= need.chip;
+  s.stock.prop -= prop;
+  s.flow.alloy.use += need.alloy;
+  s.flow.chip.use += need.chip;
+  s.flow.prop.use += prop;
+  const base = b.type.startsWith('ast') ? 2 : b.giant ? 3 : b.parent ? 4 : 6;
+  const survey = Math.max(1, Math.round(base * EXPLORE_TIER_MULT[s.tech.level - 1]));
+  s.missions.push({ id: `x${s.nextId++}`, kind: 'explore', body, drones, phase: 'build', left: 2, surveyMonths: survey, startM: s.m, note: [reason] });
+  return true;
+}
+
+export function missionsStep(s: SimState): void {
+  const fin: string[] = [];
+  for (const ms of s.missions) {
+    ms.left -= 1;
+    if (ms.left > 0) continue;
+    if (ms.phase === 'build') {
+      ms.phase = 'travel';
+      ms.left = travelMonths(s.world, s.world.home, ms.body);
+      continue;
+    }
+    if (ms.phase === 'travel') {
+      ms.phase = 'survey';
+      ms.left = ms.surveyMonths;
+      // 조사 중 사건
+      const r = rng(s.seed, '탐사', ms.id);
+      const x = r();
+      const name = s.world.bodies[ms.body]?.name ?? ms.body;
+      if (x < 0.15) {
+        const ext = Math.max(1, Math.round(ms.left * between(r, 0.3, 0.8)));
+        ms.left += ext;
+        event(s, 'explore', `${name} 탐사: ${r() < 0.5 ? '지하 구조가 예상보다 복잡하다' : '대기와 먼지가 궤도 측정을 방해한다'} — 조사 ${ext}개월 연장`, { ref: ms.body });
+      } else if (x < 0.25) {
+        ms.left = Math.max(1, Math.round(ms.left * 0.7));
+        event(s, 'explore', `${name} 탐사: 지표가 드러난 지형이라 조사가 빨라졌다`, { ref: ms.body });
+      } else if (x < 0.3) {
+        const lost = Math.round(ms.drones * between(r, 0.1, 0.3));
+        ms.drones -= lost;
+        s.drones -= lost;
+        event(s, 'explore', `${name} 탐사: 드론 ${lost}대를 잃었다`, { ref: ms.body });
+      }
+      continue;
+    }
+    // 조사 완료
+    s.explored[ms.body] = true;
+    fin.push(ms.id);
+    discover(s, ms.body);
+  }
+  s.missions = s.missions.filter((m) => !fin.includes(m.id));
+}
+
+function discover(s: SimState, body: string): void {
+  const b = s.world.bodies[body];
+  if (!b) return;
+  const r = rng(s.seed, '발견', body);
+  const found: string[] = [];
+  const keys = (['base', 'vol', 'rare', 'fis', 'n2'] as const).filter((k2) => b.grades[k2] !== '-');
+  if (r() < 0.1 && keys.length) {
+    const kk = keys[Math.floor(r() * keys.length)];
+    const order = ['-', 'E', 'D', 'C', 'B', 'A', 'S'] as const;
+    const i = Math.min(6, order.indexOf(b.grades[kk]) + 1);
+    b.grades[kk] = order[i];
+    found.push(`특이 광상(${kk} → ${order[i]})`);
+  }
+  if (!b.giant && b.au < s.world.snow && r() < 0.08) {
+    b.grades.vol = (['-', 'E', 'D', 'C', 'B', 'A', 'S'] as const)[Math.min(6, ['-', 'E', 'D', 'C', 'B', 'A', 'S'].indexOf(b.grades.vol) + 1)];
+    found.push('지하 얼음');
+  }
+  if (!b.giant && !b.type.startsWith('ice') && r() < 0.05) {
+    addMod(s, { source: 'discovery', target: { kind: 'upkeep', facility: body }, op: 'mul', value: 0.7, duration: 'permanent', label: `${b.name} 용암 동굴` });
+    found.push('용암 동굴');
+  }
+  if (r() < 0.05) {
+    b.tectonic = Math.max(0.05, b.tectonic * 2);
+    found.push('지각 불안정');
+  }
+  if (b.type === 'icemoonIn' && r() < 0.03) {
+    b.microbes = true;
+    found.push('얼음 아래 바다의 생명 흔적');
+  }
+  event(s, found.length ? 'discovery' : 'explore', `${b.name} 탐사 완료${found.length ? ` — 발견: ${found.join(', ')}` : ''}`, { ref: body });
+}
+
+export function clearCounters() {
+  baseCounter = 0;
+}

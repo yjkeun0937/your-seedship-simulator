@@ -1,0 +1,716 @@
+// 자동 운영자(10장): 규칙(해동·출생·재배치·관리력) + 유틸리티 점수(건설·탐사·도약).
+// 모든 결정은 이유와 추적(trace)을 남긴다(14-3).
+
+import { BASES, ENV, FAC, FLARE, LEAP, RES_IDS, RES_MASS, type BaseKind, type FacDef, type ResId } from './data';
+import {
+  bodySpaceUsed, capOf, event, extractCoef, facEff, facName, fmt, gestating, gravityOf, popSplit, resZero, solarFactor,
+  spaceFree, thawingCount,
+} from './model';
+import { startLeap, startThaw, startWombs } from './people';
+import { startBuild, startExplore, startNewBase, startRelocate, startSpace } from './sites';
+import { gravityBirthMult } from './data';
+import type { Base, Loc, SimState, TraceFactor } from './types';
+import type { SimBody } from './world';
+
+type Need = ResId | 'energy' | 'housing' | 'childcare' | 'medical' | 'drones' | 'androids' | 'observatory' | 'habitat' | 'wombs';
+
+const PRODUCERS: Record<Need, string[]> = {
+  food: ['greenhouse', 'hydro', 'openfarm', 'synth'],
+  vol: ['icemine'],
+  n2: ['n2col'],
+  base: ['mine'],
+  rare: ['raremine', 'plasma'],
+  fis: ['fismine'],
+  alloy: ['smelter'],
+  prop: ['propplant'],
+  fuel: ['fuelplant'],
+  ffuel: ['ffuelplant', 'he3col'],
+  goods: ['goodsplant'],
+  chip: ['chipfab'],
+  energy: ['solar', 'spacesolar', 'fission', 'fusion', 'swarm'],
+  housing: ['housing'],
+  childcare: ['childcare'],
+  medical: ['medical'],
+  drones: ['dronefab'],
+  androids: ['androidfab'],
+  observatory: ['observatory'],
+  habitat: [],
+  wombs: ['womb'],
+};
+
+const CAT_OF: Record<Need, keyof SimState['policy']> = {
+  food: 'welfare', goods: 'derived', housing: 'welfare', childcare: 'welfare', medical: 'welfare',
+  vol: 'basic', n2: 'basic', base: 'basic', rare: 'basic', fis: 'basic',
+  alloy: 'derived', prop: 'derived', fuel: 'derived', ffuel: 'derived', chip: 'derived',
+  energy: 'energy', drones: 'derived', androids: 'derived', observatory: 'project', habitat: 'project', wombs: 'welfare',
+};
+
+// ---------------------------------------------------------------- 설계 수요·공급
+
+interface Balance {
+  demand: Record<ResId, number>;
+  supply: Record<ResId, number>;
+  energyDemand: number;
+  energySupply: number;
+  surfaceEnergy: Record<string, number>;
+}
+
+function balance(s: SimState): Balance {
+  const demand = resZero();
+  const supply = resZero();
+  let energyDemand = 0;
+  let energySupply = 0;
+  const surfaceEnergy: Record<string, number> = {};
+  const fuelMonths: Partial<Record<ResId, number>> = {};
+  for (const r of ['fuel', 'ffuel'] as ResId[]) {
+    const use = s.lastFlow[r].use;
+    const prod = s.lastFlow[r].prod;
+    if (use > prod) fuelMonths[r] = s.stock[r] / Math.max(1e-6, use - prod);
+  }
+  const add = (base: Base, type: string, cap: number) => {
+    const d = FAC[type];
+    const eff = facEff(s, base, type);
+    for (const [r, v] of Object.entries(d.inputs ?? {}) as [ResId, number][]) {
+      if (type === 'dronefab' && s.op.wantDrones <= 0) continue;
+      if (type === 'androidfab' && s.op.wantAndroids <= 0) continue;
+      demand[r] += (v * cap) / eff;
+    }
+    for (const [r, v] of Object.entries(d.outputs ?? {}) as [ResId, number][]) supply[r] += v * cap * eff * extractCoef(s, base, d);
+    if (d.energy) energyDemand += (d.energy * cap) / eff;
+    if (d.energyOut) {
+      let e = d.energyOut * cap * eff * solarFactor(s, base, d);
+      let fr: ResId | undefined = d.inputs ? (Object.keys(d.inputs)[0] as ResId) : undefined;
+      if (type === 'shipreactor') {
+        e = s.world.era.reactorE * cap;
+        fr = s.world.era.reactorFuel;
+        demand[fr] += s.world.era.reactorFuel === 'fuel' ? (s.world.era.reactorE / 1000) * cap : 2 * cap;
+      }
+      // 연료가 2년 안에 바닥나고 공급이 없으면 발전량을 믿지 않는다
+      if (fr && (fuelMonths[fr] ?? Infinity) < 24) e *= 0.3;
+      energySupply += e;
+      if (base.loc === 'surface') surfaceEnergy[base.body] = (surfaceEnergy[base.body] ?? 0) + e;
+    }
+  };
+  for (const b of s.bases) {
+    energyDemand += BASES[b.kind].upkeepEnergy;
+    for (const f of Object.values(b.fac)) add(b, f.type, f.cap);
+  }
+  for (const st of s.sites) {
+    if ((st.kind === 'build' || st.kind === 'relocate') && st.fac) {
+      const b = s.bases.find((x) => x.id === st.base);
+      if (b) add(b, st.fac, st.cap);
+    }
+    for (const r of Object.keys(st.need) as ResId[]) demand[r] += Math.max(0, (st.need[r] ?? 0) - (st.got[r] ?? 0)) / 6;
+  }
+  energyDemand += s.drones + s.androids * 3;
+  if (s.tech.leap) energyDemand += s.tech.leap.to === 2 ? 5000 : 20000;
+  // 유지보수
+  for (const b of s.bases) for (const f of Object.values(b.fac)) {
+    const d = FAC[f.type];
+    const em = ENV[b.env];
+    demand.alloy += d.cost[1] * em.alloy * 0.003 * em.upkeep * f.cap;
+    demand.chip += d.cost[2] * em.chip * 0.003 * em.upkeep * f.cap;
+  }
+  demand.base += s.drones * 0.05 + s.androids * 0.2;
+  demand.chip += s.drones * 0.5 + s.androids * 3;
+  // 사람
+  const sp = popSplit(s);
+  const t = thawingCount(s);
+  demand.food += (sp.adults + t) * 100 + sp.children * 70 + sp.elders * 90;
+  demand.goods += ((sp.adults + t) * 100 + sp.children * 70 + sp.elders * 120) * 1.2;
+  demand.prop += s.transport.prop;
+  if (s.tech.leap) {
+    const L = LEAP[(s.tech.leap.to - 1) as 1 | 2];
+    for (const [r, v] of Object.entries(L.cost) as [ResId, number][]) demand[r] += v;
+  }
+  return { demand, supply, energyDemand, energySupply, surfaceEnergy };
+}
+
+// ---------------------------------------------------------------- 위치 후보
+
+interface Loc2 {
+  base?: Base;
+  body: string;
+  loc: Loc;
+  kind?: BaseKind; // 새 거점이면
+  env: keyof typeof ENV;
+}
+
+function allowed(def: FacDef, l: Loc2, s: SimState): boolean {
+  const body = s.world.bodies[l.body];
+  const kind = l.base?.kind ?? l.kind;
+  if (kind === 'swarm') return def.where === 'star';
+  if (def.where === 'star') return false;
+  if (kind === 'ship' && !['hydro', 'housing', 'childcare', 'medical', 'compute', 'amenity', 'womb'].includes(def.id)) return false;
+  if (kind === 'habitat' && !['housing', 'amenity', 'childcare', 'medical', 'education'].includes(def.id)) return false;
+  switch (def.where) {
+    case 'surface':
+      return l.loc === 'surface' && !!body && !body.giant && kind !== 'floatbase';
+    case 'greenhouse':
+      return l.loc === 'surface' && ['E1', 'E2', 'E3'].includes(l.env) && !body?.giant;
+    case 'open':
+      return l.loc === 'surface' && l.env === 'E1';
+    case 'space':
+      return l.loc === 'orbit';
+    case 'atmo':
+      return (l.loc === 'surface' && !!body?.atmoHarvest && !body.giant) || kind === 'floatbase';
+    case 'any':
+      return true;
+    default:
+      return false;
+  }
+}
+
+function candidateLocs(s: SimState): Loc2[] {
+  const out: Loc2[] = [];
+  for (const b of s.bases) out.push({ base: b, body: b.body, loc: b.loc, env: b.env });
+  const pending = new Set(s.sites.filter((x) => x.kind === 'newbase').map((x) => `${x.loc}:${x.body}`));
+  for (const body of Object.values(s.world.bodies)) {
+    if (!s.explored[body.id]) continue;
+    const has = (loc: Loc, kind?: BaseKind) => s.bases.some((b) => b.body === body.id && b.loc === loc && (!kind || b.kind === kind)) || pending.has(`${loc}:${body.id}`);
+    if (body.giant) {
+      if (s.tech.level >= 1 && !has('surface', 'floatbase')) out.push({ body: body.id, loc: 'surface', kind: 'floatbase', env: 'E8' });
+    } else if (body.type === 'belt') {
+      if (!has('orbit', 'deepbase')) out.push({ body: body.id, loc: 'orbit', kind: 'deepbase', env: 'E7' });
+    } else {
+      const kind: BaseKind = ['E1', 'E2', 'E3'].includes(body.env) ? 'settlement' : 'outpost';
+      if (!has('surface') && body.space - bodySpaceUsed(s, body.id) > 200) out.push({ body: body.id, loc: 'surface', kind, env: body.env });
+      const orbKind: BaseKind = body.type.startsWith('ast') ? 'deepbase' : 'station';
+      if (!has('orbit', orbKind) && !(body.id === s.world.home && false)) out.push({ body: body.id, loc: 'orbit', kind: orbKind, env: orbKind === 'deepbase' ? 'E7' : 'E6' });
+    }
+  }
+  if (s.tech.level >= 2 || s.bases.some((b) => b.kind === 'swarm')) {
+    if (!s.bases.some((b) => b.kind === 'swarm') && !pending.has('star:star')) out.push({ body: 'star', loc: 'star', kind: 'swarm', env: 'E7' });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- 수요 중심과 수송 비용
+
+interface Place { key: string; body: string; loc: Loc; sys: string }
+
+function placeOf(s: SimState, l: Loc2): Place {
+  if (l.loc === 'star') return { key: 'star', body: 'star', loc: 'star', sys: 'star' };
+  return { key: `${l.loc}:${l.body}`, body: l.body, loc: l.loc, sys: s.world.bodies[l.body]?.system ?? s.world.homeSystem };
+}
+
+function moveCost(s: SimState, a: Place, b: Place): number {
+  if (a.key === b.key) return 0;
+  const ca = s.world.cost[a.key] ?? { u: 0, d: 0 };
+  const cb = s.world.cost[b.key] ?? { u: 0, d: 0 };
+  if (a.body === b.body) return a.loc === 'surface' ? Math.max(0, ca.u - cb.u) : Math.max(0, cb.d - ca.d);
+  const t = a.sys === b.sys ? 0 : (s.world.transfer[a.sys] ?? 0) + (s.world.transfer[b.sys] ?? 0);
+  return ca.u + t + cb.d;
+}
+
+/** 자원별 '쓰는 곳'의 중심(가장 많이 쓰는 위치) */
+function demandCenters(s: SimState): Partial<Record<ResId, Place>> {
+  const w: Partial<Record<ResId, Map<string, { p: Place; v: number }>>> = {};
+  const add = (r: ResId, b: Base, v: number) => {
+    const m = (w[r] ??= new Map());
+    const p = placeOf(s, { body: b.body, loc: b.loc, env: b.env });
+    const cur = m.get(p.key) ?? { p, v: 0 };
+    cur.v += v;
+    m.set(p.key, cur);
+  };
+  for (const b of s.bases) {
+    for (const f of Object.values(b.fac)) for (const [r, v] of Object.entries(FAC[f.type].inputs ?? {}) as [ResId, number][]) add(r, b, v * f.cap);
+    if (b.residents > 0) {
+      add('food', b, b.residents * 100);
+      add('goods', b, b.residents * 100);
+    }
+  }
+  for (const st of s.sites) {
+    const b = s.bases.find((x) => x.id === st.base);
+    if (b) for (const [r, v] of Object.entries(st.need) as [ResId, number][]) add(r, b, (v ?? 0) / 6);
+  }
+  const out: Partial<Record<ResId, Place>> = {};
+  for (const [r, m] of Object.entries(w) as [ResId, Map<string, { p: Place; v: number }>][]) {
+    let best: { p: Place; v: number } | undefined;
+    for (const x of m.values()) if (!best || x.v > best.v) best = x;
+    if (best) out[r] = best.p;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- 점수
+
+/** 운영 비용 환산값: 상시 에너지 1 = 태양광 설비 약 0.2, 자원 1단위의 재료 가치 */
+const ENERGY_VALUE = 0.2;
+const RES_VALUE: Record<ResId, number> = { base: 0.05, vol: 0.05, rare: 0.5, fis: 1, n2: 0.1, alloy: 0.5, prop: 0.2, fuel: 2, ffuel: 5, goods: 0.005, chip: 0.2, food: 0.005 };
+
+interface Cand {
+  need: Need;
+  fac: string;
+  l: Loc2;
+  n: number;
+  outPer: number;
+  score: number;
+  factors: TraceFactor[];
+}
+
+function price(s: SimState, r: ResId, need: number): number {
+  const st = s.stock[r];
+  return 1 + 3 * Math.max(0, 1 - st / Math.max(1, need * 5));
+}
+
+function scoreCand(s: SimState, need: Need, fac: string, l: Loc2, gap: number, bal: Balance, centers: Partial<Record<ResId, Place>>): Cand | undefined {
+  const def = FAC[fac];
+  if (!allowed(def, l, s)) return undefined;
+  // 자리: 넓힐 수 없는 거점에 빈 자리가 없으면 제외
+  if (l.base && def.space > 0 && spaceFree(s, l.base) < def.space) {
+    const canGrow = l.base.kind !== 'ship' && l.base.kind !== 'swarm' && l.base.space + 100 <= l.base.maxSpace;
+    if (!canGrow) return undefined;
+  }
+  const fakeBase: Base = l.base ?? { id: '_', name: '', kind: l.kind ?? 'outpost', body: l.body, loc: l.loc, env: l.env, space: 1e9, maxSpace: 1e9, fac: {}, residents: 0, gravity: 0, createdM: s.m };
+  const eff = facEff(s, fakeBase, fac);
+  const body: SimBody | undefined = s.world.bodies[l.body];
+  const factors: TraceFactor[] = [{ name: '효율', value: eff.toFixed(2) }];
+  let outPer = 0;
+  let quality = 1;
+  if (need === 'energy') {
+    outPer = (def.energyOut ?? 0) * eff * solarFactor(s, fakeBase, def);
+    if (def.solar) factors.push({ name: '별빛 계수', value: solarFactor(s, fakeBase, def).toFixed(2) });
+    // 연료 공급 가능성
+    if (fac === 'fission') {
+      const ok = s.stock.fuel > 2000 || Object.values(s.world.bodies).some((b) => s.explored[b.id] && !b.giant && ['S', 'A', 'B', 'C'].includes(b.grades.fis));
+      if (!ok) return undefined;
+    }
+    if (fac === 'fusion') {
+      const ok = s.stock.ffuel > 200 || bal.supply.ffuel > 0 || s.tech.level >= 3;
+      if (!ok) return undefined;
+    }
+    if (l.loc === 'surface' && body && def.solar !== 'swarm') {
+      const used = bal.surfaceEnergy[l.body] ?? 0;
+      if (used + outPer > body.heatCap) return undefined;
+    }
+    // 플레어에 드러난 곳과 한 곳에 몰린 발전은 깎아 본다(분산)
+    const exposed = l.loc !== 'surface' || !body?.atmosphere;
+    if (exposed) {
+      const fl = FLARE[s.world.starType] ?? FLARE.G;
+      quality *= Math.max(0.5, 1 - fl.rate * fl.dmg * 0.8);
+      factors.push({ name: '플레어 노출', value: (fl.rate * fl.dmg).toFixed(2) });
+    }
+    const here = l.loc === 'surface' ? bal.surfaceEnergy[l.body] ?? 0 : 0;
+    if (bal.energySupply > 0 && here / bal.energySupply > 0.4) {
+      quality *= 0.6;
+      factors.push({ name: '발전 집중', value: `${Math.round((here / bal.energySupply) * 100)}%` });
+    }
+  } else if (need === 'housing') outPer = (def.housing ?? 0);
+  else if (need === 'childcare' || need === 'medical') {
+    outPer = (need === 'childcare' ? def.childcare : def.medical) ?? 0;
+    // 사람이 사는 곳에
+    const share = l.base ? l.base.residents / Math.max(1, s.bases.reduce((a, b) => a + b.residents, 0)) : 0;
+    quality = 0.2 + share;
+  }
+  else if (need === 'wombs') {
+    outPer = 4;
+    const g = l.base ? gravityOf(s, l.base) : l.loc === 'surface' ? body?.gravity ?? 0 : 0;
+    quality = gravityBirthMult(g) ** 8 * (l.base && l.base.residents > 0 ? 1 : 0.3);
+    factors.push({ name: '중력', value: g.toFixed(2) });
+  } else if (need === 'drones' || need === 'androids' || need === 'observatory') outPer = 1;
+  else {
+    outPer = (def.outputs?.[need as ResId] ?? 0) * eff * extractCoef(s, fakeBase, def);
+    if (def.extract) factors.push({ name: '채취 등급', value: body?.grades[def.extract as 'base'] ?? '-' });
+  }
+  if (outPer <= 0) return undefined;
+  // 비용
+  const em = ENV[l.env];
+  let cost = def.cost[0] * em.base * price(s, 'base', def.cost[0]) + def.cost[1] * em.alloy * price(s, 'alloy', def.cost[1]) + (def.cost[2] / 10) * em.chip * price(s, 'chip', def.cost[2]);
+  if (s.kits[fac] > 0) {
+    cost *= 0.1;
+    factors.push({ name: '꾸러미', value: s.kits[fac] });
+  }
+  // 수송: 산출을 사람·산업이 있는 곳까지(24개월)
+  const here = placeOf(s, l);
+  const sys = here.sys;
+  let trans = 0;
+  if (need !== 'energy' && need in RES_MASS) {
+    const ctr = centers[need as ResId];
+    if (ctr) trans += outPer * RES_MASS[need as ResId] * moveCost(s, here, ctr);
+  }
+  for (const [r, v] of Object.entries(def.inputs ?? {}) as [ResId, number][]) {
+    // 투입은 그 자원을 만드는 곳(없으면 수요 중심)에서 온다고 본다
+    const src = centers[r];
+    if (src) trans += (v / eff) * RES_MASS[r] * moveCost(s, src, here);
+  }
+  trans *= 24;
+  if (trans > 0) factors.push({ name: '수송(24개월)', value: fmt(trans) });
+  // 새 거점
+  let baseCost = 0;
+  if (!l.base && l.kind) {
+    const bd = BASES[l.kind];
+    const kitOk = s.kitBases.includes(l.kind) || (l.loc === 'surface' && l.body === s.world.home && s.kitBases.some((k) => k === 'settlement' || k === 'outpost'));
+    baseCost = (bd.cost[0] * em.base + bd.cost[1] * em.alloy + (bd.cost[2] / 10) * em.chip) * (kitOk ? 0.1 : 1);
+    const crewDv = (s.world.systems[sys]?.dvHub ?? 0) + (body?.dv[1] ?? 0);
+    baseCost += 20 * crewDv;
+    factors.push({ name: `새 ${bd.name}`, value: fmt(baseCost) });
+  }
+  // 거주·생육 품질
+  if (need === 'housing') {
+    const g = l.base ? gravityOf(s, l.base) : l.kind === 'habitat' ? 1 : l.loc === 'surface' ? body?.gravity ?? 0 : 0;
+    quality = 1 / (ENV[l.env].live) * (g > 0.3 ? 1.2 : 0.9) * (l.base?.kind === 'ship' ? 0.6 : 1);
+    factors.push({ name: '거주 품질', value: quality.toFixed(2) });
+  }
+  // 운영 비용(24개월): 에너지와 투입 자원
+  let opCost = 0;
+  if (def.energy) opCost += (def.energy / eff) * ENERGY_VALUE;
+  for (const [r, v] of Object.entries(def.inputs ?? {}) as [ResId, number][]) opCost += (v / eff) * RES_VALUE[r] * 24;
+  if (opCost > 0) factors.push({ name: '운영(24개월)', value: fmt(opCost) });
+  const n = Math.max(1, Math.min(Math.ceil(gap / outPer), Math.max(2, Math.ceil((l.base?.fac[fac]?.cap ?? 0) * 0.5) + 2)));
+  const total = (cost + trans + opCost) * n + baseCost;
+  const score = ((outPer * n * quality) / Math.max(1, total)) * 100;
+  return { need, fac, l, n, outPer, score, factors };
+}
+
+// ---------------------------------------------------------------- 메인
+
+export function operate(s: SimState): void {
+  const so = s.society;
+  const ax = so.axes;
+  // 방침(10-2)
+  const raw = {
+    welfare: 0.25 + (1 - ax.expand) * 0.15,
+    basic: 0.2,
+    derived: 0.2,
+    energy: 0.15,
+    expand: 0.1 + ax.expand * 0.15,
+    project: 0.05 + ax.expand * 0.1,
+  };
+  const tot = Object.values(raw).reduce((a, b) => a + b, 0);
+  for (const k of Object.keys(raw) as (keyof typeof raw)[]) s.policy[k] = raw[k] / tot;
+  const caution = 0.5 + 0.5 * ax.risk;
+  const margin = 0.4 - 0.3 * ax.risk;
+
+  const crisis = s.op.energyCut > 0 || s.op.upkeepShort > 0 || s.shortage.food > 0.02;
+  s.op.crisis = crisis;
+  s.op.crisisMonths = crisis ? s.op.crisisMonths + 1 : 0;
+  if (crisis && s.op.crisisMonths === 1) event(s, 'alert', `위기: ${[s.op.energyCut > 0 ? `전력 부족 ${fmt(s.op.energyCut)}` : '', s.op.upkeepShort > 0 ? `유지보수 부족 ${s.op.upkeepShort}곳` : '', s.shortage.food > 0.02 ? `식량 부족 ${Math.round(s.shortage.food * 100)}%` : ''].filter(Boolean).join(', ')} — 긴급하지 않은 공사를 멈춘다`);
+  // 위기가 6개월 넘게 이어지면 긴급하지 않은 공사를 취소하고 자재를 돌려받는다(80%)
+  if (s.op.crisisMonths >= 6) {
+    const cancel = s.sites.filter((x) => (x.pri ?? 1) < 3 && x.phase === 'gather' && x.kind !== 'newbase' && !x.kit);
+    for (const st of cancel) for (const r of Object.keys(st.got) as ResId[]) s.stock[r] += (st.got[r] ?? 0) * 0.8;
+    if (cancel.length) {
+      s.sites = s.sites.filter((x) => !cancel.includes(x));
+      s.decisions.push({ m: s.m, what: `공사 ${cancel.length}곳 취소(자재 80% 회수)`, why: `위기 ${s.op.crisisMonths}개월째` });
+    }
+  }
+  const bal = balance(s);
+  const sp = popSplit(s);
+  const thaw = thawingCount(s);
+  const gest = gestating(s);
+  const housingCap = s.bases.reduce((a, b) => a + (b.fac.housing?.cap ?? 0) * 20, 0) + s.sites.reduce((a, x) => a + (x.fac === 'housing' ? x.cap * 20 : 0), 0);
+  const ccCap = s.bases.reduce((a, b) => a + (b.fac.childcare?.cap ?? 0) * 20, 0) + s.sites.reduce((a, x) => a + (x.fac === 'childcare' ? x.cap * 20 : 0), 0);
+  const people = sp.awake + thaw;
+
+  // ---- 해동(11-2)
+  if (s.people.dormant > 0) {
+    const houseSlack = s.bases.reduce((a, b) => a + (b.fac.housing ? b.fac.housing.cap * 20 * b.fac.housing.active : 0), 0) - people;
+    const foodSlack = (bal.supply.food - bal.demand.food + (s.stock.food - people * 600) / 24) / 100;
+    const goodsSlack = (bal.supply.goods - bal.demand.goods + (s.stock.goods - people * 600) / 24) / 100;
+    const n = Math.floor(Math.max(0, Math.min(houseSlack, foodSlack, goodsSlack) * caution));
+    const k = Math.min(s.people.dormant, n, s.world.era.thawLimit);
+    if (k >= 1) {
+      startThaw(s, k, s.modifiers.some((m) => m.id === 'md-em'));
+      event(s, 'thaw', `${k}명 해동 시작(남은 동면 ${s.people.dormant})`, {
+        trace: { factors: [{ name: '주거 여유', value: Math.round(houseSlack) }, { name: '식량 여유', value: Math.round(foodSlack) }, { name: '소비재 여유', value: Math.round(goodsSlack) }, { name: '신중도', value: caution.toFixed(2) }, { name: '처리 한도', value: s.world.era.thawLimit }] },
+      });
+    }
+  }
+
+  // ---- 인공자궁(11-3)과 재배치(11-4)
+  const womBases = s.bases.filter((b) => (b.fac.womb?.cap ?? 0) > 0);
+  if (s.people.dormant <= 0 && s.people.embryos.earth + s.people.embryos.local > 0) {
+    const natural10 = ((sp.women * 2.2) / 25 / 12) * 10;
+    const childSlack = Math.min(
+      ccCap - sp.children - gest - natural10,
+      (s.bases.reduce((a, b) => a + (b.fac.housing?.cap ?? 0) * 20, 0) - people - gest) ,
+      (bal.supply.food - bal.demand.food) / 70,
+      (bal.supply.goods - bal.demand.goods + s.stock.goods / 60) / 70,
+    );
+    let want = Math.floor(Math.max(0, childSlack) * caution);
+    for (const b of womBases) {
+      const free = Math.floor(b.fac.womb!.cap * 4 - s.gest.filter((g) => g.base === b.id).reduce((a, g) => a + g.n, 0));
+      const n = Math.min(free, want);
+      if (n >= 1) {
+        startWombs(s, b.id, n);
+        want -= n;
+        s.decisions.push({ m: s.m, what: `인공자궁 ${n}기 가동(${b.name})`, why: `아동 여유 ${Math.round(childSlack)}, 신중도 ${caution.toFixed(2)}, 중력 ${gravityOf(s, b).toFixed(2)}G` });
+      }
+    }
+  }
+  if (womBases.length && !s.sites.some((x) => x.kind === 'relocate' && x.fac === 'womb')) {
+    for (const from of womBases) {
+      const gNow = gravityOf(s, from);
+      const pNow = gravityBirthMult(gNow);
+      const targets = s.bases.filter((b) => b !== from && (b.fac.childcare?.cap ?? 0) > 0 && gravityBirthMult(gravityOf(s, b)) > pNow + 0.01 && spaceFree(s, b) >= 100);
+      if (!targets.length) continue;
+      const to = targets.sort((a, b) => gravityBirthMult(gravityOf(s, b)) - gravityBirthMult(gravityOf(s, a)))[0];
+      const pTo = gravityBirthMult(gravityOf(s, to));
+      const devices = from.fac.womb!.cap * 4;
+      const busy = s.gest.filter((g) => g.base === from.id).reduce((a, g) => a + g.n, 0);
+      const freeUnits = Math.floor((devices - busy) / 4);
+      const moveUnits = Math.max(1, Math.min(freeUnits, Math.ceil(from.fac.womb!.cap / 2)));
+      if (freeUnits < 1) continue;
+      const em = s.modifiers.some((m) => m.id === 'md-em') ? 2 : 1;
+      const gain = (pTo - pNow) * moveUnits * 4 * 12 * em;
+      const months = 4;
+      const loss = (moveUnits * 4 * months) / 10 * (s.people.dormant > 0 ? 0 : 1);
+      if (gain > loss) {
+        const st = startRelocate(s, from, to, 'womb', moveUnits, `중력 ${gNow.toFixed(2)}→${gravityOf(s, to).toFixed(2)}G, 출산 확률 ${pNow}→${pTo}`);
+        if (st) {
+          s.decisions.push({ m: s.m, what: `인공자궁 ${moveUnits * 4}대 이전: ${from.name} → ${to.name}`, why: st.reason, trace: { factors: [{ name: '이득(10년 출생)', value: gain.toFixed(1) }, { name: '이전 손실', value: loss.toFixed(1) }, { name: '긴급 가중', value: em }] } });
+          break;
+        }
+      }
+    }
+  }
+
+  // ---- 관리력 요구(드론·안드로이드)
+  let firstShort = 0;
+  let upperShort = 0;
+  for (const b of s.bases) for (const f of Object.values(b.fac)) {
+    if (f.limit !== 'labor') continue;
+    const d = FAC[f.type];
+    const miss = d.labor * f.cap * (1 - f.active);
+    if (d.job === 1) firstShort += miss;
+    else upperShort += miss;
+  }
+  for (const st of s.sites) if (st.phase === 'build' && st.laborGot < 1) firstShort += st.labor * (1 - st.laborGot);
+  const supCap = (Object.values(s.aiBase).reduce((a, b) => a + b, 0) + capOf(s, 'medical') * 0 + sp.adults * 0.3) * s.world.era.droneSpan;
+  // 기계의 첨단 부품 유지비는 칩 생산(또는 비축)의 60%까지만 쓴다
+  const otherChip = bal.demand.chip - s.drones * 0.5 - s.androids * 3;
+  const chipForMachines = Math.max(bal.supply.chip * 0.6, s.stock.chip / 120) - Math.max(0, otherChip - bal.supply.chip * 0.4);
+  const chipCapDrones = Math.max(0, chipForMachines - s.androids * 3) / 0.5;
+  const chipOk = s.drones < chipCapDrones;
+  if (firstShort > 0 && chipOk && s.drones < supCap) s.op.wantDrones = Math.min(firstShort / 4 + 5, supCap - s.drones, chipCapDrones - s.drones);
+  else if (s.op.wantDrones > 0 && !chipOk) s.op.wantDrones = 0;
+  if (upperShort > 0 && s.androids * 3 < chipForMachines * 0.3 && (s.tech.level >= 2 || ax.ai > 0.6)) s.op.wantAndroids = Math.min(upperShort / 4 + 1, 20);
+
+  // ---- 필요 목록
+  const needs: { need: Need; gap: number; urgency: number; why: string }[] = [];
+  const pushNeed = (need: Need, gap: number, urgency: number, why: string) => {
+    if (gap > 0) needs.push({ need, gap, urgency, why });
+  };
+  for (const [r, v] of Object.entries(s.op.blocked) as [ResId, number][]) bal.demand[r] += (v ?? 0) / 12;
+  s.op.blocked = {};
+  for (const r of RES_IDS) {
+    const dem = bal.demand[r];
+    if (dem <= 0) continue;
+    const sup = bal.supply[r];
+    const gap = dem * (1 + margin) - sup;
+    const months = s.stock[r] / dem;
+    let urg = months < 3 ? 3 : months < 12 ? 2 : months < 36 ? 1 : 0.3;
+    // 사슬의 핵심 자원(연료·칩·합금)은 공급이 수요보다 적으면 더 일찍 서두른다
+    if (['fuel', 'ffuel', 'chip', 'alloy'].includes(r) && sup < dem) urg = Math.max(urg, months < 24 ? 3 : months < 60 ? 2 : 1);
+    if ((r === 'chip' || r === 'alloy') && s.op.upkeepShort > 0) urg = 3;
+    if (r === 'food' && s.shortage.food > 0.02) urg = 3;
+    pushNeed(r, gap, urg, `수요 ${fmt(dem)}/월, 공급 ${fmt(sup)}/월, 비축 ${months.toFixed(1)}개월`);
+  }
+  {
+    const gap = bal.energyDemand * (1 + margin) - bal.energySupply;
+    const cutGap = s.op.energyCut * (1 + margin);
+    pushNeed('energy', Math.max(gap, cutGap), s.op.energyCut > 0 ? 3 : 1.5, `수요 ${fmt(bal.energyDemand)}, 공급 ${fmt(bal.energySupply)}${s.op.energyCut > 0 ? `, 정전 ${fmt(s.op.energyCut)}` : ''}`);
+  }
+  const soonThaw = Math.min(s.people.dormant, s.world.era.thawLimit * 6);
+  const births10 = ((sp.women * 2.2) / 25 / 12) * 10;
+  const wombSoon = s.people.dormant <= 0 ? Math.min(s.bases.reduce((a, b) => a + (b.fac.womb?.cap ?? 0) * 4, 0), s.people.embryos.earth + s.people.embryos.local) * 0.5 : 0;
+  pushNeed('housing', (people + soonThaw + gest + births10 + wombSoon) * 1.05 - housingCap, s.shortage.housing > 0 ? 3 : 1.5, `사람 ${Math.round(people)}, 곧 해동 ${soonThaw}, 정원 ${housingCap}`);
+  pushNeed('childcare', sp.children + gest + births10 + wombSoon - ccCap, s.shortage.childcare > 0 ? 3 : 1.5, `아동 ${Math.round(sp.children)}, 태아 ${gest}, 정원 ${ccCap}`);
+  if (people > 200) pushNeed('medical', people - capOf(s, 'medical') - s.sites.filter((x) => x.fac === 'medical').length * 500, 0.8, `인구 ${Math.round(people)}`);
+  if ((s.op.wantDrones > 0 || firstShort > 20) && !s.bases.some((b) => b.fac.dronefab) && !s.sites.some((x) => x.fac === 'dronefab')) pushNeed('drones', 1, 2, `1차 관리력 부족 ${Math.round(firstShort)}`);
+  if (s.op.wantAndroids > 0 && !s.bases.some((b) => b.fac.androidfab) && !s.sites.some((x) => x.fac === 'androidfab')) pushNeed('androids', 1, 1.5, `2·3차 관리력 부족 ${Math.round(upperShort)}`);
+  if (s.world.era.year !== 2050 && s.people.dormant <= 0) {
+    const devices = s.bases.reduce((a, b) => a + (b.fac.womb?.cap ?? 0) * 4, 0) + s.sites.reduce((a, x) => a + (x.fac === 'womb' ? x.cap * 4 : 0), 0);
+    const emb = s.people.embryos.earth + s.people.embryos.local;
+    const target = Math.min(emb / 60, 20 + people * 0.02 * (0.5 + ax.expand));
+    pushNeed('wombs', target - devices, 0.8, `장치 ${devices}대, 목표 ${Math.round(target)}대, 배아 ${emb}`);
+  }
+  if (people > 300 && !s.bases.some((b) => b.fac.observatory) && !s.sites.some((x) => x.fac === 'observatory')) pushNeed('observatory', 1, 0.6, '인구 300 이상, 탐지망 없음');
+
+  // ---- 건설 예산
+  const outstanding = resZero();
+  for (const st of s.sites) for (const r of Object.keys(st.need) as ResId[]) outstanding[r] += Math.max(0, (st.need[r] ?? 0) - (st.got[r] ?? 0));
+  const siteLabor = s.sites.filter((x) => x.kind !== 'newbase').reduce((a, x) => a + x.labor, 0);
+  const spare = s.laborUse.humanAvail + Math.min(s.laborUse.droneAvail, (Object.values(s.aiBase).reduce((a, b) => a + b, 0) + s.laborUse.humanAvail) * s.world.era.droneSpan) * 4 + s.laborUse.androidAvail * 4;
+  let laborBudget = spare + s.sites.reduce((a, x) => a + (x.phase === 'build' ? x.labor * x.laborGot : 0), 0) - siteLabor * 0.5;
+  let started = 0;
+  const gathering = s.sites.filter((x) => x.phase === 'gather').length;
+  const maxGather = 3 + Math.floor(s.bases.length / 2);
+  const maxStarts = 3 + Math.floor(Math.max(0, laborBudget) / 60);
+  const locs = candidateLocs(s);
+  const centers = demandCenters(s);
+
+  const tryPlace = (bestIn: Cand, cands: Cand[], nd: { need: Need; urgency: number; why: string }): 'ok' | 'next' | 'stop' => {
+    let best = bestIn;
+    const def = FAC[best.fac];
+    const why = `${nd.why} → ${facName(best.fac)} ×${best.n}`;
+    const trace = {
+      factors: [
+        ...best.factors,
+        { name: '대안', value: cands.filter((c) => c !== best).slice(0, 2).map((c) => `${facName(c.fac)}@${c.l.base?.name ?? c.l.body}(${c.score.toFixed(2)})`).join(', ') || '없음' },
+        { name: '방침 가중', value: s.policy[CAT_OF[nd.need]].toFixed(2) },
+        { name: '긴급도', value: nd.urgency },
+      ],
+      final: best.score,
+    };
+    const env = ENV[best.l.env];
+    const per = { base: def.cost[0] * env.base, alloy: def.cost[1] * env.alloy, chip: def.cost[2] * env.chip };
+    const freeNow = (r: ResId) => s.stock[r] - outstanding[r] - 3 * Math.max(0, s.lastFlow[r].use - s.lastFlow[r].prod);
+    // 한 번에 다 살 수 없으면 살 수 있는 만큼만(최소 1)
+    let nAff = best.n;
+    for (const r of ['base', 'alloy', 'chip'] as const) if (per[r] > 0) nAff = Math.min(nAff, Math.floor(Math.max(0, freeNow(r) * 0.6) / per[r]));
+    if (nAff < best.n) {
+      for (const r of ['base', 'alloy', 'chip'] as const) {
+        const short = per[r] * best.n - Math.max(0, freeNow(r));
+        if (short > 0) s.op.blocked[r] = Math.max(s.op.blocked[r] ?? 0, short);
+      }
+      if (nAff >= 1 && best.l.base) best = { ...best, n: nAff };
+    }
+    const need = { base: per.base * best.n, alloy: per.alloy * best.n, chip: per.chip * best.n };
+    if (!best.l.base && best.l.kind) {
+      const kitOk = s.kitBases.includes(best.l.kind) || (best.l.loc === 'surface' && best.l.body === s.world.home && s.kitBases.some((k) => k === 'settlement' || k === 'outpost'));
+      if (!kitOk) {
+        const bd = BASES[best.l.kind];
+        need.base += bd.cost[0] * env.base;
+        need.alloy += bd.cost[1] * env.alloy;
+        need.chip += bd.cost[2] * env.chip;
+      }
+    }
+    const kit = (s.kits[best.fac] ?? 0) > 0;
+    // 약속 가능한 자재 = 비축 + 3개월 생산 − 3개월 소비 − 이미 약속한 site 자재
+    const free = (r: ResId) => s.stock[r] - outstanding[r] - 3 * Math.max(0, s.lastFlow[r].use - s.lastFlow[r].prod);
+    const affordable = kit || (Object.entries(need) as [ResId, number][]).every(([r, v]) => v <= 0 || free(r) >= v);
+    const urgentOk = (Object.entries(need) as [ResId, number][]).every(([r, v]) => v <= 0 || s.stock[r] - outstanding[r] >= v * 0.5);
+    if (!affordable && !(nd.urgency >= 3 && urgentOk)) return 'stop';
+    if (!kit && gathering >= maxGather && nd.urgency < 3) return 'stop';
+    if (!best.l.base) {
+      if (!best.l.kind || newBodies.has(`${best.l.loc}:${best.l.body}`)) return 'next';
+      newBodies.add(`${best.l.loc}:${best.l.body}`);
+      const st = startNewBase(s, best.l.body, best.l.loc, best.l.kind, `${facName(best.fac)}를 지을 곳(${nd.need})`, { h: s.laborUse.humanAvail * 0.5, d: s.laborUse.droneAvail * 0.5, a: s.laborUse.androidAvail * 0.5 });
+      if (!st) return 'next';
+      st.intent = { fac: best.fac, n: Math.max(1, Math.min(best.n, Math.floor((BASES[best.l.kind].space - 50) / Math.max(1, def.space || 1)))), pri: nd.urgency };
+      st.pri = nd.urgency;
+      started++;
+      s.decisions.push({ m: s.m, what: `새 거점 착수: ${s.world.bodies[best.l.body]?.name ?? best.l.body} ${BASES[best.l.kind].name}`, why, score: best.score, trace });
+      return 'ok';
+    }
+    const base = best.l.base;
+    const room = Math.floor(spaceFree(s, base) / Math.max(1, def.space || 1));
+    let n = best.n;
+    if (def.space > 0 && room < n) {
+      if (!s.sites.some((x) => x.kind === 'space' && x.base === base.id)) {
+        const st = startSpace(s, base, Math.max(500, (n - room) * def.space * 1.5), `${facName(best.fac)} 자리 부족`);
+        if (st) {
+          st.pri = nd.urgency;
+          started++;
+          s.decisions.push({ m: s.m, what: `${base.name} 공간 확장 +${Math.round(st.cap)}`, why: `${facName(best.fac)} ${n} 필요, 빈 자리 ${room}` });
+        }
+      }
+      n = room;
+    }
+    if (n < 1) return 'next';
+    const labor = Math.max(2, Math.round((def.cost[0] + def.cost[1] + def.cost[2] / 10) / 40)) * n;
+    if (labor > laborBudget && nd.urgency < 3 && started > 0) return 'stop';
+    const st = startBuild(s, base, best.fac, n, why);
+    if (!st) return 'next';
+    st.pri = nd.urgency + (best.fac === 'chipfab' || best.fac === 'smelter' ? 1 : 0);
+    started++;
+    laborBudget -= labor;
+    for (const r of Object.keys(st.need) as ResId[]) outstanding[r] += (st.need[r] ?? 0) - (st.got[r] ?? 0);
+    s.decisions.push({ m: s.m, what: `${base.name}: ${facName(best.fac)} +${n} 착공`, why: st.reason, score: best.score, trace });
+    return 'ok';
+  };
+
+  // 긴급도가 먼저, 같으면 방침 가중. 정전 중에는 에너지가 맨 앞
+  needs.sort((a, b) => (b.need === 'energy' && s.op.energyCut > 0 ? 1 : 0) - (a.need === 'energy' && s.op.energyCut > 0 ? 1 : 0) || b.urgency - a.urgency || s.policy[CAT_OF[b.need]] - s.policy[CAT_OF[a.need]]);
+  const unmet: Need[] = [];
+  const newBodies = new Set<string>();
+  for (const nd of needs) {
+    if (started >= maxStarts) break;
+    if (crisis && nd.urgency < 3) continue;
+    if (s.sites.some((x) => x.fac && PRODUCERS[nd.need].includes(x.fac) && x.startM === s.m)) continue;
+    const cands: Cand[] = [];
+    for (const fac of PRODUCERS[nd.need]) {
+      const def = FAC[fac];
+      if (def.manual) continue;
+      if (fac === 'swarm' && !s.bases.some((b) => b.kind === 'swarm')) {
+        const near = Object.entries(bal.surfaceEnergy).some(([b, e]) => e > (s.world.bodies[b]?.heatCap ?? Infinity) * 0.7);
+        if (!near) continue;
+      }
+      for (const l of locs) {
+        const c = scoreCand(s, nd.need, fac, l, nd.gap, bal, centers);
+        if (c) cands.push(c);
+      }
+    }
+    if (!cands.length) {
+      unmet.push(nd.need);
+      continue;
+    }
+    cands.sort((a, b) => b.score - a.score);
+    let placed = false;
+    for (const best of cands.slice(0, 4)) {
+      const r = tryPlace(best, cands, nd);
+      if (r === 'ok') {
+        placed = true;
+        break;
+      }
+      if (r === 'stop') break;
+    }
+    if (!placed) unmet.push(nd.need);
+  }
+
+  // ---- 공간이 찬 거점(85% 이상) 미리 넓히기
+  for (const b of s.bases) {
+    if (b.kind === 'ship' || b.kind === 'swarm' || started >= maxStarts) continue;
+    if (crisis) break;
+    if (spaceFree(s, b) / b.space < 0.15 && !s.sites.some((x) => x.kind === 'space' && x.base === b.id)) {
+      const st = startSpace(s, b, Math.max(300, b.space * 0.5), '공간 85% 사용');
+      if (st) {
+        st.pri = 2;
+        started++;
+        s.decisions.push({ m: s.m, what: `${b.name} 공간 확장 +${Math.round(st.cap)}`, why: '공간 85% 이상 사용' });
+      }
+    }
+  }
+
+  // ---- 탐사(12-4)
+  const maxMissions = 1 + Math.floor(s.drones / 400);
+  if (s.m >= 3 && s.missions.length < maxMissions && s.m - s.op.lastExploreM >= 3) {
+    const wantRes = new Set<string>([...unmet, ...needs.filter((x) => x.urgency >= 1).map((x) => x.need)]);
+    let best: { id: string; v: number } | undefined;
+    for (const b of Object.values(s.world.bodies)) {
+      if (s.explored[b.id] || s.missions.some((m) => m.body === b.id)) continue;
+      let v = 0;
+      for (const k of ['base', 'vol', 'rare', 'fis', 'n2'] as const) {
+        const g = { S: 1.5, A: 1.2, B: 1, C: 0.6, D: 0.3, E: 0.1, '-': 0 }[b.grades[k]];
+        v += g * (wantRes.has(k) ? 1.5 : 0.4);
+      }
+      if (b.giant) v += (b.grades.he3 === 'A' ? 1 : 0.4) * (s.tech.level >= 3 ? 1 : 0.3);
+      if (['mask', 'ocean', 'pressure'].includes(b.type)) v += 1;
+      const months = s.world.systems[b.system]?.monthsHub ?? 1;
+      v /= 1 + months / 12;
+      if (!best || v > best.v) best = { id: b.id, v };
+    }
+    if (best && best.v > 0.3 && startExplore(s, best.id, `탐사 가치 ${best.v.toFixed(2)}`)) {
+      s.op.lastExploreM = s.m;
+      s.decisions.push({ m: s.m, what: `탐사 미션: ${s.world.bodies[best.id].name}`, why: `가치 ${best.v.toFixed(2)}(필요 자원: ${[...wantRes].join(', ') || '없음'})` });
+    }
+  }
+
+  // ---- 기술 도약(8-11)
+  if (s.tech.level < 3 && !s.tech.leap) {
+    const L = LEAP[s.tech.level as 1 | 2];
+    const okAlloy = bal.supply.alloy - bal.demand.alloy >= (L.cost.alloy ?? 0) * 1.5;
+    const okChip = bal.supply.chip - bal.demand.chip >= (L.cost.chip ?? 0) * 1.5;
+    const okE = bal.energySupply - bal.energyDemand >= L.energy * 1.5;
+    const factor = s.policy.project > 0.12 ? 1.2 : 1.5;
+    void factor;
+    s.op.surplusMonths.alloy = okAlloy && okChip && okE ? (s.op.surplusMonths.alloy ?? 0) + 1 : 0;
+    if ((s.op.surplusMonths.alloy ?? 0) >= 12 && s.stock.alloy >= (L.cost.alloy ?? 0) * 6 && s.stock.chip >= (L.cost.chip ?? 0) * 6) {
+      startLeap(s, `잉여 12개월(합금·첨단·에너지 ≥ 월 소모 ×1.5), 비축 6개월분`);
+      s.decisions.push({ m: s.m, what: `기술 도약 시작 T${s.tech.level}→T${s.tech.level + 1}`, why: '잉여 조건 충족' });
+    }
+  }
+  if (s.decisions.length > 4000) s.decisions.splice(0, s.decisions.length - 4000);
+}

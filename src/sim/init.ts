@@ -1,0 +1,122 @@
+// 시작 상태(16-2). 개척선 거점, 시설 꾸러미, 비축, 사람, 사회.
+
+import { keironSystem, generateSystem, type SystemSpec } from '../engine/starsystem';
+import { RES_IDS, type BaseKind, type EraYear, type ResId } from './data';
+import { resZero } from './model';
+import { rng, between } from './rng';
+import type { Base, Facility, SimState } from './types';
+import { buildWorld } from './world';
+
+export interface SimOptions {
+  seed: number;
+  year: EraYear;
+  /** 'keiron' 또는 무작위 항성계 시드 */
+  system: 'keiron' | number;
+  /** 긴급 출발 준비 기간 */
+  emergency?: 1 | 3 | 5;
+}
+
+const fac = (type: string, cap: number): Facility => ({ type, cap, active: 1, labor: { h: 0, d: 0, a: 0, ai: 0 } });
+
+export function initState(opt: SimOptions): SimState {
+  const spec: SystemSpec = opt.system === 'keiron' ? keironSystem() : generateSystem(opt.system);
+  const world = buildWorld(spec, opt.year);
+  const era = world.era;
+  const r = rng(opt.seed, 'init');
+  const em = opt.emergency;
+  const emSurv = em === 1 ? 0.8 : em === 3 ? 0.88 : em === 5 ? 0.94 : 1;
+  const emEmb = em === 1 ? 0.4 : em === 3 ? 0.6 : em === 5 ? 0.8 : 1;
+  const emKit = em === 1 ? 0.6 : em === 3 ? 0.75 : em === 5 ? 0.9 : 1;
+
+  const survivors = Math.round(era.dormant * era.dormantSurvival * emSurv);
+  const awake = Math.min(survivors, era.shipHousing * 20);
+
+  const ship: Base = {
+    id: 'ship', name: '개척선', kind: 'ship', body: world.home, loc: 'orbit', env: 'E6',
+    space: era.shipSpace, maxSpace: era.shipSpace, residents: awake, gravity: era.shipSpinG, createdM: 0,
+    fac: {
+      shipreactor: fac('shipreactor', 2),
+      housing: fac('housing', era.shipHousing),
+      hydro: fac('hydro', era.shipHydro),
+      womb: fac('womb', era.wombs / 4),
+    },
+  };
+
+  const cohorts = new Array(120).fill(0);
+  for (let i = 0; i < awake; i++) {
+    const age = Math.round(r() < 0.7 ? between(r, 25, 45) : between(r, 18, 60));
+    cohorts[age] += 1;
+  }
+
+  const stock = resZero();
+  for (const [k, v] of Object.entries(era.stock)) stock[k as ResId] = (v ?? 0) * emKit;
+  stock.food = awake * 100 * era.foodMonths * emKit;
+  stock.goods = awake * 100 * era.goodsMonths * emKit;
+  stock.vol = 2000 * emKit;
+  stock.n2 = 500 * emKit;
+  stock.base = 500 * emKit;
+  const baseCap = { ...stock };
+  for (const k of RES_IDS) baseCap[k] = Math.max(baseCap[k], 100);
+
+  const kits: Record<string, number> = {};
+  for (const [k, v] of Object.entries(era.kit)) kits[k] = Math.round(v * emKit);
+  const kitBases: BaseKind[] = [...era.kitBases];
+
+  const ax = () => Math.min(0.85, Math.max(0.15, 0.5 + between(r, -0.2, 0.2)));
+  const s: SimState = {
+    seed: opt.seed,
+    world,
+    m: 0,
+    stock,
+    cap: { ...baseCap },
+    baseCap,
+    energyStored: 0,
+    bases: [ship],
+    sites: [],
+    missions: [],
+    gest: [],
+    people: {
+      cohorts,
+      dormant: survivors - awake,
+      thawing: [],
+      embryos: { earth: Math.round(era.embryos * emEmb), local: 0 },
+      vital: { born: 0, bornWomb: 0, birthFail: 0, deaths: 0, deathsAging: 0, deathsFamine: 0, deathsAccident: 0, podLoss: 0, thawed: awake },
+    },
+    drones: era.drones,
+    androids: era.androids,
+    aiBase: { [world.homeSystem]: era.ai },
+    society: {
+      morale: em ? 0.55 : 0.65,
+      cohesion: em ? 0.9 : 0.75,
+      legitimacy: em ? 0.5 : 0.7,
+      axes: { expand: ax(), risk: ax(), consensus: ax(), ai: ax() },
+      polarization: 0.15,
+    },
+    tech: { level: era.level },
+    modifiers: [],
+    explored: { [world.home]: true },
+    policy: { welfare: 0.25, basic: 0.2, derived: 0.2, energy: 0.15, expand: 0.15, project: 0.05 },
+    flow: Object.fromEntries(RES_IDS.map((k) => [k, { prod: 0, use: 0 }])) as SimState['flow'],
+    lastFlow: Object.fromEntries(RES_IDS.map((k) => [k, { prod: 0, use: 0 }])) as SimState['flow'],
+    energy: { prod: 0, use: 0 },
+    laborUse: { human: 0, drone: 0, android: 0, ai: 0, idle: 0, humanAvail: awake, droneAvail: era.drones, androidAvail: era.androids },
+    transport: { prop: 0, short: 0 },
+    shortage: { food: 0, goods: 0, housing: 0, childcare: 0 },
+    events: [],
+    decisions: [],
+    monthEvents: [],
+    vitalMonth: [0, 0, 0, 0],
+    nextId: 1,
+    op: { surplusMonths: {}, lastExploreM: -99, thawPlan: 0, wantDrones: 0, wantAndroids: 0, transportPenalty: 0, droneIdle: 0, energyCut: 0, upkeepShort: 0, crisisMonths: 0, crisis: false, blocked: {} },
+    kits,
+    kitBases,
+    earth: { silentUntil: -1, frontier: 0, universal: 1 },
+  };
+  if (em) {
+    s.modifiers.push({
+      id: 'md-em', source: 'era', target: { kind: 'efficiency' }, op: 'mul', value: em === 1 ? 0.9 : em === 3 ? 0.95 : 0.97,
+      duration: 'permanent', label: `긴급 출발(준비 ${em}년)`, startM: 0,
+    });
+  }
+  return s;
+}

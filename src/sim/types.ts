@@ -1,0 +1,236 @@
+// 시뮬레이션 상태(기록 v4의 MonthState에 대응). 통합 기획서 v0.10 2·9·10·11·14·15·18장.
+
+import type { BaseKind, EnvGrade, Res, ResId } from './data';
+export type { BaseKind };
+import type { World } from './world';
+
+export type Loc = 'surface' | 'orbit' | 'star';
+export type Limit = 'labor' | 'energy' | 'input' | 'upkeep' | 'cap' | 'idle';
+
+export interface Facility {
+  type: string;
+  cap: number;
+  /** 가동률 0~1 */
+  active: number;
+  limit?: Limit;
+  labor: { h: number; d: number; a: number; ai: number };
+  /** 시운전 남은 달 */
+  commission?: number;
+}
+
+export interface Base {
+  id: string;
+  name: string;
+  kind: BaseKind;
+  body: string;
+  loc: Loc;
+  env: EnvGrade;
+  space: number;
+  maxSpace: number;
+  fac: Record<string, Facility>;
+  residents: number;
+  gravity: number;
+  createdM: number;
+}
+
+export type SiteKind = 'build' | 'newbase' | 'space' | 'relocate';
+
+export interface Site {
+  id: string;
+  kind: SiteKind;
+  /** 대상 거점(newbase는 완공 때 만든다) */
+  base?: string;
+  body?: string;
+  loc?: Loc;
+  baseKind?: BaseKind;
+  fac?: string;
+  cap: number;
+  /** 이전 site: 출발 거점 */
+  from?: string;
+  need: Res;
+  got: Res;
+  phase: 'travel' | 'gather' | 'build';
+  travelLeft: number;
+  monthsTotal: number;
+  monthsLeft: number;
+  /** 건설 중 필요 관리력(1차) */
+  labor: number;
+  /** 이번 달 받은 관리력 비율 */
+  laborGot: number;
+  /** 새 거점 인력(이동 중에도 묶인다) */
+  crew: { h: number; d: number; a: number };
+  reason: string;
+  startM: number;
+  /** 꾸러미 거점의 추가 공간 */
+  kitSpace?: number;
+  /** 자재 조달 우선순위(긴급도) */
+  pri?: number;
+  /** 새 거점이 완공되면 바로 지을 시설 */
+  intent?: { fac: string; n: number; pri?: number };
+  /** 꾸러미로 채운 용량(취소하면 꾸러미로 되돌린다) */
+  kit?: number;
+}
+
+export interface Mission {
+  id: string;
+  kind: 'explore';
+  body: string;
+  drones: number;
+  phase: 'build' | 'travel' | 'survey';
+  left: number;
+  surveyMonths: number;
+  startM: number;
+  note: string[];
+}
+
+export interface Gestation {
+  base: string;
+  doneM: number;
+  n: number;
+}
+
+export interface People {
+  /** 깨어 있는 사람의 나이별(0~119세) 인원 */
+  cohorts: number[];
+  dormant: number;
+  thawing: { n: number; doneM: number; children: number }[];
+  embryos: { earth: number; local: number };
+  vital: {
+    born: number; bornWomb: number; birthFail: number; deaths: number; deathsAging: number; deathsFamine: number;
+    deathsAccident: number; podLoss: number; thawed: number;
+  };
+}
+
+export interface Society {
+  morale: number;
+  cohesion: number;
+  legitimacy: number;
+  axes: { expand: number; risk: number; consensus: number; ai: number };
+  polarization: number;
+}
+
+export interface Modifier {
+  id: string;
+  source: 'card' | 'earth' | 'event' | 'facility' | 'location' | 'choice' | 'discovery' | 'tech' | 'era';
+  target: {
+    kind: 'efficiency' | 'facilityEff' | 'upkeep' | 'leapCost' | 'risk' | 'society' | 'yield' | 'modifier' | 'morale';
+    facility?: string;
+    modifierId?: string;
+    risk?: string;
+  };
+  op: 'mul' | 'add';
+  value: number;
+  duration: 'permanent' | { months: number; startM: number } | { decayPerYear: number; startM: number };
+  label: string;
+  startM: number;
+}
+
+export interface TraceFactor {
+  name: string;
+  value: number | string;
+  how?: string;
+}
+
+export interface Trace {
+  base?: number;
+  factors: TraceFactor[];
+  final?: number;
+  roll?: number;
+}
+
+export interface CodeEvent {
+  id: string;
+  m: number;
+  kind:
+    | 'complete' | 'newbase' | 'thaw' | 'thawEnd' | 'birth' | 'birthFail' | 'podLoss' | 'shortage' | 'blackout' | 'risk' | 'earth'
+    | 'explore' | 'discovery' | 'leap' | 'leapEnd' | 'relocate' | 'alert' | 'milestone' | 'capture' | 'ending';
+  text: string;
+  ref?: string;
+  data?: Record<string, number | string>;
+  trace?: Trace;
+}
+
+export interface Decision {
+  m: number;
+  what: string;
+  why: string;
+  score?: number;
+  trace?: Trace;
+}
+
+export interface Weights {
+  welfare: number;
+  basic: number;
+  derived: number;
+  energy: number;
+  expand: number;
+  project: number;
+}
+
+export interface MonthSummary {
+  m: number;
+  pop: [number, number, number, number, number, number]; // 성인, 아동, 노년, 동면, 해동 중, 태아
+  vital: [number, number, number, number]; // 이번 달 출생, 사망, 포드 손실, 출산 실패
+  stock: number[];
+  energy: [number, number, number];
+  labor: [number, number, number, number, number]; // 인간, 드론, 안드로이드, AI, 유휴 비율
+  society: [number, number, number];
+  efficiency: number;
+  tech: number;
+  bases: number;
+  bodies: number;
+  sites: number;
+  propellant: number;
+}
+
+export interface SimState {
+  seed: number;
+  world: World;
+  m: number;
+  stock: Record<ResId, number>;
+  cap: Record<ResId, number>;
+  baseCap: Record<ResId, number>;
+  energyStored: number;
+  bases: Base[];
+  sites: Site[];
+  missions: Mission[];
+  gest: Gestation[];
+  people: People;
+  drones: number;
+  androids: number;
+  /** 천체계별 메인 AI 용량(개척선 AI) */
+  aiBase: Record<string, number>;
+  society: Society;
+  tech: { level: 1 | 2 | 3; leap?: { to: 2 | 3; startM: number; months: number; progress: number } };
+  modifiers: Modifier[];
+  explored: Record<string, boolean>;
+  policy: Weights;
+  /** 이번 달 계산 결과(화면·리포트용) */
+  flow: Record<ResId, { prod: number; use: number }>;
+  /** 지난달 흐름(자동 운영자·상한 판단용) */
+  lastFlow: Record<ResId, { prod: number; use: number }>;
+  energy: { prod: number; use: number };
+  laborUse: { human: number; drone: number; android: number; ai: number; idle: number; humanAvail: number; droneAvail: number; androidAvail: number };
+  transport: { prop: number; short: number };
+  shortage: { food: number; goods: number; housing: number; childcare: number };
+  events: CodeEvent[];
+  decisions: Decision[];
+  /** 이번 달 사건(달마다 비운다) */
+  monthEvents: CodeEvent[];
+  vitalMonth: [number, number, number, number];
+  nextId: number;
+  ended?: { kind: string; m: number };
+  /** 자동 운영자 내부 기억 */
+  op: {
+    surplusMonths: Partial<Record<ResId, number>>; lastExploreM: number; thawPlan: number; wantDrones: number; wantAndroids: number; transportPenalty: number; droneIdle: number;
+    /** 위기 상태: 정전량, 유지보수 부족, 위기 지속 개월 */
+    energyCut: number; upkeepShort: number; crisisMonths: number; crisis: boolean;
+    /** 자재가 모자라 막힌 양(다음 달 그 자재의 생산을 늘린다) */
+    blocked: Partial<Record<ResId, number>>;
+  };
+  /** 개척선 화물의 시설 꾸러미(자재가 이미 있는 site) */
+  kits: Record<string, number>;
+  kitBases: BaseKind[];
+  /** 지구 링크 */
+  earth: { silentUntil: number; frontier: number; universal: number };
+}

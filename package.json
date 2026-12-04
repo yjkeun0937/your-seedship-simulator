@@ -1,7 +1,7 @@
 {
   "name": "your-seedship-simulator",
   "private": true,
-  "version": "0.3.3",
+  "version": "0.10.0",
   "description": "관전형 우주 개척 이야기 생성기 시제품",
   "type": "module",
   "scripts": {
@@ -9,11 +9,13 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "sample": "python3 tools/make_sample.py"
+    "sample": "python3 tools/make_sample.py",
+    "sim": "vite-node tools/sim.ts --"
   },
   "devDependencies": {
     "typescript": "^5.9.3",
     "vite": "^6.4.6",
+    "vite-node": "^3.2.4",
     "vitest": "^3.2.7"
   },
   "engines": {

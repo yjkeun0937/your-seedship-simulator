@@ -1,0 +1,336 @@
+// v0.10 시뮬레이터 데이터 표. 통합 기획서 v0.10(재기획) 3·4·5·7·8·16장을 옮긴 것이다.
+// 모든 수치는 첫 균형안이다(시뮬레이터로 조정한다). 단위는 '1명의 1개월 소비 = 100'을 기준으로 한 무단위 수.
+
+export type ResId = 'base' | 'vol' | 'rare' | 'fis' | 'n2' | 'alloy' | 'prop' | 'fuel' | 'ffuel' | 'goods' | 'chip' | 'food';
+
+export const RES_IDS: ResId[] = ['base', 'vol', 'rare', 'fis', 'n2', 'alloy', 'prop', 'fuel', 'ffuel', 'goods', 'chip', 'food'];
+export const BASIC: ResId[] = ['base', 'vol', 'rare', 'fis', 'n2'];
+export const DERIVED: ResId[] = ['alloy', 'prop', 'fuel', 'ffuel', 'goods', 'chip'];
+
+export const RES_NAME: Record<ResId, string> = {
+  base: '기반 광물', vol: '휘발물', rare: '희소 원소', fis: '핵원료', n2: '질소',
+  alloy: '합금', prop: '추진제', fuel: '핵연료', ffuel: '융합 연료', goods: '소비재', chip: '첨단 부품', food: '식량',
+};
+
+/** 수송 계산용 질량(t/단위) */
+export const RES_MASS: Record<ResId, number> = {
+  base: 1, vol: 1, rare: 0.01, fis: 1, n2: 1, alloy: 1, prop: 1, fuel: 0.01, ffuel: 0.005, goods: 0.0001, chip: 0.01, food: 0.00037,
+};
+
+export type Res = Partial<Record<ResId, number>>;
+
+// ---------------------------------------------------------------- 환경 등급(7-1)
+
+export type EnvGrade = 'E1' | 'E2' | 'E3' | 'E4' | 'E5' | 'E6' | 'E7' | 'E8';
+
+export interface EnvMult {
+  base: number;
+  alloy: number;
+  chip: number;
+  months: number;
+  upkeep: number;
+  /** 공간 100당 확장비 [기반, 합금, 첨단] */
+  expand: [number, number, number];
+  /** 거주 배수(11-7) */
+  live: number;
+}
+
+export const ENV: Record<EnvGrade, EnvMult> = {
+  E1: { base: 0.8, alloy: 0.6, chip: 1, months: 0.8, upkeep: 0.6, expand: [50, 0, 0], live: 0.9 },
+  E2: { base: 1, alloy: 1, chip: 1, months: 1, upkeep: 1, expand: [100, 30, 0], live: 1.0 },
+  E3: { base: 1.2, alloy: 1.3, chip: 1.1, months: 1.2, upkeep: 1.3, expand: [120, 50, 0], live: 1.3 },
+  E4: { base: 1.5, alloy: 2.5, chip: 1.5, months: 1.8, upkeep: 2.5, expand: [150, 150, 100], live: 1.5 },
+  E5: { base: 1.0, alloy: 1.2, chip: 1.1, months: 1.2, upkeep: 1.2, expand: [150, 30, 0], live: 1.3 },
+  E6: { base: 0.3, alloy: 2.0, chip: 1.3, months: 1.3, upkeep: 1.5, expand: [0, 150, 100], live: 1.3 },
+  E7: { base: 0.3, alloy: 2.2, chip: 1.4, months: 1.5, upkeep: 1.8, expand: [0, 170, 150], live: 1.3 },
+  E8: { base: 0.2, alloy: 3, chip: 2, months: 2, upkeep: 3, expand: [0, 300, 300], live: 1.5 },
+};
+
+/** 유지보수율(월, 0-1의 5번 결정: 0.3%) */
+export const UPKEEP_RATE = 0.003;
+
+// ---------------------------------------------------------------- 시설(8장)
+
+export type FacCat = 'energy' | 'resource' | 'industry' | 'bio' | 'terra' | 'life' | 'care' | 'obs' | 'transport';
+export type Where = 'surface' | 'greenhouse' | 'space' | 'any' | 'star' | 'atmo' | 'open' | 'ship';
+
+export interface FacDef {
+  id: string;
+  name: string;
+  cat: FacCat;
+  tier: 1 | 2 | 3;
+  /** 건설비 [기반, 합금, 첨단] (용량 1, E2) */
+  cost: [number, number, number];
+  /** 건설 기간(개월, E2) */
+  months: number;
+  /** 운영 관리력(용량 1) */
+  labor: number;
+  /** 직무 등급 */
+  job: 1 | 2 | 3;
+  /** 안드로이드 효율 2(보육·교육) */
+  care?: boolean;
+  /** 운영 에너지(상시, 용량 1) */
+  energy: number;
+  inputs?: Res;
+  outputs?: Res;
+  /** 에너지 생산(용량 1). solar는 별빛 계수를 곱한다 */
+  energyOut?: number;
+  solar?: 'surface' | 'space' | 'swarm';
+  /** 채굴: 산출에 이 자원의 채취 계수를 곱한다 */
+  extract?: ResId | 'he3';
+  where: Where;
+  /** 공간(용량 1) */
+  space: number;
+  commission?: boolean;
+  /** 특수 효과 */
+  housing?: number;
+  childcare?: number;
+  medical?: number;
+  ai?: number;
+  drones?: number;
+  androids?: number;
+  wombs?: number;
+  /** 자동 운영자가 v0.10에서 짓지 않는 시설 */
+  manual?: boolean;
+}
+
+const F = (d: Omit<FacDef, 'space'> & { space?: number }): FacDef => ({ space: 100, ...d });
+
+export const FAC: Record<string, FacDef> = Object.fromEntries(
+  [
+    // 8-1 자원 생산
+    F({ id: 'mine', name: '광산', cat: 'resource', tier: 1, cost: [60, 30, 30], months: 2, labor: 4, job: 1, energy: 50, outputs: { base: 400 }, extract: 'base', where: 'surface' }),
+    F({ id: 'icemine', name: '얼음 채굴장', cat: 'resource', tier: 1, cost: [60, 30, 30], months: 2, labor: 4, job: 1, energy: 50, outputs: { vol: 300 }, extract: 'vol', where: 'surface' }),
+    F({ id: 'raremine', name: '희소 광산', cat: 'resource', tier: 1, cost: [60, 30, 30], months: 2, labor: 4, job: 1, energy: 50, outputs: { rare: 200 }, extract: 'rare', where: 'surface' }),
+    F({ id: 'fismine', name: '핵원료 광산', cat: 'resource', tier: 1, cost: [60, 30, 30], months: 2, labor: 4, job: 1, energy: 50, outputs: { fis: 10 }, extract: 'fis', where: 'surface' }),
+    F({ id: 'n2col', name: '질소 수집소', cat: 'resource', tier: 1, cost: [40, 40, 50], months: 3, labor: 3, job: 1, energy: 80, outputs: { n2: 300 }, extract: 'n2', where: 'atmo' }),
+    F({ id: 'he3col', name: '헬륨-3 수집소', cat: 'resource', tier: 3, cost: [40, 40, 50], months: 3, labor: 3, job: 1, energy: 80, outputs: { ffuel: 10 }, extract: 'he3', where: 'atmo' }),
+    // 8-2 에너지
+    F({ id: 'solar', name: '지표 태양광', cat: 'energy', tier: 1, cost: [20, 20, 40], months: 2, labor: 0.5, job: 1, energy: 0, energyOut: 250, solar: 'surface', where: 'surface' }),
+    F({ id: 'spacesolar', name: '우주 태양광', cat: 'energy', tier: 1, cost: [0, 30, 50], months: 2, labor: 0.5, job: 1, energy: 0, energyOut: 340, solar: 'space', where: 'space', space: 10 }),
+    F({ id: 'fission', name: '핵분열 발전소', cat: 'energy', tier: 1, cost: [150, 100, 200], months: 6, labor: 3, job: 2, energy: 0, energyOut: 2000, inputs: { fuel: 2 }, where: 'any', commission: true }),
+    F({ id: 'shipreactor', name: '개척선 원자로', cat: 'energy', tier: 1, cost: [0, 0, 0], months: 0, labor: 3, job: 2, energy: 0, energyOut: 5000, inputs: { fuel: 5 }, where: 'ship', manual: true, space: 0 }),
+    F({ id: 'fusion', name: '핵융합 발전소', cat: 'energy', tier: 3, cost: [200, 300, 800], months: 12, labor: 5, job: 2, energy: 0, energyOut: 50000, inputs: { ffuel: 2 }, where: 'any', commission: true }),
+    F({ id: 'swarm', name: '스웜 구획', cat: 'energy', tier: 2, cost: [0, 300, 300], months: 8, labor: 1, job: 2, energy: 0, energyOut: 100000, solar: 'swarm', where: 'star', space: 0 }),
+    // 8-3 산업
+    F({ id: 'smelter', name: '제련소', cat: 'industry', tier: 1, cost: [100, 60, 100], months: 4, labor: 5, job: 2, energy: 300, inputs: { base: 400, rare: 20 }, outputs: { alloy: 200 }, where: 'any', commission: true }),
+    F({ id: 'propplant', name: '추진제 공장', cat: 'industry', tier: 1, cost: [60, 60, 80], months: 3, labor: 3, job: 2, energy: 400, inputs: { vol: 300 }, outputs: { prop: 250 }, where: 'any' }),
+    F({ id: 'fuelplant', name: '핵연료 가공소', cat: 'industry', tier: 1, cost: [100, 80, 200], months: 5, labor: 4, job: 2, energy: 200, inputs: { fis: 10 }, outputs: { fuel: 20 }, where: 'any' }),
+    F({ id: 'ffuelplant', name: '융합 연료 가공소', cat: 'industry', tier: 3, cost: [150, 150, 300], months: 8, labor: 5, job: 2, energy: 2000, inputs: { vol: 1000 }, outputs: { ffuel: 10 }, where: 'any' }),
+    F({ id: 'goodsplant', name: '소비재 공장', cat: 'industry', tier: 1, cost: [60, 40, 100], months: 3, labor: 3, job: 2, energy: 150, inputs: { base: 20, vol: 20 }, outputs: { goods: 2000 }, where: 'any' }),
+    F({ id: 'chipfab', name: '첨단 부품 공장', cat: 'industry', tier: 1, cost: [100, 100, 500], months: 8, labor: 8, job: 3, energy: 1000, inputs: { rare: 100, base: 10, vol: 10 }, outputs: { chip: 200 }, where: 'any' }),
+    F({ id: 'dronefab', name: '드론 공장', cat: 'industry', tier: 1, cost: [80, 80, 300], months: 6, labor: 5, job: 2, energy: 400, inputs: { alloy: 50, chip: 200 }, drones: 10, where: 'any' }),
+    F({ id: 'androidfab', name: '안드로이드 공장', cat: 'industry', tier: 2, cost: [80, 80, 300], months: 6, labor: 5, job: 2, energy: 400, inputs: { alloy: 20, chip: 300 }, androids: 1, where: 'any' }),
+    F({ id: 'compute', name: '연산 센터', cat: 'industry', tier: 1, cost: [0, 50, 1000], months: 6, labor: 2, job: 2, energy: 2000, ai: 50, where: 'any' }),
+    F({ id: 'plasma', name: '플라즈마 정련소', cat: 'industry', tier: 3, cost: [0, 500, 1000], months: 16, labor: 4, job: 2, energy: 20000, inputs: { base: 2000 }, outputs: { rare: 400, vol: 100 }, where: 'any', commission: true }),
+    // 8-4 생물
+    F({ id: 'greenhouse', name: '온실 농장', cat: 'bio', tier: 1, cost: [100, 20, 20], months: 2, labor: 2, job: 1, energy: 20, inputs: { vol: 5, n2: 1 }, outputs: { food: 500 }, where: 'greenhouse' }),
+    F({ id: 'hydro', name: '수경 농장', cat: 'bio', tier: 1, cost: [30, 50, 100], months: 3, labor: 2, job: 1, energy: 200, inputs: { vol: 5, n2: 1 }, outputs: { food: 500 }, where: 'any' }),
+    F({ id: 'openfarm', name: '개방 농지', cat: 'bio', tier: 1, cost: [20, 0, 0], months: 1, labor: 1, job: 1, energy: 5, inputs: { vol: 2, n2: 1 }, outputs: { food: 800 }, where: 'open' }),
+    F({ id: 'synth', name: '식량 합성소', cat: 'bio', tier: 2, cost: [0, 40, 200], months: 3, labor: 2, job: 2, energy: 1500, inputs: { vol: 40, n2: 2 }, outputs: { food: 500 }, where: 'any', space: 50 }),
+    F({ id: 'womb', name: '인공자궁실', cat: 'bio', tier: 2, cost: [0, 80, 1600], months: 6, labor: 0, job: 3, energy: 0, wombs: 4, where: 'any' }),
+    // 8-5 테라포밍(v0.10에서는 짓지 않는다)
+    F({ id: 'atmoplant', name: '대기 개조 플랜트', cat: 'terra', tier: 3, cost: [300, 200, 400], months: 16, labor: 6, job: 2, energy: 20000, inputs: { vol: 200, n2: 500 }, where: 'surface', manual: true }),
+    F({ id: 'ecoseed', name: '생태 접종소', cat: 'terra', tier: 2, cost: [100, 60, 300], months: 8, labor: 6, job: 3, energy: 500, inputs: { vol: 20, food: 200 }, where: 'surface', manual: true }),
+    F({ id: 'mirror', name: '궤도 거울·차광막', cat: 'terra', tier: 3, cost: [0, 1000, 500], months: 30, labor: 1, job: 2, energy: 0, where: 'space', manual: true }),
+    // 8-6 생활
+    F({ id: 'housing', name: '거주 시설', cat: 'life', tier: 1, cost: [80, 30, 50], months: 3, labor: 1, job: 1, energy: 40, inputs: { vol: 2, n2: 0.2 }, housing: 20, where: 'any' }),
+    F({ id: 'amenity', name: '쾌적 시설', cat: 'life', tier: 1, cost: [60, 20, 0], months: 2, labor: 1, job: 1, energy: 20, where: 'any' }),
+    F({ id: 'medical', name: '의료 시설', cat: 'life', tier: 1, cost: [60, 40, 200], months: 4, labor: 4, job: 3, energy: 100, inputs: { goods: 200 }, medical: 500, where: 'any' }),
+    // 8-7 보육·교육
+    F({ id: 'childcare', name: '보육 시설', cat: 'care', tier: 1, cost: [60, 20, 50], months: 2, labor: 3, job: 3, care: true, energy: 30, inputs: { goods: 300 }, childcare: 20, where: 'any' }),
+    F({ id: 'education', name: '교육·훈련 시설', cat: 'care', tier: 1, cost: [60, 30, 200], months: 3, labor: 3, job: 3, care: true, energy: 60, inputs: { goods: 100 }, where: 'any', manual: true }),
+    // 8-8 관측·통신
+    F({ id: 'observatory', name: '탐지 관측소', cat: 'obs', tier: 1, cost: [0, 100, 300], months: 4, labor: 2, job: 2, energy: 200, where: 'any' }),
+    F({ id: 'defense', name: '행성 방어', cat: 'obs', tier: 2, cost: [0, 800, 500], months: 12, labor: 4, job: 2, energy: 500, where: 'space' }),
+    F({ id: 'earthcomm', name: '지구 통신소', cat: 'obs', tier: 1, cost: [100, 200, 400], months: 8, labor: 2, job: 2, energy: 3000, where: 'surface' }),
+    // 8-9 수송·건조·방열 + 8-12 관제
+    F({ id: 'shipyard', name: '조선소', cat: 'transport', tier: 2, cost: [0, 400, 600], months: 16, labor: 8, job: 2, energy: 1000, where: 'space', space: 300, commission: true, manual: true }),
+    F({ id: 'massdriver', name: '질량 투사기', cat: 'transport', tier: 2, cost: [300, 200, 300], months: 12, labor: 3, job: 2, energy: 0, where: 'surface' }),
+    F({ id: 'elevator', name: '우주 엘리베이터', cat: 'transport', tier: 3, cost: [0, 20000, 5000], months: 200, labor: 10, job: 2, energy: 0, where: 'surface', commission: true, manual: true }),
+    F({ id: 'radiator', name: '방열 시설', cat: 'transport', tier: 3, cost: [0, 2000, 1000], months: 24, labor: 2, job: 2, energy: 0, where: 'surface', manual: true }),
+    F({ id: 'control', name: '궤도 관제 센터', cat: 'transport', tier: 2, cost: [0, 500, 800], months: 8, labor: 6, job: 2, energy: 1000, where: 'space' }),
+  ].map((d) => [d.id, d]),
+);
+
+/** 생산 처리 순서(아래 사슬부터) */
+export const CHAIN_ORDER: string[] = [
+  'mine', 'icemine', 'raremine', 'fismine', 'n2col', 'he3col',
+  'smelter', 'propplant', 'fuelplant', 'ffuelplant', 'goodsplant', 'chipfab',
+  'greenhouse', 'hydro', 'openfarm', 'synth',
+  'dronefab', 'androidfab', 'compute', 'plasma',
+  'housing', 'amenity', 'medical', 'childcare', 'education', 'observatory', 'defense', 'earthcomm',
+  'shipyard', 'massdriver', 'elevator', 'radiator', 'control', 'atmoplant', 'ecoseed', 'mirror', 'womb',
+];
+
+// ---------------------------------------------------------------- 거점(6-2)
+
+export type BaseKind = 'settlement' | 'outpost' | 'station' | 'deepbase' | 'floatbase' | 'habitat' | 'swarm' | 'ship';
+
+export interface BaseDef {
+  kind: BaseKind;
+  name: string;
+  cost: [number, number, number];
+  months: number;
+  space: number;
+  maxSpace: number | 'body';
+  upkeepEnergy: number;
+  tier: 1 | 2 | 3;
+}
+
+export const BASES: Record<BaseKind, BaseDef> = {
+  settlement: { kind: 'settlement', name: '정착지', cost: [300, 100, 200], months: 6, space: 500, maxSpace: 'body', upkeepEnergy: 50, tier: 1 },
+  outpost: { kind: 'outpost', name: '기지', cost: [100, 50, 100], months: 3, space: 200, maxSpace: 'body', upkeepEnergy: 20, tier: 1 },
+  station: { kind: 'station', name: '궤도 정거장', cost: [0, 400, 400], months: 8, space: 300, maxSpace: 3000, upkeepEnergy: 100, tier: 1 },
+  deepbase: { kind: 'deepbase', name: '우주 기지', cost: [0, 300, 300], months: 6, space: 200, maxSpace: 2000, upkeepEnergy: 80, tier: 1 },
+  floatbase: { kind: 'floatbase', name: '대기 부유 기지', cost: [0, 600, 600], months: 12, space: 200, maxSpace: 1500, upkeepEnergy: 150, tier: 2 },
+  habitat: { kind: 'habitat', name: '회전 거주구', cost: [0, 3000, 2000], months: 40, space: 2000, maxSpace: 20000, upkeepEnergy: 500, tier: 2 },
+  swarm: { kind: 'swarm', name: '스웜', cost: [0, 0, 0], months: 0, space: 1e12, maxSpace: 1e12, upkeepEnergy: 0, tier: 2 },
+  ship: { kind: 'ship', name: '개척선', cost: [0, 0, 0], months: 0, space: 4000, maxSpace: 4000, upkeepEnergy: 0, tier: 1 },
+};
+
+// ---------------------------------------------------------------- 시대(16-2)
+
+export type EraYear = 2050 | 2070 | 2090;
+
+export interface Era {
+  year: EraYear;
+  e: number;
+  level: 1 | 2 | 3;
+  ve: [number, number];
+  droneSpan: number;
+  ai: number;
+  thawLimit: number;
+  birthBase: number;
+  shipSpinG: number;
+  link: 1 | 2 | 3;
+  lifeExp: number;
+  dormant: number;
+  embryos: number;
+  dormantSurvival: number;
+  shipSpace: number;
+  reactorE: number;
+  reactorFuel: 'fuel' | 'ffuel';
+  shipHousing: number;
+  shipHydro: number;
+  wombs: number;
+  drones: number;
+  androids: number;
+  kit: Record<string, number>;
+  kitBases: BaseKind[];
+  stock: Res;
+  goodsMonths: number;
+  foodMonths: number;
+}
+
+export const ERAS: Record<EraYear, Era> = {
+  2050: {
+    year: 2050, e: 1.0, level: 1, ve: [4.4, 20], droneSpan: 5, ai: 20, thawLimit: 30, birthBase: 0.95, shipSpinG: 0, link: 1, lifeExp: 85,
+    dormant: 150, embryos: 5000, dormantSurvival: 0.9, shipSpace: 1500, reactorE: 1000, reactorFuel: 'fuel', shipHousing: 2, shipHydro: 8, wombs: 4,
+    drones: 60, androids: 0, kit: { greenhouse: 6, housing: 4, mine: 2, solar: 4, smelter: 1, goodsplant: 1, chipfab: 1, raremine: 1 }, kitBases: ['outpost'],
+    stock: { alloy: 200, chip: 1500, prop: 100, fuel: 400, rare: 100 }, goodsMonths: 12, foodMonths: 12,
+  },
+  2070: {
+    year: 2070, e: 1.2, level: 2, ve: [9, 30], droneSpan: 20, ai: 100, thawLimit: 30, birthBase: 0.99, shipSpinG: 0, link: 2, lifeExp: 95,
+    dormant: 500, embryos: 20000, dormantSurvival: 0.98, shipSpace: 5000, reactorE: 5000, reactorFuel: 'fuel', shipHousing: 6, shipHydro: 26, wombs: 40,
+    drones: 240, androids: 10, kit: { greenhouse: 20, housing: 10, mine: 4, icemine: 1, solar: 10, smelter: 1 }, kitBases: ['settlement'],
+    stock: { alloy: 300, chip: 9000, prop: 500, fuel: 2000, rare: 400 }, goodsMonths: 24, foodMonths: 18,
+  },
+  2090: {
+    year: 2090, e: 1.5, level: 3, ve: [9, 60], droneSpan: 50, ai: 1000, thawLimit: 100, birthBase: 0.995, shipSpinG: 0.5, link: 3, lifeExp: 115,
+    dormant: 1500, embryos: 100000, dormantSurvival: 0.995, shipSpace: 20000, reactorE: 50000, reactorFuel: 'ffuel', shipHousing: 20, shipHydro: 90, wombs: 200,
+    drones: 2000, androids: 100,
+    kit: { greenhouse: 60, housing: 40, mine: 12, icemine: 4, raremine: 2, solar: 20, smelter: 4, chipfab: 1, dronefab: 1 }, kitBases: ['settlement', 'settlement', 'station'],
+    stock: { alloy: 3000, chip: 60000, prop: 5000, ffuel: 400, rare: 4000 }, goodsMonths: 36, foodMonths: 24,
+  },
+};
+
+// ---------------------------------------------------------------- 기술(8-11)
+
+/** 시설 등급이 수준보다 한·두 단계 높을 때의 계수 */
+export const TIER_COEF = [1.0, 0.7, 0.5];
+export const LEAP = {
+  1: { months: 36, cost: { alloy: 300, chip: 1000 } as Res, energy: 5000 },
+  2: { months: 60, cost: { alloy: 600, chip: 2000 } as Res, energy: 20000 },
+} as const;
+export const EXPLORE_TIER_MULT = [1.0, 0.8, 0.6];
+
+// ---------------------------------------------------------------- 채취 등급(12-1)
+
+export type Grade = 'S' | 'A' | 'B' | 'C' | 'D' | 'E' | '-';
+export const GRADE_COEF: Record<Grade, number> = { S: 1.5, A: 1.2, B: 1.0, C: 0.6, D: 0.3, E: 0.1, '-': 0 };
+export const GRADE_ORDER: Grade[] = ['-', 'E', 'D', 'C', 'B', 'A', 'S'];
+export function shiftGrade(g: Grade, d: number): Grade {
+  if (g === '-') return g;
+  const i = Math.max(1, Math.min(GRADE_ORDER.length - 1, GRADE_ORDER.indexOf(g) + d));
+  return GRADE_ORDER[i];
+}
+
+/** 천체 종류 → [기반, 휘발물, 희소, 핵원료, 질소, 헬륨-3] (12-2) */
+export type BodyType =
+  | 'mercury' | 'mask' | 'ocean' | 'pressure' | 'hostile' | 'coldrock' | 'rockmoon' | 'icemoonOut' | 'icemoonIn' | 'volcanic'
+  | 'triton' | 'astC' | 'astS' | 'astM' | 'belt' | 'gas' | 'icegiant';
+
+export const BODY_GRADES: Record<BodyType, [Grade, Grade, Grade, Grade, Grade, Grade]> = {
+  mercury: ['A', 'E', 'B', 'C', 'E', '-'],
+  mask: ['B', 'B', 'C', 'C', 'S', '-'],
+  ocean: ['D', 'S', 'D', 'D', 'S', '-'],
+  pressure: ['B', 'C', 'C', 'C', 'C', '-'],
+  hostile: ['C', 'C', 'D', 'D', 'S', '-'],
+  coldrock: ['A', 'D', 'C', 'C', 'E', '-'],
+  rockmoon: ['A', 'D', 'C', 'C', 'E', '-'],
+  icemoonOut: ['C', 'S', 'D', 'D', 'D', '-'],
+  icemoonIn: ['C', 'A', 'D', 'D', 'D', '-'],
+  volcanic: ['B', 'C', 'B', 'D', 'E', '-'],
+  triton: ['C', 'S', 'D', 'D', 'S', '-'],
+  astC: ['B', 'B', 'C', 'D', 'D', '-'],
+  astS: ['A', 'D', 'C', 'D', 'E', '-'],
+  astM: ['S', 'E', 'A', 'D', 'E', '-'],
+  belt: ['A', 'C', 'B', 'D', 'E', '-'],
+  gas: ['-', 'A', '-', '-', 'C', 'B'],
+  icegiant: ['-', 'A', '-', '-', 'C', 'A'],
+};
+
+export const BODY_TYPE_NAME: Record<BodyType, string> = {
+  mercury: '수성형', mask: '마스크 행성', ocean: '바다 행성', pressure: '압력복 행성', hostile: '공격적 행성', coldrock: '차가운 암석 행성',
+  rockmoon: '암석 위성', icemoonOut: '얼음 위성(방사선대 밖)', icemoonIn: '얼음 위성(방사선대 안)', volcanic: '화산 위성', triton: '얼음 거인 위성',
+  astC: 'C형 소행성', astS: 'S형 소행성', astM: 'M형 소행성', belt: '소행성대', gas: '가스 행성', icegiant: '얼음 거인',
+};
+
+// ---------------------------------------------------------------- 별(13-3)
+
+export const FLARE: Record<string, { rate: number; dmg: number }> = {
+  F: { rate: 0.05, dmg: 0.8 },
+  G: { rate: 0.1, dmg: 1.0 },
+  K: { rate: 0.3, dmg: 1.0 },
+  M: { rate: 1.5, dmg: 2.0 },
+};
+
+// ---------------------------------------------------------------- 사람(11장)
+
+export const NEEDS = {
+  food: { adult: 100, child: 70, elder: 90 },
+  goods: { adult: 100, child: 70, elder: 120 },
+};
+export const GRAVITY_BIRTH: [number, number, number][] = [
+  // [하한, 상한, 배율]
+  [0.7, 1.3, 1.0],
+  [0.3, 1.8, 0.98],
+  [0.05, 99, 0.95],
+  [0, 0.05, 0.88],
+];
+export function gravityBirthMult(g: number): number {
+  if (g >= 0.7 && g <= 1.3) return 1.0;
+  if (g >= 0.3 && g <= 1.8) return 0.98;
+  if (g >= 0.05) return 0.95;
+  return 0.88;
+}
+
+/** 손실 표(13-4) */
+export type Sev = 'minor' | 'major' | 'fatal';
+export const LOSS = {
+  stockMonths: { minor: [1, 3], major: [3, 12], fatal: [12, 36] },
+  facility: { minor: [0.05, 0.2], major: [0.2, 0.5], fatal: [0.5, 0.9] },
+  people: { minor: [0.005, 0.02], major: [0.02, 0.1], fatal: [0.1, 0.4] },
+  machines: { minor: [0.05, 0.2], major: [0.2, 0.5], fatal: [0.5, 0.9] },
+} as const;

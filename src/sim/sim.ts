@@ -1,0 +1,107 @@
+// 시뮬레이터 진입점: 한 달 진행(2-4 순서)과 한 판 실행.
+
+import { RES_IDS, type ResId } from './data';
+import {
+  allocateLabor, capStep, energyStep, newNet, peopleConsumption, productionStep, transportStep, upkeepStep,
+} from './economy';
+import { initState, type SimOptions } from './init';
+import { event, gestating, modActive, popSplit, thawingCount } from './model';
+import { operate } from './operator';
+import { peopleStep, societyStep, techStep } from './people';
+import { earthStep, risksStep } from './risks';
+import { missionsStep, sitesStep } from './sites';
+import type { MonthSummary, SimState } from './types';
+
+export function stepMonth(s: SimState): void {
+  s.monthEvents = [];
+  s.vitalMonth = [0, 0, 0, 0];
+  s.modifiers = s.modifiers.filter((md) => modActive(md, s.m) || md.duration === 'permanent');
+  s.lastFlow = s.flow;
+  operate(s);
+  const before = { ...s.stock } as Record<ResId, number>;
+  // 이번 달 흐름은 새로 센다(지난달 값은 자동 운영자가 이미 썼다)
+  s.flow = Object.fromEntries(RES_IDS.map((k) => [k, { prod: 0, use: 0 }])) as SimState['flow'];
+  const net = newNet();
+  allocateLabor(s);
+  energyStep(s, net);
+  upkeepStep(s, net);
+  productionStep(s, net);
+  peopleConsumption(s, net);
+  sitesStep(s, (r, amt, baseId) => {
+    s.stock[r] -= amt;
+    s.flow[r].use += amt;
+    const v = net.get(baseId);
+    if (v) v[r] -= amt;
+  });
+  transportStep(s, net);
+  capStep(s, before);
+  missionsStep(s);
+  peopleStep(s);
+  societyStep(s);
+  techStep(s);
+  risksStep(s);
+  earthStep(s);
+  checkEnd(s);
+  s.m += 1;
+}
+
+function checkEnd(s: SimState): void {
+  const sp = popSplit(s);
+  const total = sp.awake + s.people.dormant + thawingCount(s) + gestating(s);
+  if (total < 0.5) {
+    s.ended = { kind: '전멸', m: s.m };
+    event(s, 'ending', '전멸: 사람이 모두 사라졌다');
+    return;
+  }
+  if (sp.adults + sp.elders < 0.5 && s.androids + (s.aiBase[s.world.homeSystem] ?? 0) > 0 && (s.people.embryos.earth + s.people.embryos.local > 0 || sp.children > 0)) {
+    if (!s.events.some((e) => e.kind === 'milestone' && e.text.startsWith('기계가 키운 세대'))) event(s, 'milestone', '기계가 키운 세대: 성인이 모두 사라졌다. 안드로이드와 관리 AI가 아이들을 키운다');
+  }
+  if (s.m + 1 >= 400 * 12) {
+    s.ended = { kind: '기록 상한', m: s.m };
+    event(s, 'ending', '기록 상한(도착 후 400년)');
+  }
+}
+
+export function summarize(s: SimState): MonthSummary {
+  const sp = popSplit(s);
+  const bodies = new Set(s.bases.filter((b) => b.loc !== 'star').map((b) => b.body)).size;
+  const ai = Object.values(s.aiBase).reduce((a, b) => a + b, 0);
+  return {
+    m: s.m,
+    pop: [r1(sp.adults), r1(sp.children), r1(sp.elders), s.people.dormant, thawingCount(s), r1(gestating(s))],
+    vital: s.vitalMonth.map(r1) as MonthSummary['vital'],
+    stock: RES_IDS.map((k) => r1(s.stock[k])),
+    energy: [r1(s.energy.prod), r1(s.energy.use), r1(s.energyStored)],
+    labor: [r1(s.laborUse.human), r1(s.drones), r1(s.androids), ai, Math.round(s.laborUse.idle * 1000) / 1000],
+    society: [r3(s.society.morale), r3(s.society.cohesion), r3(s.society.legitimacy)],
+    efficiency: r3(s.world.era.e),
+    tech: s.tech.level + (s.tech.leap?.progress ?? 0),
+    bases: s.bases.length,
+    bodies,
+    sites: s.sites.length,
+    propellant: r1(s.transport.prop),
+  };
+}
+
+const r1 = (v: number) => Math.round(v * 10) / 10;
+const r3 = (v: number) => Math.round(v * 1000) / 1000;
+
+export interface RunResult {
+  state: SimState;
+  series: MonthSummary[];
+}
+
+export function runSim(opt: SimOptions & { months?: number; onMonth?: (s: SimState) => void }): RunResult {
+  const s = initState(opt);
+  const months = opt.months ?? 400 * 12;
+  const series: MonthSummary[] = [];
+  for (let i = 0; i < months && !s.ended; i++) {
+    stepMonth(s);
+    series.push(summarize(s));
+    opt.onMonth?.(s);
+  }
+  return { state: s, series };
+}
+
+export { initState };
+export type { SimOptions };

@@ -1,0 +1,305 @@
+// 위험 사건(13장)과 지구 링크(15-2). 월마다 시드로 굴린다(용도별 스트림).
+
+import { FAC, FLARE, LOSS, RES_NAME, type ResId, type Sev } from './data';
+import { addMod, capOf, event, fmt, modMul, popSplit } from './model';
+import { between, rng } from './rng';
+import type { Base, SimState, Trace } from './types';
+
+const SEV_NAME: Record<Sev, string> = { minor: '경미', major: '중대', fatal: '치명' };
+
+function pickSev(r: () => number, p: [number, number, number]): Sev {
+  const x = r();
+  return x < p[0] ? 'minor' : x < p[0] + p[1] ? 'major' : 'fatal';
+}
+
+/** 결속 0.7 이상이면 25% 확률로 한 단계 낮춘다(14-2) */
+function cohesionSoften(s: SimState, r: () => number, sev: Sev, tr: Trace): Sev {
+  if (sev === 'minor' || s.society.cohesion < 0.7) return sev;
+  const x = r();
+  tr.factors.push({ name: `결속 ${s.society.cohesion.toFixed(2)}`, value: x.toFixed(2), how: '0.25 미만이면 한 단계 낮춤' });
+  if (x < 0.25) return sev === 'fatal' ? 'major' : 'minor';
+  return sev;
+}
+
+/** 사람을 나이 가중치(아동 0.3, 성인 1, 노년 1.5)로 줄인다 */
+export function removePeople(s: SimState, n: number): number {
+  const c = s.people.cohorts;
+  const w = (a: number) => (a < 18 ? 0.3 : a >= 65 ? 1.5 : 1);
+  let tot = 0;
+  for (let a = 0; a < c.length; a++) tot += c[a] * w(a);
+  if (tot <= 0 || n <= 0) return 0;
+  let removed = 0;
+  for (let a = 0; a < c.length; a++) {
+    const d = Math.min(c[a], (n * c[a] * w(a)) / tot);
+    c[a] -= d;
+    removed += d;
+  }
+  s.people.vital.deaths += removed;
+  s.people.vital.deathsAccident += removed;
+  s.vitalMonth[1] += removed;
+  return removed;
+}
+
+function lossAt(s: SimState, r: () => number, base: Base, sev: Sev, opts: { facs?: (t: string) => number; people?: number; machines?: boolean }): string[] {
+  const out: string[] = [];
+  const [f0, f1] = LOSS.facility[sev];
+  const frac = between(r, f0, f1);
+  for (const f of Object.values(base.fac)) {
+    if (f.type === 'shipreactor') continue;
+    const w = opts.facs ? opts.facs(f.type) : r() < 0.5 ? 1 : 0;
+    if (w <= 0 || f.cap <= 0) continue;
+    const lost = f.cap * frac * w;
+    f.cap -= lost;
+    if (lost > 0.01) out.push(`${FAC[f.type].name} −${(frac * w * 100).toFixed(0)}%`);
+  }
+  if (opts.people && base.residents > 0) {
+    const [p0, p1] = LOSS.people[sev];
+    const n = base.residents * between(r, p0, p1) * opts.people;
+    const d = removePeople(s, n);
+    if (d >= 0.5) out.push(`사망 ${Math.round(d)}명`);
+  }
+  if (opts.machines) {
+    const working = Object.values(base.fac).reduce((a, f) => a + f.labor.d, 0);
+    const [m0, m1] = LOSS.machines[sev];
+    const d = working * between(r, m0, m1);
+    s.drones = Math.max(0, s.drones - d);
+    if (d >= 1) out.push(`드론 −${Math.round(d)}`);
+  }
+  return out;
+}
+
+function hasFac(s: SimState, type: string): boolean {
+  return s.bases.some((b) => (b.fac[type]?.cap ?? 0) > 0);
+}
+
+export function risksStep(s: SimState): void {
+  const w = s.world;
+  const m = s.m;
+  const P = (rate: number) => rate / 12;
+  const obs = hasFac(s, 'observatory') ? 0.3 : 1;
+
+  // 1. 근접 소천체
+  {
+    const r = rng(s.seed, '소천체', m);
+    const belt = Object.values(w.bodies).some((b) => b.type === 'belt');
+    const beltAu = Object.values(w.bodies).find((b) => b.type === 'belt')?.au ?? 0;
+    const gasOut = Object.values(w.bodies).some((b) => b.type === 'gas' && beltAu > 0 && b.au > beltAu && b.au < beltAu * 2.5);
+    const rate = 0.5 * (belt ? 1 : 0.3) * (gasOut ? 1.5 : 1) * modMul(s, 'risk', undefined, 'asteroid');
+    if (r() < P(rate)) {
+      const x = r();
+      const tr: Trace = { base: rate, factors: [{ name: '소행성대', value: belt ? '있음' : '없음 ×0.3' }, { name: '가스 행성 공명', value: gasOut ? '×1.5' : '—' }], roll: x };
+      if (x < 0.7) event(s, 'risk', '근접 소천체가 지나갔다(빗맞음). 관측 화제가 되었다', { trace: tr });
+      else if (x < 0.9) {
+        const cost = between(r, 300, 1000);
+        if (s.stock.prop >= cost * 1.5) {
+          const res: ResId = (['base', 'rare', 'vol'] as ResId[])[Math.floor(r() * 3)];
+          const amt = res === 'vol' ? between(r, 3000, 15000) : between(r, 2000, 10000);
+          s.stock.prop -= cost;
+          s.stock[res] += amt;
+          event(s, 'capture', `근접 소천체 포획: 추진제 ${fmt(cost)}를 써서 ${RES_NAME[res]} ${fmt(amt)}를 얻었다`, { trace: tr });
+        } else event(s, 'risk', '근접 소천체를 포획할 기회였지만 추진제가 모자랐다', { trace: tr });
+      } else {
+        const def = hasFac(s, 'defense') ? 0.3 : 1;
+        tr.factors.push({ name: '행성 방어', value: def, how: 'mul' });
+        if (r() < def) {
+          const cands = Object.values(w.bodies).filter((b) => !b.giant && b.type !== 'belt');
+          const tot = cands.reduce((a, b) => a + b.diameterKm ** 2, 0);
+          let y = r() * tot;
+          const hit = cands.find((b) => (y -= b.diameterKm ** 2) <= 0) ?? cands[0];
+          const bases = s.bases.filter((b) => b.body === hit?.id && b.loc === 'surface');
+          if (hit && bases.length) {
+            const base = bases[Math.floor(r() * bases.length)];
+            const sev = cohesionSoften(s, r, pickSev(r, [0.8, 0.18, 0.02]), tr);
+            const out = lossAt(s, r, base, sev, { people: obs });
+            event(s, 'risk', `소천체 충돌(${SEV_NAME[sev]}) — ${base.name}: ${out.join(', ') || '피해 경미'}`, { ref: base.id, trace: tr });
+          } else event(s, 'risk', `소천체가 ${hit?.name ?? '빈 곳'}에 떨어졌다. 거점 피해는 없다`, { trace: tr });
+        } else event(s, 'risk', '충돌 궤도의 소천체를 행성 방어가 비껴 냈다', { trace: tr });
+      }
+    }
+  }
+
+  // 2. 혜성
+  {
+    const r = rng(s.seed, '혜성', m);
+    const ice = Object.values(w.bodies).some((b) => b.type === 'icegiant');
+    const rate = 0.2 * (ice ? 0.5 : 1);
+    if (r() < P(rate)) {
+      const x = r();
+      const tr: Trace = { base: rate, factors: [{ name: '얼음 거인 차단', value: ice ? '×0.5' : '—' }], roll: x };
+      if (x < 0.85) {
+        const months = Math.round(between(r, 6, 12));
+        addMod(s, { source: 'event', target: { kind: 'morale' }, op: 'add', value: 0.05, duration: { months, startM: m }, label: '혜성 장관' });
+        event(s, 'risk', `장주기 혜성이 하늘을 가로질렀다. 사기 +0.05(${months}개월)`, { trace: tr });
+      } else if (x < 0.95) {
+        const amt = between(r, 5000, 20000);
+        if (s.stock.prop >= 800) {
+          s.stock.prop -= 500;
+          s.stock.vol += amt;
+          event(s, 'capture', `혜성 조각 포획: 휘발물 ${fmt(amt)}`, { trace: tr });
+        }
+      } else if (r() < 0.01) {
+        const bases = s.bases.filter((b) => b.loc === 'surface');
+        if (bases.length) {
+          const base = bases[Math.floor(r() * bases.length)];
+          const out = lossAt(s, r, base, 'fatal', { people: obs });
+          event(s, 'risk', `혜성 조각 충돌(치명) — ${base.name}: ${out.join(', ')}`, { ref: base.id, trace: tr });
+        }
+      } else event(s, 'risk', '혜성이 가까이 지나갔다. 충돌 위협은 비껴갔다', { trace: tr });
+    }
+  }
+
+  // 3. 항성 플레어
+  {
+    const r = rng(s.seed, '플레어', m);
+    const fl = FLARE[w.starType] ?? FLARE.G;
+    const strong = /매우 높음/.test(String(w.spec.star.flare)) ? 1.3 : 1;
+    const rate = fl.rate * strong * modMul(s, 'risk', undefined, 'flare');
+    if (r() < P(rate)) {
+      const tr: Trace = { base: rate, factors: [{ name: `별 ${w.starType}형`, value: fl.rate }, { name: '피해 계수', value: fl.dmg }] };
+      const exposed = s.bases.filter((b) => b.loc !== 'surface' || !w.bodies[b.body]?.atmosphere);
+      const out: string[] = [];
+      for (const base of exposed) {
+        let sev = pickSev(r, [0.7, 0.25, 0.05]);
+        if (fl.dmg >= 2 && r() < 0.3) sev = sev === 'minor' ? 'major' : 'fatal';
+        sev = cohesionSoften(s, r, sev, tr);
+        const res = lossAt(s, r, base, sev, {
+          facs: (t) => (['solar', 'spacesolar', 'swarm', 'observatory', 'compute', 'dronefab'].includes(t) ? 1 : 0.3) * (base.kind === 'ship' && t === 'housing' ? 0 : 1),
+          people: sev === 'fatal' ? obs : 0,
+          machines: true,
+        });
+        if (res.length) out.push(`${base.name}(${SEV_NAME[sev]}): ${res.join(', ')}`);
+      }
+      const repair = Math.min(s.stock.chip, 20 * exposed.length);
+      s.stock.chip -= repair;
+      if (exposed.length) event(s, 'risk', `강한 항성 플레어 — ${out.join(' / ') || '노출 거점 경미 피해'}. 수리에 첨단 부품 ${fmt(repair)}`, { trace: tr });
+      else event(s, 'risk', '강한 항성 플레어. 대기 아래 거점은 통신 장애만 겪었다', { trace: tr });
+    }
+  }
+
+  // 4. 우주 쓰레기
+  {
+    const r = rng(s.seed, '쓰레기', m);
+    const bySys = new Map<string, Base[]>();
+    for (const b of s.bases) if (b.loc === 'orbit') {
+      const sys = w.bodies[b.body]?.system ?? '';
+      bySys.set(sys, [...(bySys.get(sys) ?? []), b]);
+    }
+    for (const [sys, arr] of bySys) {
+      if (arr.length <= 5) continue;
+      const ctl = arr.some((b) => b.fac.control) ? 0.3 : 1;
+      if (r() < P(0.02 * (arr.length - 5) * ctl)) {
+        const base = arr[Math.floor(r() * arr.length)];
+        const res = lossAt(s, r, base, 'minor', {});
+        event(s, 'risk', `궤도 쓰레기 충돌 — ${base.name}: ${res.join(', ') || '경미'}`, { ref: base.id, trace: { factors: [{ name: '천체계', value: sys }, { name: '궤도 구조물', value: arr.length }] } });
+      }
+    }
+  }
+
+  // 5. 지각 활동
+  {
+    const r = rng(s.seed, '지각', m);
+    const bodies = new Set(s.bases.filter((b) => b.loc === 'surface').map((b) => b.body));
+    for (const id of bodies) {
+      const body = w.bodies[id];
+      if (!body?.tectonic || r() >= P(body.tectonic)) continue;
+      const arr = s.bases.filter((b) => b.body === id && b.loc === 'surface');
+      const base = arr[Math.floor(r() * arr.length)];
+      const tr: Trace = { base: body.tectonic, factors: [{ name: body.name, value: body.type }] };
+      const sev = cohesionSoften(s, r, pickSev(r, [0.7, 0.27, 0.03]), tr);
+      const res = lossAt(s, r, base, sev, { people: 1 });
+      event(s, 'risk', `지각 활동(${SEV_NAME[sev]}) — ${base.name}: ${res.join(', ') || '경미'}`, { ref: base.id, trace: tr });
+    }
+  }
+
+  // 6. 질병
+  {
+    const r = rng(s.seed, '질병', m);
+    const crowd = s.shortage.housing > 0.05;
+    const microbe = s.bases.some((b) => b.residents > 0 && w.bodies[b.body]?.microbes && b.loc === 'surface');
+    if (crowd || microbe) {
+      const pop = popSplit(s).awake;
+      const med = capOf(s, 'medical') >= pop ? 0.5 : 1;
+      const rate = (0.05 + (crowd ? 0.15 : 0)) * med;
+      if (r() < P(rate)) {
+        const n = pop * between(r, 0.005, 0.02) * med;
+        const d = removePeople(s, n);
+        addMod(s, { source: 'event', target: { kind: 'morale' }, op: 'add', value: -0.05, duration: { months: 6, startM: m }, label: '전염병' });
+        event(s, 'risk', `전염병 — 사망 ${Math.round(d)}명, 사기 −0.05(6개월)`, { trace: { base: rate, factors: [{ name: '과밀', value: crowd ? '예' : '아니오' }, { name: '미생물 행성', value: microbe ? '예' : '아니오' }, { name: '의료', value: med, how: 'mul' }] } });
+      }
+    }
+  }
+
+  // 7. 생명유지 사고
+  {
+    const r = rng(s.seed, '생명유지', m);
+    for (const base of s.bases) {
+      if (base.residents < 1) continue;
+      const rate = 0.02 * (base.env === 'E4' || base.env === 'E8' ? 2 : 1);
+      if (r() >= P(rate)) continue;
+      const tr: Trace = { base: rate, factors: [{ name: '환경', value: base.env }] };
+      const sev = cohesionSoften(s, r, pickSev(r, [0.8, 0.2, 0]), tr);
+      const res = lossAt(s, r, base, sev, { facs: (t) => (t === 'housing' ? 0.2 : 0), people: 1 });
+      event(s, 'risk', `생명유지 사고(${SEV_NAME[sev]}) — ${base.name}: ${res.join(', ') || '경미'}`, { ref: base.id, trace: tr });
+    }
+  }
+
+  // 시설 용량 0 정리
+  for (const b of s.bases) for (const [k, f] of Object.entries(b.fac)) if (f.cap < 0.01 && k !== 'shipreactor') delete b.fac[k];
+}
+
+// ---------------------------------------------------------------- 지구 링크(15-2)
+
+const TECH_TARGETS = ['mine', 'smelter', 'greenhouse', 'hydro', 'chipfab', 'goodsplant', 'propplant', 'solar', 'fission', 'icemine', 'dronefab'];
+
+export function earthStep(s: SimState): void {
+  if (s.m % 12 !== 6) return;
+  if (s.m < s.earth.silentUntil) return;
+  const r = rng(s.seed, '지구', s.m);
+  const link = Math.min(3, s.world.era.link + (hasFac(s, 'earthcomm') ? 1 : 0));
+  const n = link >= 3 ? 2 : 1;
+  for (let i = 0; i < n; i++) {
+    const x = r();
+    if (x < 0.2) {
+      const t = TECH_TARGETS[Math.floor(r() * TECH_TARGETS.length)];
+      const v = between(r, 1.05, 1.2);
+      addMod(s, { source: 'earth', target: { kind: 'facilityEff', facility: t }, op: 'mul', value: v, duration: 'permanent', label: `지구 패킷: ${FAC[t].name} 개량(+${((v - 1) * 100).toFixed(0)}%)` });
+      event(s, 'earth', `지구 기술 패킷(즉시 적용형): ${FAC[t].name} 효율 +${((v - 1) * 100).toFixed(0)}%`);
+    } else if (x < 0.3) {
+      if (s.tech.level < 3) {
+        const v = between(r, 0.5, 0.7);
+        addMod(s, { source: 'earth', target: { kind: 'leapCost' }, op: 'mul', value: v, duration: 'permanent', label: `지구 패킷: 기술 도약 간소화(×${v.toFixed(2)})` });
+        event(s, 'earth', `지구 기술 패킷(간소화형): 기술 도약 비용·기간 ×${v.toFixed(2)}`);
+      }
+    } else if (x < 0.4) {
+      s.earth.frontier += 1;
+      event(s, 'earth', `지구 기술 패킷(최전선형): 지금은 쓸 수 없는 이론(누적 ${s.earth.frontier})`);
+      if (s.earth.frontier >= 3 && s.tech.level < 3) {
+        s.earth.frontier = 0;
+        addMod(s, { source: 'earth', target: { kind: 'leapCost' }, op: 'mul', value: 0.7, duration: 'permanent', label: '최전선 이론 세 편이 맞물려 도약이 쉬워졌다' });
+        event(s, 'earth', '최전선 이론 세 편이 맞물렸다: 기술 도약 비용·기간 ×0.70');
+      }
+    } else if (x < 0.7) {
+      if (s.earth.universal < 1.3) {
+        const v = between(r, 1.005, 1.01);
+        s.earth.universal *= v;
+        addMod(s, { source: 'earth', target: { kind: 'efficiency' }, op: 'mul', value: v, duration: 'permanent', label: '지구 정기 패킷(범용 누적)' });
+      }
+    } else if (x < 0.85) {
+      addMod(s, { source: 'earth', target: { kind: 'morale' }, op: 'add', value: 0.03, duration: { decayPerYear: 1, startM: s.m }, label: '지구의 좋은 소식' });
+      s.society.cohesion = Math.min(1, s.society.cohesion + 0.02);
+      s.society.legitimacy = Math.min(1, s.society.legitimacy + 0.02);
+      event(s, 'earth', '지구의 좋은 소식: 사기 +0.03, 결속·정당성 +0.02');
+    } else if (x < 0.97) {
+      addMod(s, { source: 'earth', target: { kind: 'morale' }, op: 'add', value: -0.04, duration: { decayPerYear: 0.7, startM: s.m }, label: '지구의 나쁜 소식' });
+      s.society.cohesion = Math.max(0, Math.min(1, s.society.cohesion + (r() < 0.5 ? 0.03 : -0.03)));
+      s.society.legitimacy = Math.max(0, s.society.legitimacy - 0.02);
+      s.society.axes.expand = Math.max(0.05, s.society.axes.expand - 0.02);
+      event(s, 'earth', '지구의 나쁜 소식: 사기 −0.04, 여론이 보존 쪽으로');
+    } else {
+      const years = Math.round(between(r, 2, 10));
+      s.earth.silentUntil = s.m + years * 12;
+      addMod(s, { source: 'earth', target: { kind: 'morale' }, op: 'add', value: -0.03, duration: { months: years * 12, startM: s.m }, label: '지구 링크 침묵' });
+      event(s, 'earth', `지구 신호가 끊겼다(${years}년 동안 침묵)`);
+    }
+  }
+}
