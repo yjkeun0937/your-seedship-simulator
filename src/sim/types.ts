@@ -201,7 +201,11 @@ export interface SimState {
   /** 천체계별 메인 AI 용량(개척선 AI) */
   aiBase: Record<string, number>;
   society: Society;
-  tech: { level: 1 | 2 | 3; leap?: { to: 2 | 3; startM: number; months: number; progress: number } };
+  tech: {
+    level: 1 | 2 | 3;
+    /** cost·energy는 시작 때 정해 고정한 월 비용 */
+    leap?: { to: 2 | 3; startM: number; months: number; progress: number; cost: { alloy: number; chip: number }; energy: number };
+  };
   modifiers: Modifier[];
   explored: Record<string, boolean>;
   policy: Weights;

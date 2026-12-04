@@ -250,9 +250,16 @@ export const ERAS: Record<EraYear, Era> = {
 /** 시설 등급이 수준보다 한·두 단계 높을 때의 계수 */
 export const TIER_COEF = [1.0, 0.7, 0.5];
 export const LEAP = {
-  1: { months: 36, cost: { alloy: 300, chip: 1000 } as Res, energy: 5000 },
-  2: { months: 60, cost: { alloy: 600, chip: 2000 } as Res, energy: 20000 },
+  1: { months: 36 },
+  2: { months: 60 },
 } as const;
+/**
+ * 도약 비용(0.10 보완): 가진 설비를 새 세대로 바꾸는 값.
+ * 시작 때 '지금 있는 시설·거점(개척선 본체 제외)을 처음부터 지을 때의 합금·첨단 부품'의 LEAP_SHARE를 도약 기간에 나눠 매달 내고,
+ * 에너지는 시작 때 발전량의 LEAP_ENERGY_SHARE를 매달 쓴다. 값은 시작 때 정해 끝까지 고정한다.
+ */
+export const LEAP_SHARE = 0.3;
+export const LEAP_ENERGY_SHARE = 0.15;
 export const EXPLORE_TIER_MULT = [1.0, 0.8, 0.6];
 
 // ---------------------------------------------------------------- 채취 등급(12-1)

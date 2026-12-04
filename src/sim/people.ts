@@ -1,7 +1,7 @@
 // 사람(11장), 사회 지표(14장), 기술 도약(8-11).
 
-import { LEAP, gravityBirthMult, type ResId } from './data';
-import { addMod, capOf, event, gravityOf, modAdd, modMul, popSplit } from './model';
+import { BASES, ENV, FAC, LEAP, LEAP_ENERGY_SHARE, LEAP_SHARE, gravityBirthMult } from './data';
+import { addMod, buildCost, capOf, event, fmt, gravityOf, modAdd, modMul, popSplit } from './model';
 import { between, binomial, poisson, rng } from './rng';
 import type { SimState } from './types';
 
@@ -149,17 +149,48 @@ export function leapMul(s: SimState): number {
   return Math.max(0.3, modMul(s, 'leapCost'));
 }
 
+/** 지금 있는 시설·거점을 처음부터 지을 때의 합금·첨단 부품(개척선 본체 제외, 개척선 안 시설은 포함) */
+export function facilityValue(s: SimState): { alloy: number; chip: number } {
+  const v = { alloy: 0, chip: 0 };
+  for (const b of s.bases) {
+    for (const f of Object.values(b.fac)) {
+      const c = buildCost(FAC[f.type], b, f.cap);
+      v.alloy += c.alloy ?? 0;
+      v.chip += c.chip ?? 0;
+    }
+    if (b.kind !== 'ship') {
+      const em = ENV[b.env];
+      v.alloy += BASES[b.kind].cost[1] * em.alloy;
+      v.chip += BASES[b.kind].cost[2] * em.chip;
+    }
+  }
+  return v;
+}
+
+/** 지금 도약을 시작하면 정해질 기간과 월 비용. 간소화 패킷(leapMul)은 기간과 총비용을 함께 줄인다(월 비용은 그대로) */
+export function leapPlan(s: SimState): { months: number; cost: { alloy: number; chip: number }; energy: number; value: { alloy: number; chip: number }; mul: number } {
+  const def = LEAP[s.tech.level as 1 | 2];
+  const mul = leapMul(s);
+  const months = Math.max(6, Math.round(def.months * mul));
+  const value = facilityValue(s);
+  const total = (k: 'alloy' | 'chip') => value[k] * LEAP_SHARE * mul;
+  return {
+    months,
+    cost: { alloy: total('alloy') / months, chip: total('chip') / months },
+    energy: s.energy.prod * LEAP_ENERGY_SHARE,
+    value,
+    mul,
+  };
+}
+
 export function techStep(s: SimState): void {
   const lp = s.tech.leap;
   if (!lp) return;
-  const def = LEAP[(lp.to - 1) as 1 | 2];
-  const mul = leapMul(s);
-  let ok = true;
-  for (const [r, v] of Object.entries(def.cost) as [ResId, number][]) if (s.stock[r] < v * mul) ok = false;
-  if (!ok || s.energy.use > s.energy.prod + s.energyStored + 1) return;
-  for (const [r, v] of Object.entries(def.cost) as [ResId, number][]) {
-    s.stock[r] -= v * mul;
-    s.flow[r].use += v * mul;
+  if (s.stock.alloy < lp.cost.alloy || s.stock.chip < lp.cost.chip) return;
+  if (s.energy.use > s.energy.prod + s.energyStored + 1) return;
+  for (const r of ['alloy', 'chip'] as const) {
+    s.stock[r] -= lp.cost[r];
+    s.flow[r].use += lp.cost[r];
   }
   lp.progress = Math.min(1, lp.progress + 1 / lp.months);
   if (lp.progress >= 1) {
@@ -171,14 +202,25 @@ export function techStep(s: SimState): void {
 
 export function startLeap(s: SimState, why: string): void {
   const to = (s.tech.level + 1) as 2 | 3;
-  const def = LEAP[s.tech.level as 1 | 2];
-  const months = Math.max(6, Math.round(def.months * leapMul(s)));
-  s.tech.leap = { to, startM: s.m, months, progress: 0 };
+  const p = leapPlan(s);
+  const months = p.months;
+  s.tech.leap = { to, startM: s.m, months, progress: 0, cost: p.cost, energy: p.energy };
   addMod(s, {
     source: 'tech', target: { kind: 'efficiency' }, op: 'mul', value: 1, duration: 'permanent',
     label: `기술 도약 T${s.tech.level}→T${to}(${months}개월, 등급 계수 선형 상승)`,
   });
-  event(s, 'leap', `기술 도약 시작: T${s.tech.level} → T${to}, ${months}개월`, { trace: { factors: [{ name: '이유', value: why }] } });
+  event(s, 'leap', `기술 도약 시작: T${s.tech.level} → T${to}, ${months}개월(월 합금 ${fmt(p.cost.alloy)}·첨단 ${fmt(p.cost.chip)}·에너지 ${fmt(p.energy)})`, {
+    trace: {
+      factors: [
+        { name: '이유', value: why },
+        { name: '시설·거점 건설비(합금/첨단)', value: `${fmt(p.value.alloy)} / ${fmt(p.value.chip)}` },
+        { name: '도약 비율', value: LEAP_SHARE },
+        { name: '패킷 배율', value: p.mul.toFixed(2) },
+        { name: '기간', value: `${months}개월` },
+        { name: '에너지(발전량 × 비율)', value: `${fmt(s.energy.prod)} × ${LEAP_ENERGY_SHARE}` },
+      ],
+    },
+  });
 }
 
 export function humansTotal(s: SimState): number {

@@ -51,7 +51,7 @@ describe('효율·기술 등급·모디파이어(8-10, 8-11, 15-1)', () => {
     expect(facEff(s, ship, 'housing')).toBeCloseTo(1.0);
     expect(tierCoef(s, 2)).toBeCloseTo(0.7);
     expect(tierCoef(s, 3)).toBeCloseTo(0.5);
-    s.tech.leap = { to: 2, startM: 0, months: 36, progress: 0.5 };
+    s.tech.leap = { to: 2, startM: 0, months: 36, progress: 0.5, cost: { alloy: 0, chip: 0 }, energy: 0 };
     expect(tierCoef(s, 2)).toBeCloseTo(0.85);
     expect(tierCoef(s, 3)).toBeCloseTo(0.6);
   });

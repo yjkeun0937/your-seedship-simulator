@@ -240,7 +240,7 @@ export function energyStep(s: SimState, net: Net): void {
     }
   }
   fixed += s.drones * 1 + s.androids * 3;
-  if (s.tech.leap) fixed += s.tech.leap.to === 2 ? 5000 : 20000;
+  if (s.tech.leap) fixed += s.tech.leap.energy;
   let demand = fixed + Object.values(groups).reduce((a, g) => a + g.demand, 0);
   const avail = prod + s.energyStored;
   s.op.energyCut = Math.max(0, demand - avail);

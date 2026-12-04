@@ -1,12 +1,12 @@
 // 자동 운영자(10장): 규칙(해동·출생·재배치·관리력) + 유틸리티 점수(건설·탐사·도약).
 // 모든 결정은 이유와 추적(trace)을 남긴다(14-3).
 
-import { BASES, ENV, FAC, FLARE, LEAP, RES_IDS, RES_MASS, type BaseKind, type FacDef, type ResId } from './data';
+import { BASES, ENV, FAC, FLARE, RES_IDS, RES_MASS, type BaseKind, type FacDef, type ResId } from './data';
 import {
   bodySpaceUsed, capOf, chipPressure, event, extractCoef, facEff, facName, fmt, gestating, gravityOf, popSplit, resZero, solarFactor,
   spaceFree, thawingCount,
 } from './model';
-import { startLeap, startThaw, startWombs } from './people';
+import { leapPlan, startLeap, startThaw, startWombs } from './people';
 import { startBuild, startExplore, startNewBase, startRelocate, startSpace } from './sites';
 import { gravityBirthMult } from './data';
 import type { Base, Loc, SimState, TraceFactor } from './types';
@@ -107,7 +107,7 @@ function balance(s: SimState): Balance {
     for (const r of Object.keys(st.need) as ResId[]) demand[r] += Math.max(0, (st.need[r] ?? 0) - (st.got[r] ?? 0)) / 6;
   }
   energyDemand += s.drones + s.androids * 3;
-  if (s.tech.leap) energyDemand += s.tech.leap.to === 2 ? 5000 : 20000;
+  if (s.tech.leap) energyDemand += s.tech.leap.energy;
   // 유지보수
   for (const b of s.bases) for (const f of Object.values(b.fac)) {
     const d = FAC[f.type];
@@ -124,8 +124,8 @@ function balance(s: SimState): Balance {
   demand.goods += ((sp.adults + t) * 100 + sp.children * 70 + sp.elders * 120) * 1.2;
   demand.prop += s.transport.prop;
   if (s.tech.leap) {
-    const L = LEAP[(s.tech.leap.to - 1) as 1 | 2];
-    for (const [r, v] of Object.entries(L.cost) as [ResId, number][]) demand[r] += v;
+    demand.alloy += s.tech.leap.cost.alloy;
+    demand.chip += s.tech.leap.cost.chip;
   }
   return { demand, supply, energyDemand, energySupply, energyPending, surfaceEnergy };
 }
@@ -716,16 +716,20 @@ export function operate(s: SimState): void {
 
   // ---- 기술 도약(8-11)
   if (s.tech.level < 3 && !s.tech.leap) {
-    const L = LEAP[s.tech.level as 1 | 2];
-    const okAlloy = bal.supply.alloy - bal.demand.alloy >= (L.cost.alloy ?? 0) * 1.5;
-    const okChip = bal.supply.chip - bal.demand.chip >= (L.cost.chip ?? 0) * 1.5;
-    const okE = bal.energySupply - bal.energyDemand >= L.energy * 1.5;
-    const factor = s.policy.project > 0.12 ? 1.2 : 1.5;
-    void factor;
+    // 월 비용은 '지금 시작하면' 정해질 값(시설 건설비의 비율 ÷ 기간, 발전량의 비율)
+    const L = leapPlan(s);
+    const surA = bal.supply.alloy - bal.demand.alloy;
+    const surC = bal.supply.chip - bal.demand.chip;
+    const surE = bal.energySupply - bal.energyDemand;
+    const okAlloy = surA >= L.cost.alloy * 1.5;
+    const okChip = surC >= L.cost.chip * 1.5;
+    const okE = surE >= L.energy * 1.5;
     s.op.surplusMonths.alloy = okAlloy && okChip && okE ? (s.op.surplusMonths.alloy ?? 0) + 1 : 0;
-    if ((s.op.surplusMonths.alloy ?? 0) >= 12 && s.stock.alloy >= (L.cost.alloy ?? 0) * 6 && s.stock.chip >= (L.cost.chip ?? 0) * 6) {
-      startLeap(s, `잉여 12개월(합금·첨단·에너지 ≥ 월 소모 ×1.5), 비축 6개월분`);
-      s.decisions.push({ m: s.m, what: `기술 도약 시작 T${s.tech.level}→T${s.tech.level + 1}`, why: '잉여 조건 충족' });
+    if ((s.op.surplusMonths.alloy ?? 0) >= 12 && s.stock.alloy >= L.cost.alloy * 6 && s.stock.chip >= L.cost.chip * 6) {
+      const why = `잉여 12개월(합금 ${fmt(surA)} ≥ ${fmt(L.cost.alloy)}×1.5, 첨단 ${fmt(surC)} ≥ ${fmt(L.cost.chip)}×1.5, 에너지 ${fmt(surE)} ≥ ${fmt(L.energy)}×1.5), 비축 6개월분`;
+      const what = `기술 도약 시작 T${s.tech.level}→T${s.tech.level + 1}(${L.months}개월, 월 합금 ${fmt(L.cost.alloy)}·첨단 ${fmt(L.cost.chip)}·에너지 ${fmt(L.energy)})`;
+      startLeap(s, why);
+      s.decisions.push({ m: s.m, what, why, trace: { factors: [{ name: '시설·거점 건설비(합금/첨단)', value: `${fmt(L.value.alloy)} / ${fmt(L.value.chip)}` }, { name: '기간', value: `${L.months}개월` }] } });
     }
   }
   if (s.decisions.length > 4000) s.decisions.splice(0, s.decisions.length - 4000);

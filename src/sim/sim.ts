@@ -34,13 +34,15 @@ export function stepMonth(s: SimState): void {
     if (v) v[r] -= amt;
   });
   transportStep(s, net);
-  capStep(s, before);
   missionsStep(s);
   peopleStep(s);
   societyStep(s);
   techStep(s);
   risksStep(s);
   earthStep(s);
+  // 비축 상한은 달의 모든 수입·지출(도약 비용, 플레어 수리, 포획·지구 보급 포함)을 더한 순변화에 마지막으로 건다.
+  // 생산을 먼저 상한으로 자른 뒤 비용을 빼면 같은 달 생산으로 낼 수 있는 비용까지 비축에서 빠진다
+  capStep(s, before);
   checkEnd(s);
   s.m += 1;
 }
