@@ -1051,8 +1051,8 @@ select {
 .system3d canvas.panning {
   cursor: move;
 }
-.system3d canvas.tilting {
-  cursor: ns-resize;
+.system3d canvas.rotating {
+  cursor: grabbing;
 }
 .flow-legend {
   position: absolute;
@@ -1763,5 +1763,68 @@ select {
 @media (max-width: 720px) {
   .grade-bars {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---------------------------------------------------------------- 0.3.2 시점 초기화·포커스 */
+.view-reset.reset-stage {
+  position: absolute;
+  z-index: 4;
+  right: 10px;
+  bottom: 10px;
+  background: rgba(8, 13, 24, 0.8);
+}
+/* 흐름 범례는 초기화 버튼 왼쪽에 둔다 */
+.system3d .flow-legend {
+  right: 54px;
+  bottom: 12px;
+}
+.view-reset.reset-top {
+  display: none;
+}
+.info-focus {
+  margin-right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.info-focus.on {
+  background: #2f6fb3;
+  border-color: #8cc4ff;
+  color: #fff;
+}
+.focus-chip {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 0.85em;
+  color: var(--text);
+  background: rgba(16, 32, 58, 0.88);
+  border: 1px solid #3a6aa8;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.focus-chip[hidden] {
+  display: none;
+}
+.focus-chip b {
+  font-weight: 400;
+  opacity: 0.7;
+}
+@media (max-width: 760px) {
+  .view-reset.reset-stage {
+    display: none;
+  }
+  .view-reset.reset-top {
+    display: inline-flex;
+  }
+  .focus-chip {
+    bottom: 104px; /* 아래쪽 통계 바 위 */
   }
 }

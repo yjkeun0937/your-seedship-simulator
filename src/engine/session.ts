@@ -6,7 +6,7 @@ import { DAYS_PER_YEAR } from '../core/time';
 import { log, type AiCallData } from '../core/log';
 import { modelOf, type AiConfig } from '../ai/config';
 import { AiError, AI_ERROR_TEXT, callAi, type AiMessage, type Tokens } from '../ai/providers';
-import { buildPrompt, foodLine, type SegmentPlan } from './prompt';
+import { buildPrompt, foodLine, thawLine, type SegmentPlan } from './prompt';
 import { choiceRetryInstruction, retryInstruction } from './promptText';
 import { parseJsonLines } from './parse';
 import { checkSegment, emptyLedger, type CheckResult } from './check';
@@ -15,6 +15,7 @@ import { growthRef } from './growth';
 import { rollDice, thresholds } from './dice';
 import { mockSegmentText } from './mock';
 import { cardsRevealing } from './conditions';
+import { planSeed } from './seedship';
 import { saveRecord } from '../core/store';
 
 export type SessionStatus =
@@ -267,6 +268,11 @@ export class GameSession {
       growth: growthRef(this.rec, last ? last.endState : this.rec.initialState, startDay, endDay),
       wombMax: Math.floor(((this.rec.world?.ship.wombs ?? 40) * (endDay - startDay)) / DAYS_PER_YEAR / 0.75),
       food: foodLine(this.rec, base, plan0, last),
+      thaw: thawLine(this.rec, base),
+      ...(() => {
+        const sp = planSeed(this.rec, base, last, chosenId, startDay, endDay, lastSegment);
+        return sp ? { seed: sp } : {};
+      })(),
       ...(() => {
         const rv = cardsRevealing(this.rec, startDay, endDay);
         if (!rv.length) return {};

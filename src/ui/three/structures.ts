@@ -111,19 +111,43 @@ export function elevatorModel(planetR: number, length: number, dir: THREE.Vector
  * 다이슨 스웜: 항성 둘레의 기울어진 고리 여러 개를 따라 도는 집광판 무리.
  * count는 집광판 수(에너지 생산량에 맞춰 늘린다). 원점은 항성 중심.
  */
-export function dysonSwarmModel(starR: number, count: number): StructureModel {
+/** 0.3.2: 스웜 규모(판 수·고리 수·바깥 고리 반지름 배수) */
+export interface SwarmSpec {
+  count: number;
+  rings: number;
+  /** 가장 바깥 고리 반지름(starR의 배수). 가장 안쪽은 1.7 */
+  outer: number;
+}
+
+/**
+ * 0.3.2: 스웜 전력(W, 모든 스웜 거점의 합)에 맞춘 규모. 1e12 W에 약 30장·고리 2개에서
+ * 1e15 W 약 440장, 1e18 W 약 1,270장, 1e21 W 2,400장(상한)까지 늘고 고리 범위도 넓어진다.
+ * 전력을 모르면(0) 1e15 W로 본다. 0.25자릿수 단위로 끊어 같은 단계면 같은 모형이다.
+ */
+export function swarmSpec(energyW: number): SwarmSpec {
+  const L0 = energyW > 0 ? Math.log10(energyW) : 15;
+  const L = Math.round(L0 * 4) / 4;
+  const t = Math.max(0, Math.min(1, (L - 12) / 9));
+  return {
+    count: Math.round(30 + 2370 * Math.pow(t, 1.6)),
+    rings: Math.max(2, Math.min(9, Math.round(2 + (L - 12) * 0.8))),
+    outer: 1.9 + 1.6 * t,
+  };
+}
+
+export function dysonSwarmModel(starR: number, spec: SwarmSpec, seed0 = 3): StructureModel {
   const g = new THREE.Group();
-  const n = Math.max(24, Math.min(2400, Math.round(count)));
-  const rings = Math.max(3, Math.min(9, Math.round(Math.sqrt(n) / 4)));
+  const n = Math.max(12, Math.min(2400, Math.round(spec.count)));
+  const rings = Math.max(1, Math.min(9, spec.rings));
   const plate = new THREE.CircleGeometry(starR * 0.045, 6);
   const mat = new THREE.MeshStandardMaterial({ color: 0xffe9a8, emissive: 0x5a3c08, roughness: 0.35, metalness: 0.6, side: THREE.DoubleSide });
   const ringGroups: { grp: THREE.Group; w: number }[] = [];
-  let seed = 3;
+  let seed = seed0;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const dummy = new THREE.Object3D();
   for (let k = 0; k < rings; k++) {
-    const per = Math.round(n / rings);
-    const radius = starR * (1.7 + (k / Math.max(1, rings - 1)) * 1.3);
+    const per = Math.max(4, Math.round(n / rings));
+    const radius = starR * (1.7 + (k / Math.max(1, rings - 1)) * (spec.outer - 1.7));
     const grp = new THREE.Group();
     grp.rotation.set((rnd() - 0.5) * 2.4, rnd() * Math.PI, (rnd() - 0.5) * 2.4);
     const inst = new THREE.InstancedMesh(plate, mat, per);
@@ -155,8 +179,3 @@ export function dysonSwarmModel(starR: number, count: number): StructureModel {
   };
 }
 
-/** 에너지 생산량(W)에 맞춘 집광판 수(로그 비례) */
-export function swarmCount(energyProdW: number): number {
-  if (!(energyProdW > 0)) return 900;
-  return 300 + 300 * Math.max(0, Math.log10(energyProdW) - 15);
-}

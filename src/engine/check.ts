@@ -23,6 +23,7 @@ import { hasReachWord, plainNumbers, powerNumber, powersIn } from '../core/numte
 import { awakeOf, foodParams, foodStep, hasFood, sitesFood, type FoodStep } from '../core/food';
 import { biggest, collectEffects, foodLossFrac, LOSS, POP_LOSS, readEffect, type RawEffect } from './effects';
 import type { SegmentPlan } from './prompt';
+import { applySeedChoice, applySeedState, ensureLaunchEvent, markSeedOffer } from './seedship';
 
 export interface CheckContext {
   rec: PlayRecord;
@@ -91,7 +92,7 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
   const th = thresholds(rec.world?.conditions.D ?? 0);
 
   // ---------------------------------------------------------------- 대장
-  const ledger = applyLedger(ctx.baseLedger, ledgerObj, errors, warnings, repair, fix);
+  const ledger = applyLedger(ctx.baseLedger, ledgerObj, warnings, fix);
 
   // ---------------------------------------------------------------- 상태
   if (!stateObj) {
@@ -116,6 +117,9 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
   const eff = [...raw.map((r) => r.effect), ...(plan.cardEffects ?? [])];
   for (const ce of plan.cardEffects ?? []) fix(`지연 공개 카드의 효과(${ce.target} ${ce.size})를 적용했다`);
 
+  // 0.3.2: 씨앗선 착공·출항(출항 인원은 vital.departed로 넘기고 연령 계산이 인구에서 뺀다)
+  applySeedState(base, end, plan.seed, plan.startDay, fix);
+
   const years = (plan.endDay - plan.startDay) / DAYS_PER_YEAR;
   const food = checkPopulation(ctx, end, years, eff, errors, warnings, repair, fix);
   checkIndustry(base, end, plan.endDay - plan.startDay, rec.world?.derived.initialDoublingDays ?? 70, errors, repair, fix);
@@ -124,6 +128,16 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
   // ---------------------------------------------------------------- 산업 성장 기준(0.2.2)·실패 효과(0.3)·전력 비율
   checkGrowth(ctx, end, eff, errors, warnings, repair, fix);
   capPowerRatio(base, end, fix);
+
+  // 0.3.2: 없는 거점을 가리키는 흐름(로그: 'mothersship' 오타)은 화면용이라 그 흐름만 뺀다
+  {
+    const ids = new Set(end.sites.map((s) => s.id));
+    const bad = end.flows.filter((f) => !ids.has(f.from) || !ids.has(f.to));
+    if (bad.length) {
+      end.flows = end.flows.filter((f) => ids.has(f.from) && ids.has(f.to));
+      fix(`없는 거점을 가리키는 흐름 ${bad.map((f) => `${f.from}→${f.to}`).join(', ')}을 뺐다`);
+    }
+  }
 
   // 기록 검산(합계·소비 ≤ 생산·거점 참조 등)
   let issues: Issue[] = [];
@@ -186,28 +200,41 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
         kind = guess;
       }
     }
-    const title = plainNumbers(str(o.title).trim());
+    let title = plainNumbers(str(o.title).trim());
     const text = plainNumbers(str(o.text).trim());
-    if (!title || !text) {
-      if (repair) return void fix(`${label}: 제목이나 본문이 없어 뺐다`);
-      return void errors.push(`${label}: 제목이나 본문이 비었다`);
+    // 0.3.2: 빈 사건은 다시 요청하지 않는다. 본문만 있으면 본문 앞부분을 제목으로, 본문이 없으면 그 사건만 뺀다
+    if (!text) return void fix(`${label}: 본문이 없어 뺐다`);
+    if (!title) {
+      title = titleFromText(text);
+      fix(`${label}: 제목이 비어 본문 앞부분("${title}")을 제목으로 썼다`);
     }
     const ev: GameEvent = { day, kind, title, text };
     const sites = Array.isArray(o.sites) ? o.sites.map(str).filter(Boolean) : [];
+    // 0.3.2: 사건의 거점·인물 참조는 화면용이라 틀린 참조만 빼고 다시 요청하지 않는다
     const badSites = sites.filter((s) => !known.has(s));
-    if (badSites.length) {
-      if (repair) fix(`${label}: 없는 거점 ${badSites.join(', ')} 참조를 뺐다`);
-      else errors.push(`${label}: 상태에 없는 거점 id ${badSites.join(', ')}를 가리킨다`);
-    }
+    if (badSites.length) fix(`${label}: 상태에 없는 거점 ${badSites.join(', ')} 참조를 뺐다`);
     const okSites = sites.filter((s) => known.has(s));
     if (okSites.length) ev.sites = okSites;
-    const people = Array.isArray(o.people) ? o.people.map(str).filter(Boolean) : [];
-    const badPeople = people.filter((p) => !peopleIds.has(p));
-    if (badPeople.length) {
-      if (repair) fix(`${label}: 대장에 없는 인물 ${badPeople.join(', ')} 참조를 뺐다`);
-      else errors.push(`${label}: 대장에 없는 인물 id ${badPeople.join(', ')}를 가리킨다(새 인물은 ledger add에 넣는다)`);
+    // 0.3.2: 인물을 id 대신 객체({id, name, role})로 쓴 경우(로그 6구간 연속) id를 꺼내고, 대장에 없으면 대장에 더한다
+    const people: string[] = [];
+    for (const p of Array.isArray(o.people) ? o.people : []) {
+      if (p && typeof p === 'object') {
+        const po = p as Record<string, unknown>;
+        const id = str(po.id).trim();
+        if (!id) continue;
+        if (!peopleIds.has(id) && str(po.name).trim()) {
+          const item = { ...po, id } as LedgerItem;
+          delete (item as Record<string, unknown>).kind;
+          ledger.people.push(item);
+          peopleIds.add(id);
+          fix(`${label}: 인물 객체 ${id}(${str(po.name)})를 대장에 더했다`);
+        }
+        people.push(id);
+      } else if (str(p)) people.push(str(p));
     }
-    const okPeople = people.filter((p) => peopleIds.has(p));
+    const badPeople = people.filter((p) => !peopleIds.has(p));
+    if (badPeople.length) fix(`${label}: 대장에 없는 인물 ${badPeople.join(', ')} 참조를 뺐다`);
+    const okPeople = [...new Set(people.filter((p) => peopleIds.has(p)))];
     if (okPeople.length) ev.people = okPeople;
     // 6. 주사위(0.3: 값과 성패는 코드가 알고 있으므로 고치고 다시 요청하지 않는다)
     const r = o.roll as Record<string, unknown> | null | undefined;
@@ -239,12 +266,18 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
       fix('사건이 없어 추세 사건 하나를 넣었다');
     } else errors.push('사건이 하나도 없다(3~12개)');
   } else if (evs.length < 3 || evs.length > 12) warnings.push(`사건 수 ${evs.length}개(권장 3~12개)`);
+  ensureLaunchEvent(evs, plan.seed, fix);
   demoteRepeatedVital(evs, ctx.history, fix);
 
   // ---------------------------------------------------------------- 선택지·결말
   let ending: Ending | undefined;
   if (endingObj) {
     ending = { type: str(endingObj.ending) || '결말', title: str(endingObj.title) || '이야기의 끝', text: plainNumbers(str(endingObj.text)) };
+    // 0.3.2: 씨앗선을 보내도 판은 계속된다. '다음 씨앗' 결말은 받지 않고 선택지를 요구한다
+    if (/씨앗|성간|개척선/.test(ending.type)) {
+      warnings.push(`결말 "${ending.type}"은 쓰지 않는다(씨앗선 출항 뒤에도 이야기는 이어진다)`);
+      ending = undefined;
+    }
   }
   let choice: Choice | undefined;
   if (!ending) {
@@ -254,6 +287,10 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
         fix('선택지가 없어 코드가 기본 선택지를 넣었다');
       } else errors.push('choice 줄이 없다');
     } else choice = toChoice(choiceObj, plan.optionCount, plan.optionN, errors, warnings, repair, fix);
+    if (choice) {
+      applySeedChoice(choice, plan.seed, str(choiceObj?.recommended), fix);
+      markSeedOffer(end, plan.seed, plan.endDay);
+    }
   }
 
   const segment: Segment = {
@@ -327,6 +364,13 @@ function toState(o: Record<string, unknown>, base: State, bodyIds: Set<string>, 
   // 0.3: 누적값이 줄었거나 빠졌으면 앞 값으로(로그: thawed 120 → 100, birthsNatural 누락). 다시 요청하지 않는다
   for (const k of Object.keys(v) as (keyof typeof v)[]) {
     if (!isNum(vital[k]) && !(typeof vital[k] === 'string' && isNum(Number(vital[k])))) fix(`vital.${k}가 빠져 앞 값 ${base.vital[k]}로 채웠다`);
+    // 0.3.2: 해동을 누적이 아니라 이번 구간 값으로 쓴 경우(로그: 120 → 50, 동면도 50명 줄었다)는 더해서 누적으로 고친다
+    const dDormant = base.population.dormant - population.dormant;
+    if (k === 'thawed' && v.thawed > 0 && v.thawed < base.vital.thawed && dDormant > 0 && Math.abs(dDormant - v.thawed) <= Math.max(2, 0.15 * v.thawed)) {
+      fix(`vital.thawed ${v.thawed}는 이번 구간 해동 수로 보여(동면 ${dDormant}명 감소) 누적 ${base.vital.thawed + v.thawed}로 고쳤다`);
+      v.thawed = base.vital.thawed + v.thawed;
+      continue;
+    }
     if (v[k] < base.vital[k]) {
       fix(`vital.${k}는 누적값인데 ${base.vital[k]}에서 ${v[k]}로 줄어 앞 값으로 되돌렸다`);
       v[k] = base.vital[k];
@@ -345,6 +389,12 @@ function toState(o: Record<string, unknown>, base: State, bodyIds: Set<string>, 
     if (!SITE_KINDS.includes(kind)) {
       warnings.push(`거점 ${id}의 종류 "${kind}"를 모른다. ${prev?.kind ?? '기지'}로 둔다`);
       kind = prev?.kind ?? '기지';
+    }
+    // 0.3.2: 이름이 분명한 특수 구조물은 종류를 맞춘다(로그: 궤도 조선소·궤도 태양광을 '기지'·'거주지'로 씀)
+    const named = kindFromName(`${str(x.name)} ${id}`, str(x.body) || prev?.body || '', x.orbital === true || prev?.orbital === true);
+    if (named && named !== kind) {
+      fix(`거점 ${id}(${str(x.name)})의 종류를 이름에 맞게 "${kind}"에서 "${named}"로`);
+      kind = named;
     }
     const s: Site = {
       id,
@@ -417,6 +467,9 @@ function toState(o: Record<string, unknown>, base: State, bodyIds: Set<string>, 
     flows,
     environment: env,
   };
+  // 0.3.2: 출항 누적과 씨앗선 진행은 코드가 관리한다(AI 값은 쓰지 않는다)
+  if (base.vital.departed !== undefined) st.vital.departed = base.vital.departed;
+  if (base.seed) st.seed = structuredClone(base.seed);
   // 0.3: 식량 비축은 코드가 계산한다(checkPopulation). 시작 상태에 비축이 있는 판만 식량을 다룬다
   if (hasFood(base)) st.foodStockT = base.foodStockT;
   recomputeTotals(st);
@@ -485,7 +538,8 @@ function checkPopulation(ctx: CheckContext, end: State, years: number, eff: Effe
   let est: FoodStep | null = null;
   if (foodOn) {
     const births = end.vital.birthsWomb + end.vital.birthsNatural - base.vital.birthsWomb - base.vital.birthsNatural;
-    const awake1 = Math.max(0, awake0 + births + (end.vital.thawed - base.vital.thawed) - aiDeaths);
+    const departed = (end.vital.departed ?? 0) - (base.vital.departed ?? 0);
+    const awake1 = Math.max(0, awake0 + births + (end.vital.thawed - base.vital.thawed) - aiDeaths - departed);
     est = foodStep(fp, awake0, awake1, prod0, prod1, base.foodStockT ?? 0, years, lossFrac);
   }
   const short = est?.shortage ?? 0;
@@ -832,7 +886,8 @@ function checkRoll(r: Record<string, unknown>, dice: number[], th: Record<Catego
     fix(`${label}: 주사위 번호 "${str(r.die)}"를 R${die}로`);
   }
   const v = dice[die - 1];
-  if (!(Math.abs(v - value) < 0.006)) fix(`${label}: R${die} 값 ${Number.isFinite(value) ? value : '없음'}을 코드 값 ${v.toFixed(2)}로`);
+  // 0.3.2: 프롬프트가 주사위 값을 주지 않으므로 value는 비어 있는 게 정상이다(코드가 채운다)
+  if (Number.isFinite(value) && !(Math.abs(v - value) < 0.006)) fix(`${label}: R${die} 값 ${Number.isFinite(value) ? value : '없음'}을 코드 값 ${v.toFixed(2)}로`);
   const should: '성공' | '실패' = v < th[category] ? '성공' : '실패';
   const said = str(r.result);
   if (said !== should) {
@@ -948,8 +1003,37 @@ export function fallbackChoice(optionCount: '2' | '2-3'): Choice {
   return { question: '앞으로 몇 해의 우선순위를 어떻게 둘 것인가?', weight: '중요', options, chosen: '', auto: false, recommended: 'A' };
 }
 
+/** 0.3.2: 이름으로 알 수 있는 특수 구조물의 종류. 모르면 null(AI가 쓴 종류를 그대로 쓴다) */
+export function kindFromName(name: string, body: string, orbital: boolean): SiteKind | null {
+  const n = name.toLowerCase();
+  if (/엘리베이터|elevator|궤도\s*승강/.test(n)) return '우주 엘리베이터';
+  if (/스웜|swarm|다이슨|dyson/.test(n) || (body === STAR_BODY && /집광|태양광|광포집|솔라/.test(n))) return '다이슨 스웜';
+  if (/조선소|shipyard|도크/.test(n)) return '조선소';
+  if (orbital && /거주\s*링|회전\s*거주|오닐|실린더|토러스|habitat/.test(n)) return '우주 거주지';
+  return null;
+}
+
+/** 0.3.2: kind가 없거나 틀린 대장 항목의 종류를 필드 모양으로 짐작한다 */
+function guessLedgerKind(o: Record<string, unknown>): keyof Ledger | null {
+  const id = str(o.id);
+  const k = str(o.kind);
+  if (/인물|person|people/.test(k) || /^p-/.test(id) || (o.name && o.role)) return 'people';
+  if (/집단|group/.test(k) || /^g-/.test(id) || o.stance || o.relations) return 'groups';
+  if (/프로젝트|project/.test(k) || /^pj-/.test(id) || o.goal || o.progress !== undefined) return 'projects';
+  if (/기술|tech/.test(k) || o.tech) return 'tech_changes';
+  if (/실|thread/.test(k) || /^t-/.test(id) || o.reveal) return 'threads';
+  return null;
+}
+
+/** 0.3.2: 제목이 빈 사건에 본문 첫 마디로 제목을 만든다 */
+export function titleFromText(text: string): string {
+  const first = text.split(/[.!?。,]/)[0].trim();
+  const t = first.length >= 4 ? first : text;
+  return t.length > 18 ? `${t.slice(0, 17)}…` : t;
+}
+
 /** 대장 적용: add/update/remove */
-function applyLedger(base: Ledger, o: Record<string, unknown> | undefined, errors: string[], warnings: string[], repair: boolean, fix: (m: string) => void): Ledger {
+function applyLedger(base: Ledger, o: Record<string, unknown> | undefined, warnings: string[], fix: (m: string) => void): Ledger {
   const led: Ledger = structuredClone(base);
   if (!o) {
     warnings.push('ledger 줄이 없다(대장 변경 없음으로 본다)');
@@ -958,11 +1042,18 @@ function applyLedger(base: Ledger, o: Record<string, unknown> | undefined, error
   const all = () => LEDGER_KINDS.flatMap((k) => led[k]);
   for (const raw of Array.isArray(o.add) ? (o.add as Record<string, unknown>[]) : []) {
     if (!raw || typeof raw !== 'object') continue;
-    const kind = str(raw.kind) as keyof Ledger;
+    let kind = str(raw.kind) as keyof Ledger;
     const id = str(raw.id);
+    // 0.3.2: 종류가 틀리면 항목의 모양으로 짐작하고, 짐작이 안 되면 그 항목만 뺀다(다시 요청하지 않는다)
+    if (id && !LEDGER_KINDS.includes(kind)) {
+      const guess = guessLedgerKind(raw);
+      if (guess) {
+        fix(`대장 항목 ${id}의 종류 "${str(raw.kind)}"를 ${guess}로 짐작했다`);
+        kind = guess;
+      }
+    }
     if (!LEDGER_KINDS.includes(kind) || !id) {
-      if (repair) fix(`대장 항목 ${id || '(id 없음)'}의 종류 "${kind}"가 없어 뺐다`);
-      else errors.push(`ledger add 항목 ${id || '(id 없음)'}: kind는 groups·people·projects·tech_changes·threads 중 하나이고 id가 있어야 한다`);
+      fix(`대장 항목 ${id || '(id 없음)'}의 종류 "${kind}"를 알 수 없어 뺐다`);
       continue;
     }
     const item: LedgerItem = { ...raw, id } as LedgerItem;

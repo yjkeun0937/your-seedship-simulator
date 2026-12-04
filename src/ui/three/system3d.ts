@@ -1,8 +1,12 @@
-// 3D 항성계 화면(0.1.3, 0.1.4에서 기울이기 추가)
-// - 회전은 없다. 휠로 확대·축소, 가운데 버튼 또는 양쪽 버튼을 누른 채 끌어 이동.
-//   오른쪽 버튼을 누른 채 위아래로 끌면 기울인다(28°~90°, 90°는 바로 위에서 내려다보기). PageUp/PageDown도 같다.
-//   터치는 한 손가락 끌기로 이동, 두 손가락으로 확대·축소.
-// - 천체는 공전하지 않고 처음 배치한 자리에 머문다. 자전만 한다.
+// 3D 항성계 화면(0.1.3, 0.1.4에서 기울이기, 0.3.2에서 공전·시점 조작·포커스)
+// - 시점 조작(0.3.2): 왼쪽 버튼(터치는 한 손가락)을 누른 채 끌면 화면 가운데를 축으로 시점이 돈다.
+//   좌우로 끌면 방향(방위각), 위아래로 끌면 기울기(28°~90°)가 바뀐다. 오른쪽 버튼만으로 하는 조작은 없다.
+//   이동은 가운데 버튼, 왼쪽+오른쪽 버튼 함께 끌기, 화살표 키, 터치 두 손가락 끌기. 확대·축소는 휠, +/− 키, 두 손가락 벌리기·모으기.
+//   0 키나 초기화 버튼은 기울기·방향·확대를 처음으로 되돌리고 포커스를 푼다.
+// - 공전(0.3.2): 천체는 게임 날짜에 따라 항성 둘레를 돈다(리플레이·되감기와 같은 자리).
+//   3배속에서 가장 안쪽 행성이 약 10초에 한 바퀴, 바깥 행성은 (궤도 반지름 비)^0.75배로 느리다(실제 주기 비의 제곱근).
+//   위성은 3배속 기준 8초 이상. 행성에 딸린 위성·시설·구조물·이름표가 함께 움직인다.
+// - 포커스(0.3.2): 고른 오브젝트를 화면 가운데에 두고 공전해도 따라간다. 화면을 옮기거나 초기화하면 풀린다.
 // - 소행성대는 작은 알갱이 띠와, 기지가 들어설 수 있는 '큰 소행성'을 따로 그린다.
 // - 이동 화살표: 축소(천체계 사이) / 중간(한 행성계 안) / 확대(행성계 안, 표면 정착지 하나하나까지). 켜고 끌 수 있다.
 // - 천체·구조물을 누르면 선택을 알린다(정보 상자는 게임 화면이 그린다).
@@ -10,13 +14,15 @@
 import * as THREE from 'three';
 import { STAR_BODY, type Body, type PlayRecord, type Site } from '../../core/types';
 import type { Snapshot } from '../../core/timeline';
+import { DAYS_PER_YEAR } from '../../core/time';
 import { deriveFlows, lineBodyId } from '../../core/flows';
 import { fmtPower, fmtTons, h, s } from '../dom';
 import { FLOW_COLOR, SITE_ICON } from '../icons';
 import { esc, hideTip, showTip } from '../tooltip';
 import { asteroidGeometry, asteroidMaterial, lookFor } from './asteroid';
-import { dysonSwarmModel, elevatorModel, habitatModel, swarmCount, type StructureModel } from './structures';
+import { dysonSwarmModel, elevatorModel, habitatModel, swarmSpec, type StructureModel } from './structures';
 import { drawArrows, type ArrowSpec, type ScreenNode } from './arrows';
+import { sameSelection } from './sameSelection';
 import { bandsTexture, dotTexture, glowTexture, iconTexture, oceanTexture, ringTexture, rockyTexture, starTexture } from './textures';
 
 export type Selection =
@@ -26,22 +32,48 @@ export type Selection =
   | { type: 'feature'; body: string; id: string }
   | { type: 'site'; id: string };
 
+
 const ELEV_MIN = (28 * Math.PI) / 180; // 시선이 평면과 이루는 각(기본값이자 최소)
 const ELEV_MAX = Math.PI / 2; // 바로 위
 const FOV = 36;
 const STAR_R = 3;
 const HOUSE = 'M4 20V10l8-6 8 6v10H4z M10 20v-6h4v6';
+/** 0.3.2: 3배속(1초 = 1/12년)에서 가장 안쪽 행성이 10초에 한 바퀴 → 게임 날짜로 약 304일 */
+export const ORBIT_INNER_DAYS = (10 * DAYS_PER_YEAR) / 12;
+/** 0.3.2: 위성의 최소 표시 주기(3배속 8초) */
+export const ORBIT_MOON_DAYS = (8 * DAYS_PER_YEAR) / 12;
+
+/** 0.3.2: 표시 공전 주기(게임 날짜). 실제 주기 비(궤도 반지름 비의 1.5제곱)의 제곱근만큼 늘린다 */
+export function displayPeriodDays(au: number, innerAU: number): number {
+  return ORBIT_INNER_DAYS * Math.pow(Math.max(1, au / innerAU), 0.75);
+}
 
 type ArrowMode = 'far' | 'mid' | 'near';
 
 interface SysInfo {
   id: string; // 선 위 천체 id
-  center: THREE.Vector3;
+  center: THREE.Vector3; // bodyPos와 같은 객체(매 프레임 갱신)
   radius: number; // 행성계 경계(월드)
+}
+
+/** 위치를 따라가는 점: obj의 로컬 좌표 local을 월드로 옮긴 값을 v에 둔다 */
+interface Tracker {
+  v: THREE.Vector3;
+  obj: THREE.Object3D;
+  local: THREE.Vector3;
+}
+
+interface Orbiter {
+  obj: THREE.Object3D;
+  r: number;
+  a0: number;
+  periodDays: number;
 }
 
 export interface View3DOptions {
   onSelect: (sel: Selection | null) => void;
+  /** 0.3.2: 포커스가 바뀌면(사용자가 화면을 옮겨 풀린 경우 포함) 알린다 */
+  onFocus?: (sel: Selection | null) => void;
 }
 
 export class SystemView3D {
@@ -60,8 +92,10 @@ export class SystemView3D {
   private target = new THREE.Vector3();
   private dist = 120;
   private elev = ELEV_MIN;
-  private placedElev = ELEV_MIN;
-  private surfacePins: { sp: THREE.Sprite; id: string; center: THREE.Vector3; R: number; phi: number; spread: number }[] = [];
+  /** 0.3.2: 방위각(시선을 세로축으로 돌린 각) */
+  private az = 0;
+  private placedView = '';
+  private surfacePins: { sp: THREE.Sprite; id: string; R: number; phi: number; spread: number }[] = [];
   private fitted = false;
   private snap: Snapshot | null = null;
   private arrowsOn = true;
@@ -69,15 +103,26 @@ export class SystemView3D {
   private lastArrow = 0;
   private lastT = performance.now();
 
-  private bodyPos = new Map<string, THREE.Vector3>(); // 천체(위성 포함) 중심
+  // 0.3.2: 공전과 위치 추적
+  private day = 0;
+  private orbitDay = NaN;
+  private planets: Orbiter[] = [];
+  private moons: Orbiter[] = [];
+  private belts: { obj: THREE.Object3D; periodDays: number }[] = [];
+  private trackers: Tracker[] = [];
+  private siteTrackers: Tracker[] = [];
+  private maxOrbitR = 40;
+  private focusSel: Selection | null = null;
+
+  private bodyPos = new Map<string, THREE.Vector3>(); // 천체(위성 포함) 중심(월드, 매 프레임 갱신)
   private bodyR = new Map<string, number>(); // 보이는 반지름(월드)
+  private bodyAnchor = new Map<string, THREE.Object3D>(); // 천체에 딸린 것을 붙이는 묶음(행성계·위성·큰 소행성)
   private featurePos = new Map<string, THREE.Vector3>(); // `${body}/${feature}`
   private sitePos = new Map<string, THREE.Vector3>();
   private systems: SysInfo[] = [];
   private spinners: { obj: THREE.Object3D; ax: number; ay: number }[] = [];
   private pickables: THREE.Object3D[] = [];
-  private siteGroup = new THREE.Group();
-  private structGroup = new THREE.Group();
+  private siteObjs: THREE.Object3D[] = [];
   private structs: StructureModel[] = [];
   private siteKey = '';
   private selRing: THREE.Sprite;
@@ -108,6 +153,7 @@ export class SystemView3D {
     this.selRing.renderOrder = 10;
 
     this.build();
+    this.updateOrbits(true);
     this.bindInput();
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(this.el);
@@ -141,10 +187,32 @@ export class SystemView3D {
     this.placeSelRing();
   }
 
+  /** 0.3.2: 포커스. null이면 푼다 */
+  focus(sel: Selection | null): void {
+    const was = this.focusSel;
+    this.focusSel = sel && this.posOf(sel) ? sel : null;
+    if (this.focusSel) this.followFocus();
+    if (!sameSelection(was, this.focusSel)) this.opts.onFocus?.(this.focusSel);
+  }
+
+  get focused(): Selection | null {
+    return this.focusSel;
+  }
+
+  /** 0.3.2: 기울기·방향·확대를 처음으로 되돌리고 포커스를 푼다 */
+  resetView(): void {
+    this.focus(null);
+    this.elev = ELEV_MIN;
+    this.az = 0;
+    this.fit();
+  }
+
   update(snap: Snapshot): void {
     this.snap = snap;
-    // 다이슨 스웜은 에너지 생산이 크게 바뀌면(자릿수) 다시 만든다
-    const key = snap.sites.map((x) => (x.kind === '다이슨 스웜' ? `${x.id}~${Math.round(Math.log10(x.energyProdW + 1))}` : x.id)).join(',');
+    this.day = snap.day;
+    // 0.3.2: 다이슨 스웜은 모든 스웜 거점 전력 합의 단계(0.25자릿수)가 바뀌면 다시 만든다
+    const swarmW = (body: string) => snap.sites.filter((x) => x.kind === '다이슨 스웜' && x.body === body).reduce((a, x) => a + x.energyProdW, 0);
+    const key = snap.sites.map((x) => (x.kind === '다이슨 스웜' ? `${x.id}~${swarmSpec(swarmW(x.body)).count}` : x.id)).join(',');
     if (key !== this.siteKey) {
       this.siteKey = key;
       this.buildSites(snap.sites);
@@ -153,6 +221,12 @@ export class SystemView3D {
   }
 
   // ---------------------------------------------------------------- 장면 만들기
+  private track(obj: THREE.Object3D, local = new THREE.Vector3(), list = this.trackers): THREE.Vector3 {
+    const v = new THREE.Vector3();
+    list.push({ v, obj, local });
+    return v;
+  }
+
   private build(): void {
     const sc = this.scene;
     sc.add(new THREE.AmbientLight(0xffffff, 0.75));
@@ -188,7 +262,8 @@ export class SystemView3D {
     sc.add(glow);
     this.bodyPos.set('__star', new THREE.Vector3());
     this.bodyR.set('__star', STAR_R);
-    this.addLabel(this.rec.system.star.name, new THREE.Vector3(0, -STAR_R, 0), 'far', 14);
+    this.bodyAnchor.set(STAR_BODY, sc);
+    this.addLabel(this.rec.system.star.name, sc, new THREE.Vector3(0, -STAR_R, 0), 'far', 14);
 
     // 궤도 반지름: 로그 거리 + 최소 간격
     const line = this.rec.system.bodies.filter((b) => b.kind !== '위성').sort((a, b) => orbitAU(a) - orbitAU(b));
@@ -214,31 +289,31 @@ export class SystemView3D {
         prevOuter = r + 2.5;
       }
     }
+    this.maxOrbitR = Math.max(20, prevOuter);
+    const planetsAU = line.filter((b) => b.kind !== '소행성대').map(orbitAU);
+    const innerAU = Math.min(...(planetsAU.length ? planetsAU : line.map(orbitAU)));
 
-    // 각도: 황금각으로 흩어 놓아 서로 겹치지 않게
+    // 각도: 황금각으로 흩어 놓아 서로 겹치지 않게(게임 0일의 자리)
     const golden = (137.5 * Math.PI) / 180;
     let ang = (-28 * Math.PI) / 180;
     for (const b of line) {
       const r = orbitR.get(b.id)!;
+      const period = displayPeriodDays(orbitAU(b), innerAU);
       // 소행성대는 궤도선(원)을 그리지 않는다(0.2.1)
       if (b.kind !== '소행성대') this.addOrbit(r, 0x4a6fd6, 0.75);
-      if (b.kind === '소행성대') {
-        this.buildBelt(b, beltRange.get(b.id)!, ang);
-      } else {
-        const p = new THREE.Vector3(Math.cos(ang) * r, 0, Math.sin(ang) * r);
-        this.buildPlanet(b, p);
-      }
+      if (b.kind === '소행성대') this.buildBelt(b, beltRange.get(b.id)!, ang, period);
+      else this.buildPlanet(b, r, ang, period);
       ang += golden;
     }
-    sc.add(this.siteGroup, this.structGroup, this.selRing);
+    sc.add(this.selRing);
   }
 
-  private addOrbit(r: number, color: number, opacity: number, center = new THREE.Vector3(), dashed = false): void {
+  private addOrbit(r: number, color: number, opacity: number, parent: THREE.Object3D = this.scene, dashed = false): void {
     const pts: THREE.Vector3[] = [];
     const n = Math.max(64, Math.round(r * 8));
     for (let i = 0; i <= n; i++) {
       const a = (i / n) * Math.PI * 2;
-      pts.push(new THREE.Vector3(center.x + Math.cos(a) * r, center.y, center.z + Math.sin(a) * r));
+      pts.push(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r));
     }
     const g = new THREE.BufferGeometry().setFromPoints(pts);
     const m = dashed
@@ -246,7 +321,7 @@ export class SystemView3D {
       : new THREE.LineBasicMaterial({ color, transparent: true, opacity });
     const l = new THREE.Line(g, m);
     if (dashed) l.computeLineDistances();
-    this.scene.add(l);
+    parent.add(l);
   }
 
   private planetRadius(b: Body): number {
@@ -271,45 +346,58 @@ export class SystemView3D {
     return new THREE.MeshLambertMaterial({ map });
   }
 
-  private buildPlanet(b: Body, p: THREE.Vector3): void {
+  /** 행성계: 행성·위성·위성 궤도·경계선·시설을 한 묶음(g)에 넣고 묶음째 공전시킨다 */
+  private buildPlanet(b: Body, r: number, a0: number, periodDays: number): void {
     const R = this.planetRadius(b);
+    const g = new THREE.Group();
+    g.position.set(Math.cos(a0) * r, 0, Math.sin(a0) * r);
+    this.scene.add(g);
+    this.planets.push({ obj: g, r, a0, periodDays });
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(R, 96, 64), this.planetMaterial(b));
-    mesh.position.copy(p);
     mesh.rotation.z = 0.2;
     mesh.userData.sel = { type: 'body', id: b.id } satisfies Selection;
     mesh.userData.name = b.name;
-    this.scene.add(mesh);
+    g.add(mesh);
     this.spinners.push({ obj: mesh, ax: 0, ay: b.kind === '가스 행성' ? 0.35 : 0.18 });
     this.pickables.push(mesh);
-    this.bodyPos.set(b.id, p.clone());
+    this.bodyPos.set(b.id, this.track(g));
     this.bodyR.set(b.id, R);
-    this.addLabel(b.name, p.clone().add(new THREE.Vector3(0, -R, 0)), 'far', 12);
+    this.bodyAnchor.set(b.id, g);
+    this.addLabel(b.name, g, new THREE.Vector3(0, -R, 0), 'far', 12);
 
     // 위성
     const moons = this.rec.system.bodies.filter((m) => m.parent === b.id);
     const moonOrbit = R * 2.4;
     moons.forEach((m, i) => {
       const a = (-35 + i * 70) * (Math.PI / 180);
-      const mp = p.clone().add(new THREE.Vector3(Math.cos(a) * moonOrbit, 0, Math.sin(a) * moonOrbit));
-      this.addOrbit(moonOrbit, 0x6f8fe0, 0.55, p);
+      const anchor = new THREE.Group();
+      anchor.position.set(Math.cos(a) * moonOrbit, 0, Math.sin(a) * moonOrbit);
+      g.add(anchor);
+      // 같은 궤도를 돌므로 같은 주기로 돌아 서로 겹치지 않게 한다
+      this.moons.push({ obj: anchor, r: moonOrbit, a0: a, periodDays: ORBIT_MOON_DAYS * (1 + 0.25 * Math.min(2, moons.length - 1)) });
+      if (i === 0) this.addOrbit(moonOrbit, 0x6f8fe0, 0.55, g);
       const mr = this.planetRadius(m);
       const mm = new THREE.Mesh(new THREE.SphereGeometry(mr, 48, 32), this.planetMaterial(m));
-      mm.position.copy(mp);
       mm.userData.sel = { type: 'moon', id: m.id } satisfies Selection;
       mm.userData.name = m.name;
-      this.scene.add(mm);
+      anchor.add(mm);
       this.spinners.push({ obj: mm, ax: 0, ay: 0.1 });
       this.pickables.push(mm);
-      this.bodyPos.set(m.id, mp);
+      this.bodyPos.set(m.id, this.track(anchor));
       this.bodyR.set(m.id, mr);
-      this.addLabel(m.name, mp.clone().add(new THREE.Vector3(0, -mr, 0)), 'mid', 10);
+      this.bodyAnchor.set(m.id, anchor);
+      this.addLabel(m.name, anchor, new THREE.Vector3(0, -mr, 0), 'mid', 10);
     });
     // 위성이 있는 행성계는 흰 점선 경계를 두른다
-    if (moons.length) this.addOrbit(R * 3.1, 0xdfe6f2, 0.8, p, true);
-    this.systems.push({ id: b.id, center: p.clone(), radius: R * 3.1 });
+    if (moons.length) this.addOrbit(R * 3.1, 0xdfe6f2, 0.8, g, true);
+    this.systems.push({ id: b.id, center: this.bodyPos.get(b.id)!, radius: R * 3.1 });
   }
 
-  private buildBelt(b: Body, [r0, r1]: [number, number], baseAng: number): void {
+  /** 소행성대: 띠·큰 소행성·그 시설을 한 묶음으로 천천히 돌린다 */
+  private buildBelt(b: Body, [r0, r1]: [number, number], baseAng: number, periodDays: number): void {
+    const g = new THREE.Group();
+    this.scene.add(g);
+    this.belts.push({ obj: g, periodDays });
     // 알갱이
     const n = 3200;
     const arr = new Float32Array(n * 3);
@@ -322,73 +410,114 @@ export class SystemView3D {
       arr[i * 3 + 1] = (rnd() - 0.5) * 0.5;
       arr[i * 3 + 2] = Math.sin(a) * r;
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(arr, 3));
-    const belt = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xbfb6a8, size: 0.39, sizeAttenuation: true, map: dotTexture(), alphaTest: 0.3, transparent: true }));
-    this.scene.add(belt);
-    this.spinners.push({ obj: belt, ax: 0, ay: 0.004 });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    g.add(new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xbfb6a8, size: 0.39, sizeAttenuation: true, map: dotTexture(), alphaTest: 0.3, transparent: true })));
 
     // 큰 소행성: 띠 위에 고르게
     const feats = b.features ?? [];
     const sizes = [0.7, 0.8, 1.05, 0.72, 0.85];
+    let firstAnchor: THREE.Object3D | null = null;
     feats.forEach((f, i) => {
       const a = baseAng + (i / Math.max(1, feats.length)) * Math.PI * 2;
       const r = (r0 + r1) / 2 + (i % 2 ? 0.5 : -0.5);
-      const p = new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r);
+      const anchor = new THREE.Group();
+      anchor.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+      g.add(anchor);
+      firstAnchor ??= anchor;
       const R = sizes[i % sizes.length];
       const look = lookFor(f.id, f.name, f.desc);
       const mesh = new THREE.Mesh(asteroidGeometry(R * 0.8, look), asteroidMaterial(look));
       mesh.rotation.set(rr(i) * 3, rr(i + 9) * 3, rr(i + 17) * 3);
-      mesh.position.copy(p);
       mesh.userData.sel = { type: 'feature', body: b.id, id: f.id } satisfies Selection;
       mesh.userData.name = `${f.name} (${f.kind})`;
-      this.scene.add(mesh);
+      anchor.add(mesh);
       this.spinners.push({ obj: mesh, ax: 0.08 + i * 0.04, ay: 0.18 + (i % 3) * 0.07 });
       this.pickables.push(mesh);
-      this.featurePos.set(`${b.id}/${f.id}`, p);
-      this.bodyR.set(`${b.id}/${f.id}`, R);
+      const key = `${b.id}/${f.id}`;
+      this.featurePos.set(key, this.track(anchor));
+      this.bodyR.set(key, R);
+      this.bodyAnchor.set(key, anchor);
       // 이름 있는 큰 소행성은 행성과 같은 위상: 축소 화면부터 이름을 보인다(0.2.1)
-      this.addLabel(f.name, p.clone().add(new THREE.Vector3(0, -R, 0)), 'far', 11);
+      this.addLabel(f.name, anchor, new THREE.Vector3(0, -R, 0), 'far', 11);
     });
     // 소행성대 자체의 이름은 표시하지 않는다(0.2.1)
-    const la = baseAng;
-    // 띠의 대표 위치: 시설이 있는 큰 소행성(없으면 첫 번째)
-    const p0 = this.featurePos.get(`${b.id}/${feats[0]?.id}`) ?? new THREE.Vector3(Math.cos(la) * ((r0 + r1) / 2), 0, Math.sin(la) * ((r0 + r1) / 2));
-    this.bodyPos.set(b.id, p0.clone());
+    // 띠의 대표 위치: 첫 큰 소행성(없으면 띠 위의 한 점)
+    let rep: THREE.Object3D | null = firstAnchor;
+    if (!rep) {
+      rep = new THREE.Group();
+      rep.position.set(Math.cos(baseAng) * ((r0 + r1) / 2), 0, Math.sin(baseAng) * ((r0 + r1) / 2));
+      g.add(rep);
+    }
+    this.bodyPos.set(b.id, this.track(rep));
     this.bodyR.set(b.id, 0.6);
-    this.systems.push({ id: b.id, center: p0.clone(), radius: 2.2 });
+    this.bodyAnchor.set(b.id, rep);
+    this.systems.push({ id: b.id, center: this.bodyPos.get(b.id)!, radius: 2.2 });
   }
 
-  /** 시설 표시(시설 목록이 바뀔 때마다 다시 만든다) */
+  /** 0.3.2: 게임 날짜로 공전 각도를 정하고, 따라가는 점들의 월드 위치를 갱신한다 */
+  private updateOrbits(force = false): boolean {
+    const moved = force || this.day !== this.orbitDay;
+    if (moved) {
+      this.orbitDay = this.day;
+      const d = this.day;
+      // 반시계 방향(위에서 볼 때): 각도가 줄어드는 쪽으로 돈다
+      for (const o of this.planets) {
+        const a = o.a0 - (2 * Math.PI * d) / o.periodDays;
+        o.obj.position.set(Math.cos(a) * o.r, 0, Math.sin(a) * o.r);
+      }
+      for (const o of this.moons) {
+        const a = o.a0 - (2 * Math.PI * d) / o.periodDays;
+        o.obj.position.set(Math.cos(a) * o.r, 0, Math.sin(a) * o.r);
+      }
+      for (const b of this.belts) b.obj.rotation.y = (2 * Math.PI * d) / b.periodDays;
+      this.scene.updateMatrixWorld();
+      for (const t of this.trackers) t.v.copy(t.local).applyMatrix4(t.obj.matrixWorld);
+    }
+    if (moved || this.siteTrackersStale) {
+      this.siteTrackersStale = false;
+      this.scene.updateMatrixWorld();
+      for (const t of this.siteTrackers) t.v.copy(t.local).applyMatrix4(t.obj.matrixWorld);
+    }
+    return moved;
+  }
+  private siteTrackersStale = true;
+
+  /** 시설 표시(시설 목록이 바뀔 때마다 다시 만든다). 시설은 그 천체의 묶음에 붙어 함께 공전한다 */
   private buildSites(sites: Site[]): void {
-    this.siteGroup.clear();
+    for (const o of this.siteObjs) o.removeFromParent();
+    for (const m of this.structs) {
+      m.obj.removeFromParent();
+      m.obj.traverse((o) => (o as THREE.Mesh).geometry?.dispose?.());
+    }
+    this.siteObjs = [];
     this.siteSprites = [];
+    this.siteTrackers = [];
     this.pickables = this.pickables.filter((o) => o.userData.sel?.type !== 'site');
     this.sitePos.clear();
     this.surfacePins = [];
-    this.structGroup.traverse((o) => {
-      const m = o as THREE.Mesh;
-      m.geometry?.dispose?.();
-    });
-    this.structGroup.clear();
     this.structs = [];
-    const addStruct = (m: StructureModel, at: THREE.Vector3) => {
+    const addStruct = (m: StructureModel, parent: THREE.Object3D, at: THREE.Vector3) => {
       m.obj.position.copy(at);
-      this.structGroup.add(m.obj);
+      parent.add(m.obj);
       this.structs.push(m);
     };
+    const swarmW = (body: string) => sites.filter((x) => x.kind === '다이슨 스웜' && x.body === body).reduce((a, x) => a + x.energyProdW, 0);
 
-    // 항성 둘레 시설: 다이슨 스웜, 항성 궤도 거주지
+    // 항성 둘레 시설: 다이슨 스웜(모든 스웜 거점의 전력 합으로 모형 하나), 항성 궤도 거주지
     const around = sites.filter((st) => st.body === STAR_BODY);
+    let swarmDone = false;
     around.forEach((st, i) => {
       if (st.kind === '다이슨 스웜') {
-        addStruct(dysonSwarmModel(STAR_R, swarmCount(st.energyProdW)), new THREE.Vector3());
-        this.addSiteSprite(st, new THREE.Vector3(STAR_R * 3.4, STAR_R * 0.4, 0), 0.9, false);
+        if (!swarmDone) addStruct(dysonSwarmModel(STAR_R, swarmSpec(swarmW(STAR_BODY))), this.scene, new THREE.Vector3());
+        swarmDone = true;
+        const k = around.filter((x, j) => j < i && x.kind === '다이슨 스웜').length;
+        this.addSiteSprite(st, this.scene, new THREE.Vector3(STAR_R * 3.4, STAR_R * 0.4, k * 1.1), 0.9, false);
       } else {
         const a = 2.3 + i * 0.9;
         const p = new THREE.Vector3(Math.cos(a) * (STAR_R + 3.2), 0, Math.sin(a) * (STAR_R + 3.2));
-        if (st.kind === '우주 거주지') addStruct(habitatModel(0.55), p);
-        this.addSiteSprite(st, p.clone().add(new THREE.Vector3(0, 0.6, -0.9)), 0.6, false);
+        if (st.kind === '우주 거주지') addStruct(habitatModel(0.55), this.scene, p);
+        this.addSiteSprite(st, this.scene, p.clone().add(new THREE.Vector3(0, 0.6, -0.9)), 0.6, false);
       }
     });
 
@@ -400,90 +529,102 @@ export class SystemView3D {
       byLine.get(lb)!.push(st);
     }
     for (let [lb, list] of byLine) {
-      const center = this.bodyPos.get(lb);
-      if (!center) continue;
+      const g = this.bodyAnchor.get(lb);
+      if (!g) continue;
       const R = this.bodyR.get(lb) ?? 1;
       const body = this.rec.system.bodies.find((b) => b.id === lb)!;
       // 우주 엘리베이터: 행성(또는 위성) 중심에서 바깥쪽으로 뻗는다
       const elevators = list.filter((st) => st.kind === '우주 엘리베이터');
       elevators.forEach((st, i) => {
-        const host = this.bodyPos.get(st.body) ?? center;
+        const host = this.bodyAnchor.get(st.body) ?? g;
         const hr = this.bodyR.get(st.body) ?? R;
         const dir = new THREE.Vector3(-1, 0, 0.25 + i * 0.5).normalize();
         const len = st.body === lb ? hr * 1.9 : hr * 3;
-        addStruct(elevatorModel(hr, len, dir), host);
-        this.addSiteSprite(st, host.clone().add(dir.clone().multiplyScalar(hr + len + hr * 0.25)), Math.max(0.5, hr * 0.5), false);
+        addStruct(elevatorModel(hr, len, dir), host, new THREE.Vector3());
+        this.addSiteSprite(st, host, dir.clone().multiplyScalar(hr + len + hr * 0.25), Math.max(0.5, hr * 0.5), false);
       });
       list = list.filter((st) => st.kind !== '우주 엘리베이터');
+      // 0.3.2: 행성·위성 둘레의 스웜(body가 행성·위성): 그 천체 둘레에 작은 모형
+      const localSwarm = [...new Set(list.filter((st) => st.kind === '다이슨 스웜').map((st) => st.body))];
+      for (const bid of localSwarm) {
+        const host = this.bodyAnchor.get(bid) ?? g;
+        const hr = this.bodyR.get(bid) ?? R;
+        addStruct(dysonSwarmModel(hr * 0.9, swarmSpec(swarmW(bid)), 5), host, new THREE.Vector3());
+      }
       // 표면 시설: 카메라를 향한 반구 위에 핀
       const surface = list.filter((st) => st.body === lb && !st.orbital && !st.feature);
       surface.forEach((st, i) => {
         const phi = (i / Math.max(1, surface.length)) * Math.PI * 2 + 0.6;
         const spread = surface.length > 1 ? 0.55 : 0;
-        const sp = this.addSiteSprite(st, this.surfacePoint(center, R, phi, spread), R * 0.42, true);
-        this.surfacePins.push({ sp, id: st.id, center, R, phi, spread });
+        const sp = this.addSiteSprite(st, g, this.surfacePoint(R, phi, spread), R * 0.42, true);
+        this.surfacePins.push({ sp, id: st.id, R, phi, spread });
       });
       // 궤도 시설(행성 궤도): 행성 오른쪽에 나란히
       const orbital = list.filter((st) => st.body === lb && st.orbital);
       orbital.forEach((st, i) => {
-        const p = center.clone().add(new THREE.Vector3(R * 1.75 + i * R * 0.75, 0, 0));
+        const p = new THREE.Vector3(R * 1.75 + i * R * 0.75, 0, 0);
         if (st.kind === '우주 거주지') {
           // 바퀴 모형을 두고 아이콘은 그 위에 띄운다
-          addStruct(habitatModel(R * 0.3), p);
-          this.addSiteSprite(st, p.clone().add(new THREE.Vector3(0, R * 0.35, -R * 0.5)), R * 0.45, false);
-        } else this.addSiteSprite(st, p, R * 0.55, false);
+          addStruct(habitatModel(R * 0.3), g, p);
+          this.addSiteSprite(st, g, p.clone().add(new THREE.Vector3(0, R * 0.35, -R * 0.5)), R * 0.45, false);
+        } else this.addSiteSprite(st, g, p, R * 0.55, false);
       });
-      // 위성 시설: 위성 옆
+      // 위성 시설: 위성 옆(위성과 함께 돈다)
       const moonSites = list.filter((st) => st.body !== lb && !st.feature);
       const perMoon = new Map<string, number>();
       for (const st of moonSites) {
-        const mp = this.bodyPos.get(st.body);
-        if (!mp) continue;
+        const host = this.bodyAnchor.get(st.body);
+        if (!host) continue;
         const k = perMoon.get(st.body) ?? 0;
         perMoon.set(st.body, k + 1);
         const mr = this.bodyR.get(st.body) ?? 0.3;
-        const p = mp.clone().add(new THREE.Vector3(mr * 2.2 + k * 0.75, st.orbital ? 0.5 : 0.1, 0));
-        if (st.kind === '우주 거주지') addStruct(habitatModel(0.22), p.clone().add(new THREE.Vector3(0, -0.35, 0)));
-        this.addSiteSprite(st, p, 0.6, false);
+        const p = new THREE.Vector3(mr * 2.2 + k * 0.75, st.orbital ? 0.5 : 0.1, 0);
+        if (st.kind === '우주 거주지') addStruct(habitatModel(0.22), host, p.clone().add(new THREE.Vector3(0, -0.35, 0)));
+        this.addSiteSprite(st, host, p, 0.6, false);
       }
       // 큰 소행성 시설
       const featSites = list.filter((st) => st.feature);
       for (const st of featSites) {
-        const fp = this.featurePos.get(`${st.body}/${st.feature}`);
-        if (!fp) continue;
+        const host = this.bodyAnchor.get(`${st.body}/${st.feature}`);
+        if (!host) continue;
         const fr = this.bodyR.get(`${st.body}/${st.feature}`) ?? 0.5;
-        this.addSiteSprite(st, fp.clone().add(new THREE.Vector3(fr * 1.9, 0.2, 0)), 0.6, false);
+        this.addSiteSprite(st, host, new THREE.Vector3(fr * 1.9, 0.2, 0), 0.6, false);
       }
       // 소행성대인데 큰 소행성이 정해지지 않은 시설
       if (body.kind === '소행성대') {
-        list.filter((st) => !st.feature).forEach((st, i) => this.addSiteSprite(st, center.clone().add(new THREE.Vector3(1.4 + i * 0.7, 0.2, 0)), 0.6, false));
+        list.filter((st) => !st.feature).forEach((st, i) => this.addSiteSprite(st, g, new THREE.Vector3(1.4 + i * 0.7, 0.2, 0), 0.6, false));
       }
     }
-    this.placedElev = this.elev;
+    this.placedView = this.viewKey();
+    this.siteTrackersStale = true;
+    this.updateOrbits();
     this.dirty = true;
     this.placeSelRing();
   }
 
-  /** 표면 핀 자리: 카메라를 향한 반구 위(기울이면 따라 옮긴다) */
-  private surfacePoint(center: THREE.Vector3, R: number, phi: number, spread: number): THREE.Vector3 {
-    const camDir = new THREE.Vector3(0, Math.sin(this.elev), Math.cos(this.elev)).normalize();
-    const right = new THREE.Vector3(1, 0, 0);
+  private viewKey(): string {
+    return `${this.elev.toFixed(2)}|${this.az.toFixed(2)}`;
+  }
+
+  /** 표면 핀 자리(행성 묶음의 로컬 좌표): 카메라를 향한 반구 위(시점을 돌리면 따라 옮긴다) */
+  private surfacePoint(R: number, phi: number, spread: number): THREE.Vector3 {
+    const ce = Math.cos(this.elev);
+    const camDir = new THREE.Vector3(ce * Math.sin(this.az), Math.sin(this.elev), ce * Math.cos(this.az)).normalize();
+    const right = new THREE.Vector3(Math.cos(this.az), 0, -Math.sin(this.az));
     const up = new THREE.Vector3().crossVectors(camDir, right).normalize().negate();
     const dir = camDir.add(right.multiplyScalar(Math.cos(phi) * spread)).add(up.multiplyScalar(Math.sin(phi) * spread)).normalize();
-    return center.clone().add(dir.multiplyScalar(R * 1.02));
+    return dir.multiplyScalar(R * 1.02);
   }
 
   private placeSurface(): void {
-    this.placedElev = this.elev;
-    for (const pin of this.surfacePins) {
-      const p = this.surfacePoint(pin.center, pin.R, pin.phi, pin.spread);
-      pin.sp.position.copy(p);
-      this.sitePos.set(pin.id, p.clone());
-    }
+    this.placedView = this.viewKey();
+    for (const pin of this.surfacePins) pin.sp.position.copy(this.surfacePoint(pin.R, pin.phi, pin.spread));
+    this.siteTrackersStale = true;
+    this.updateOrbits();
     this.placeSelRing();
   }
 
-  private addSiteSprite(st: Site, p: THREE.Vector3, size: number, surface: boolean): THREE.Sprite {
+  private addSiteSprite(st: Site, parent: THREE.Object3D, local: THREE.Vector3, size: number, surface: boolean): THREE.Sprite {
     const path = surface && st.kind === '거주지' ? HOUSE : SITE_ICON[st.kind];
     const key = `${st.kind}|${surface}`;
     let tex = this.iconCache.get(key);
@@ -492,22 +633,23 @@ export class SystemView3D {
       this.iconCache.set(key, tex);
     }
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: !surface }));
-    sp.position.copy(p);
+    sp.position.copy(local);
     sp.scale.set(size, size, 1);
     sp.renderOrder = surface ? 5 : 3;
     sp.userData.sel = { type: 'site', id: st.id } satisfies Selection;
     sp.userData.name = `${st.name} (${st.kind})`;
-    this.siteGroup.add(sp);
+    parent.add(sp);
+    this.siteObjs.push(sp);
     this.siteSprites.push({ sp, base: size, surface });
     this.pickables.push(sp);
-    this.sitePos.set(st.id, p.clone());
+    this.sitePos.set(st.id, this.track(sp, new THREE.Vector3(), this.siteTrackers));
     return sp;
   }
 
-  private addLabel(text: string, pos: THREE.Vector3, minMode: ArrowMode, offset: number): void {
+  private addLabel(text: string, anchor: THREE.Object3D, local: THREE.Vector3, minMode: ArrowMode, offset: number): void {
     const el = h('span', { class: `label3d m-${minMode}` }, text);
     this.labels.append(el);
-    this.labelEls.push({ el, pos, minMode, offset });
+    this.labelEls.push({ el, pos: this.track(anchor, local), minMode, offset });
   }
 
   // ---------------------------------------------------------------- 카메라
@@ -528,8 +670,7 @@ export class SystemView3D {
   }
 
   fit(): void {
-    let maxR = 10;
-    for (const p of this.bodyPos.values()) maxR = Math.max(maxR, p.length() + 3);
+    const maxR = Math.max(10, this.maxOrbitR + 3);
     const tanH = Math.tan(((FOV / 2) * Math.PI) / 180);
     const byW = maxR / (tanH * this.camera.aspect);
     const byH = (maxR * Math.sin(this.elev) + 4) / tanH;
@@ -540,14 +681,17 @@ export class SystemView3D {
 
   private applyCamera(): void {
     this.dist = Math.max(2.2, Math.min(400, this.dist));
-    const lim = 80;
+    const lim = this.maxOrbitR + 20;
     this.target.x = Math.max(-lim, Math.min(lim, this.target.x));
     this.target.z = Math.max(-lim, Math.min(lim, this.target.z));
     this.elev = Math.max(ELEV_MIN, Math.min(ELEV_MAX, this.elev));
-    this.camera.position.set(this.target.x, this.dist * Math.sin(this.elev), this.target.z + this.dist * Math.cos(this.elev));
+    const ce = Math.cos(this.elev);
+    this.camera.position.set(this.target.x + this.dist * ce * Math.sin(this.az), this.target.y + this.dist * Math.sin(this.elev), this.target.z + this.dist * ce * Math.cos(this.az));
+    // 화면 위쪽 = 시선의 수평 방향(바로 위에서 볼 때도 흔들리지 않게)
+    this.camera.up.set(-Math.sin(this.az), 0, -Math.cos(this.az));
     this.camera.lookAt(this.target);
     this.camera.updateMatrixWorld();
-    if (Math.abs(this.elev - this.placedElev) > 0.01) this.placeSurface();
+    if (this.viewKey() !== this.placedView) this.placeSurface();
     this.dirty = true;
   }
 
@@ -555,10 +699,16 @@ export class SystemView3D {
     const ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2((cx / this.W) * 2 - 1, -(cy / this.H) * 2 + 1), this.camera);
     const p = new THREE.Vector3();
-    return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p) ? p : null;
+    return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -this.target.y), p) ? p : null;
   }
 
   zoomAt(f: number, cx = this.W / 2, cy = this.H / 2): void {
+    // 포커스 중에는 대상이 가운데에 머물도록 가운데를 기준으로 확대한다
+    if (this.focusSel) {
+      this.dist *= f;
+      this.applyCamera();
+      return;
+    }
     const before = this.planePoint(cx, cy);
     this.dist *= f;
     this.applyCamera();
@@ -569,25 +719,23 @@ export class SystemView3D {
     }
   }
 
+  /** 화면 이동. 포커스를 푼다 */
   private panBy(x0: number, y0: number, x1: number, y1: number): void {
+    if (this.focusSel) this.focus(null);
     const a = this.planePoint(x0, y0);
     const b = this.planePoint(x1, y1);
     if (a && b) {
       this.target.add(a.sub(b));
+      this.target.y = 0;
       this.applyCamera();
     }
   }
 
-  /** 화면 가운데를 축으로 기울인다(가운데에 보이던 곳이 그대로 가운데에 남는다) */
-  tiltBy(dRad: number): void {
-    const before = this.planePoint(this.W / 2, this.H / 2);
-    this.elev += dRad;
+  /** 0.3.2: 시점 조작. 화면 가운데(포커스 중이면 그 대상)를 축으로 방향과 기울기를 바꾼다 */
+  private rotateView(dx: number, dy: number): void {
+    this.az -= dx * 0.008;
+    this.elev += dy * 0.006;
     this.applyCamera();
-    const after = this.planePoint(this.W / 2, this.H / 2);
-    if (before && after) {
-      this.target.add(before.sub(after));
-      this.applyCamera();
-    }
   }
 
   private key(e: KeyboardEvent): void {
@@ -596,9 +744,7 @@ export class SystemView3D {
     const step = 60;
     if (e.key === '=' || e.key === '+') this.zoomAt(1 / 1.3);
     else if (e.key === '-' || e.key === '_') this.zoomAt(1.3);
-    else if (e.key === '0') this.fit();
-    else if (e.key === 'PageDown') this.tiltBy(0.12);
-    else if (e.key === 'PageUp') this.tiltBy(-0.12);
+    else if (e.key === '0') this.resetView();
     else if (e.key === 'ArrowLeft') this.panBy(this.W / 2, this.H / 2, this.W / 2 + step, this.H / 2);
     else if (e.key === 'ArrowRight') this.panBy(this.W / 2, this.H / 2, this.W / 2 - step, this.H / 2);
     else if (e.key === 'ArrowUp') this.panBy(this.W / 2, this.H / 2, this.W / 2, this.H / 2 + step);
@@ -631,8 +777,9 @@ export class SystemView3D {
 
     const touches = new Map<number, { x: number; y: number }>();
     let panning = false;
-    let tilting = false;
+    let rotating = false;
     let moved = 0;
+    let twoMoved = 0;
     let downBtn = -1;
     let last: [number, number] = [0, 0];
     let pinch = 0;
@@ -644,29 +791,26 @@ export class SystemView3D {
           const [a, b] = [...touches.values()];
           pinch = Math.hypot(a.x - b.x, a.y - b.y);
           last = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+          twoMoved = 0;
         } else {
           last = [p[0], p[1]];
         }
-        moved = 0;
+        moved = touches.size >= 2 ? 99 : 0;
         downBtn = 0;
         el.setPointerCapture(e.pointerId);
         return;
       }
-      // 마우스: 가운데 버튼 또는 왼쪽+오른쪽 버튼을 누른 채 끌면 이동
+      // 마우스: 가운데 버튼 또는 왼쪽+오른쪽 버튼을 누른 채 끌면 이동, 왼쪽 버튼만 끌면 시점 조작
       if (e.button === 1 || (e.buttons & 3) === 3) {
         panning = true;
-        tilting = false;
+        rotating = false;
         el.setPointerCapture(e.pointerId);
         el.classList.add('panning');
-      } else if (e.button === 2) {
-        // 오른쪽 버튼만: 기울이기
-        tilting = true;
-        el.setPointerCapture(e.pointerId);
-        el.classList.add('tilting');
       }
       if (e.button === 0) {
         downBtn = 0;
         moved = 0;
+        el.setPointerCapture(e.pointerId);
       }
       last = [p[0], p[1]];
     });
@@ -675,17 +819,27 @@ export class SystemView3D {
       if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
         touches.set(e.pointerId, { x: p[0], y: p[1] });
         if (touches.size === 2) {
+          // 두 손가락: 벌리기·모으기는 확대·축소, 함께 끌기는 이동
           const [a, b] = [...touches.values()];
           const d = Math.hypot(a.x - b.x, a.y - b.y);
           const mid: [number, number] = [(a.x + b.x) / 2, (a.y + b.y) / 2];
-          if (pinch > 0) this.zoomAt(pinch / d, mid[0], mid[1]);
-          this.panBy(last[0], last[1], mid[0], mid[1]);
+          if (pinch > 0 && d > 0) this.zoomAt(pinch / d, mid[0], mid[1]);
+          twoMoved += Math.hypot(mid[0] - last[0], mid[1] - last[1]);
+          // 포커스 중에는 조금 흔들린 것으로 풀리지 않게 한다
+          if (!this.focusSel || twoMoved > 14) this.panBy(last[0], last[1], mid[0], mid[1]);
           pinch = d;
           last = mid;
           moved = 99;
-        } else {
-          moved += Math.abs(p[0] - last[0]) + Math.abs(p[1] - last[1]);
-          if (moved > 6) this.panBy(last[0], last[1], p[0], p[1]);
+          hideTip();
+        } else if (touches.size === 1) {
+          // 한 손가락: 시점 조작
+          const dx = p[0] - last[0];
+          const dy = p[1] - last[1];
+          moved += Math.abs(dx) + Math.abs(dy);
+          if (moved > 6) {
+            this.rotateView(dx, dy);
+            hideTip();
+          }
           last = [p[0], p[1]];
         }
         return;
@@ -693,17 +847,10 @@ export class SystemView3D {
       // 왼쪽을 누른 상태에서 오른쪽을 더 누르면 이동 시작
       if (!panning && (e.buttons & 3) === 3) {
         panning = true;
-        tilting = false;
-        el.classList.remove('tilting');
+        rotating = false;
+        el.classList.remove('rotating');
         el.setPointerCapture(e.pointerId);
         el.classList.add('panning');
-      }
-      if (tilting && e.buttons === 2) {
-        // 아래로 끌면 위에서 내려다보는 쪽으로, 위로 끌면 비스듬히
-        hideTip();
-        this.tiltBy((p[1] - last[1]) * 0.006);
-        last = [p[0], p[1]];
-        return;
       }
       if (panning) {
         hideTip();
@@ -712,7 +859,21 @@ export class SystemView3D {
         moved = 99;
         return;
       }
-      if (e.buttons & 1) moved += Math.abs(p[0] - last[0]) + Math.abs(p[1] - last[1]);
+      if (e.buttons === 1 && downBtn === 0) {
+        const dx = p[0] - last[0];
+        const dy = p[1] - last[1];
+        moved += Math.abs(dx) + Math.abs(dy);
+        if (moved > 4) {
+          if (!rotating) {
+            rotating = true;
+            el.classList.add('rotating');
+          }
+          hideTip();
+          this.rotateView(dx, dy);
+        }
+        last = [p[0], p[1]];
+        return;
+      }
       last = [p[0], p[1]];
       if (!e.buttons) this.hover(p[0], p[1], e.clientX, e.clientY);
     });
@@ -725,6 +886,7 @@ export class SystemView3D {
         if (touches.size === 1) {
           const [a] = [...touches.values()];
           last = [a.x, a.y];
+          moved = 99; // 두 손가락에서 한 손가락으로 바뀌면 고르기로 보지 않는다
         }
         return;
       }
@@ -732,12 +894,12 @@ export class SystemView3D {
         panning = false;
         el.classList.remove('panning');
       }
-      if (tilting && !(e.buttons & 2)) {
-        tilting = false;
-        el.classList.remove('tilting');
+      if (rotating && !(e.buttons & 1)) {
+        rotating = false;
+        el.classList.remove('rotating');
       }
       if (e.type === 'pointerup' && e.button === 0 && downBtn === 0 && moved <= 4 && !panning) this.pick(p[0], p[1]);
-      downBtn = -1;
+      if (!(e.buttons & 1)) downBtn = -1;
     };
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
@@ -776,30 +938,43 @@ export class SystemView3D {
     this.opts.onSelect(sel);
   }
 
-  private placeSelRing(): void {
-    const sel = this.selected;
-    let p: THREE.Vector3 | undefined;
-    let r = 1;
-    if (sel?.type === 'star') {
-      p = new THREE.Vector3();
-      r = STAR_R;
-    } else if (sel?.type === 'body' || sel?.type === 'moon') {
-      p = this.bodyPos.get(sel.id);
-      r = this.bodyR.get(sel.id) ?? 1;
-    } else if (sel?.type === 'feature') {
-      p = this.featurePos.get(`${sel.body}/${sel.id}`);
-      r = this.bodyR.get(`${sel.body}/${sel.id}`) ?? 0.5;
-    } else if (sel?.type === 'site') {
-      p = this.sitePos.get(sel.id);
-      r = 0.35;
+  /** 선택·포커스 대상의 지금 위치(월드)와 크기 */
+  private posOf(sel: Selection): [THREE.Vector3, number] | null {
+    if (sel.type === 'star') return [this.bodyPos.get('__star')!, STAR_R];
+    if (sel.type === 'body' || sel.type === 'moon') {
+      const p = this.bodyPos.get(sel.id);
+      return p ? [p, this.bodyR.get(sel.id) ?? 1] : null;
     }
-    if (!p) {
+    if (sel.type === 'feature') {
+      const p = this.featurePos.get(`${sel.body}/${sel.id}`);
+      return p ? [p, this.bodyR.get(`${sel.body}/${sel.id}`) ?? 0.5] : null;
+    }
+    const p = this.sitePos.get(sel.id);
+    return p ? [p, 0.35] : null;
+  }
+
+  private placeSelRing(): void {
+    const hit = this.selected ? this.posOf(this.selected) : null;
+    if (!hit) {
       this.selRing.visible = false;
       return;
     }
     this.selRing.visible = true;
-    this.selRing.position.copy(p);
-    this.selRing.scale.set(r * 2.9, r * 2.9, 1);
+    this.selRing.position.copy(hit[0]);
+    this.selRing.scale.set(hit[1] * 2.9, hit[1] * 2.9, 1);
+  }
+
+  /** 포커스 대상을 화면 가운데에 둔다. 대상이 사라졌으면(시설 폐쇄) 푼다 */
+  private followFocus(): void {
+    if (!this.focusSel) return;
+    const hit = this.posOf(this.focusSel);
+    if (!hit) {
+      this.focus(null);
+      return;
+    }
+    if (this.target.distanceToSquared(hit[0]) < 1e-10) return;
+    this.target.copy(hit[0]);
+    this.applyCamera();
   }
 
   // ---------------------------------------------------------------- 매 프레임
@@ -810,12 +985,16 @@ export class SystemView3D {
       sp.obj.rotation.y += sp.ay * dt;
       sp.obj.rotation.x += sp.ax * dt;
     }
+    const moved = this.updateOrbits();
+    if (this.focusSel) this.followFocus();
+    if (moved) this.placeSelRing();
     this.selRing.material.rotation += dt * 0.4;
     for (const m of this.structs) m.tick(dt);
     // 시설 아이콘은 화면에서 16~30px 사이로 유지한다(너무 작거나 크지 않게)
     const tanH = Math.tan(((FOV / 2) * Math.PI) / 180);
+    const wp = new THREE.Vector3();
     for (const it of this.siteSprites) {
-      const d = this.camera.position.distanceTo(it.sp.position);
+      const d = this.camera.position.distanceTo(it.sp.getWorldPosition(wp));
       const perPx = (2 * d * tanH) / this.H;
       const px = Math.max(16, Math.min(30, it.base / perPx));
       const sc = px * perPx;
@@ -823,6 +1002,8 @@ export class SystemView3D {
       it.sp.visible = !(it.surface && this.mode === 'far');
     }
     this.renderer.render(this.scene, this.camera);
+    // 공전 중에는 화살표·이름표를 초당 약 30번 다시 그린다
+    if (moved && t - this.lastArrow > 33) this.dirty = true;
     if (this.dirty) {
       this.dirty = false;
       this.lastArrow = performance.now();

@@ -151,7 +151,9 @@ describe('검산', () => {
     expect(all).not.toMatch(/판정|성공|실패/);
     expect(r.repairs.join()).toMatch(/판정|성공|실패/);
     expect(r.warnings.join()).toMatch(/코드 판정은/);
-    expect(all).toMatch(/nowhere/);
+    // 0.3.2: 없는 거점 참조는 화면용이라 빼고 다시 요청하지 않는다
+    expect(all).not.toMatch(/nowhere/);
+    expect(r.repairs.join()).toMatch(/nowhere/);
     const fixed = checkSegment(lines, ctx, true);
     expect(fixed.segment).not.toBeNull();
     expect(fixed.repairs.length).toBeGreaterThan(0);
@@ -200,8 +202,9 @@ describe('검산', () => {
     expect(p.system.length).toBe(2);
     expect(p.system[0]).toMatch(/우주 개척 연대기 생성기/);
     expect(p.system[1]).toMatch(/세계 설정/);
-    expect(p.user).toMatch(/R1=0\.42/);
-    expect(p.user).toMatch(/유력 0\.75/);
+    // 0.3.2: 주사위 값은 주지 않고 범주별 성패만 준다(0.42는 반반까지 성공)
+    expect(p.user).not.toMatch(/0\.42/);
+    expect(p.user).toMatch(/R1: 거의확실·유력·반반 성공, 희박·기적 실패/);
     expect(thresholds(50).반반).toBeLessThan(0.5);
   });
 });

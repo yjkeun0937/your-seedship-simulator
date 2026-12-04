@@ -6,7 +6,7 @@
 //   - 노화 사망은 곰페르츠 사망률 μ(x) = A·e^(B·x)로 계산한다. A는 평균 수명에서 정한다.
 //   - AI가 적은 사망(사고·질병)은 깨어 있는 사람에서 나이대 가중치로 뺀다.
 
-import type { PlayRecord, State } from './types';
+import type { PlayRecord, State, ThawMix } from './types';
 import { FAMINE_WEIGHTS } from './food';
 
 const YEAR = 365.25;
@@ -20,7 +20,17 @@ export interface DemoParams {
   thawAge: [number, number];
   /** 0.2.2: 자연 출생 기준 합계출산율(여성 한 명이 20~44세에 낳는 아이 수) */
   fertility: number;
+  /** 0.3.2: 해동자 나이 섞임(없으면 thawAge에 고르게) */
+  thawMix?: ThawMix;
 }
+
+/** 0.3.2: 새 판의 해동자 나이 섞임. 정상 출발 아동 10%, 긴급 도피 20% */
+export function defaultThawMix(emergency: boolean): ThawMix {
+  return { childShare: emergency ? 0.2 : 0.1, childAge: [6, 18], adultAge: [18, 60], coreAge: [25, 45], coreShare: 0.7 };
+}
+
+/** 0.3.2: 씨앗선 승선 인원의 아동 비율(나머지는 성인) */
+export const DEPART_CHILD_SHARE = 0.15;
 
 /** 자연 출생을 낳는 나이 범위(여성은 깨어 있는 사람의 절반으로 본다) */
 const FERTILE: [number, number] = [20, 45];
@@ -33,6 +43,7 @@ export function demoParams(rec: PlayRecord): DemoParams {
     lifeExpectancy: d?.lifeExpectancy ?? 90,
     thawAge: d?.thawAge ?? [25, 45],
     fertility: d?.fertility ?? 2.2,
+    ...(d?.thawMix ? { thawMix: d.thawMix } : {}),
   };
 }
 
@@ -108,7 +119,43 @@ export class Cohorts {
   }
 
   addThawed(n: number, day: number): void {
-    this.addAges(n, day, this.p.thawAge[0], this.p.thawAge[1]);
+    const m = this.p.thawMix;
+    if (!m) return this.addAges(n, day, this.p.thawAge[0], this.p.thawAge[1]);
+    const kids = n * m.childShare;
+    const adults = n - kids;
+    this.addAges(kids, day, m.childAge[0], m.childAge[1]);
+    this.addAges(adults * m.coreShare, day, m.coreAge[0], m.coreAge[1]);
+    this.addAges(adults * (1 - m.coreShare), day, m.adultAge[0], m.adultAge[1]);
+  }
+
+  /** 0.3.2: 씨앗선 출항. 아동 몫은 아동 묶음에서, 나머지는 성인 묶음에서 고르게 뺀다(모자라면 다른 쪽에서) */
+  removeDeparted(n: number, day: number): void {
+    if (n <= 0) return;
+    const comp = this.composition(day);
+    const kids = Math.min(comp.children, n * DEPART_CHILD_SHARE);
+    const adults = Math.min(comp.adults, n - kids);
+    const rest = Math.max(0, n - kids - adults);
+    const take = (want: number, pick: (age: number) => boolean) => {
+      if (want <= 0) return;
+      let tot = 0;
+      for (const [y, c] of this.b) if (pick(this.ageOf(y, day))) tot += c;
+      if (tot <= 0) return;
+      const f = Math.min(1, want / tot);
+      for (const [y, c] of this.b) {
+        if (!pick(this.ageOf(y, day))) continue;
+        const left = c * (1 - f);
+        if (left > 1e-9) this.b.set(y, left);
+        else this.b.delete(y);
+      }
+    };
+    take(kids, (a) => a < this.p.adultAge);
+    take(adults, (a) => a >= this.p.adultAge && a < this.p.elderlyAge);
+    take(rest, (a) => a >= this.p.elderlyAge || a < this.p.adultAge);
+  }
+
+  /** 0.3.2: 이번 해동 n명 가운데 아동 수(구간 지시용) */
+  thawChildren(n: number): number {
+    return Math.round(n * (this.p.thawMix?.childShare ?? 0));
   }
 
   /** 사고·질병 사망: 아동 0.3, 성인 1, 노년 1.5의 가중치로 나눠 뺀다(0.3: 영양 부족 사망은 다른 가중치) */
@@ -249,6 +296,8 @@ export function stepSegment(
   // 동면자가 해동보다 더 줄었으면 그만큼은 동면 중 사망으로 본다
   const dormantDeaths = Math.min(otherDeaths, Math.max(0, base.population.dormant - thawed - endDormant));
   const awakeDeaths = otherDeaths - dormantDeaths;
+  // 0.3.2: 씨앗선으로 떠난 사람(구간 끝에 뺀다)
+  const departed = Math.max(0, (endVital.departed ?? 0) - (base.vital.departed ?? 0));
 
   const steps = Math.max(1, Math.ceil((endDay - startDay) / 91));
   const dt = (endDay - startDay) / steps;
@@ -262,9 +311,10 @@ export function stepSegment(
     c.removeDeaths(awakeDeaths / steps, mid);
     c.removeDeaths(famine / steps, mid, FAMINE_WEIGHTS);
   }
+  c.removeDeparted(departed, endDay);
   const agingDeaths = Math.round(aging) - Math.round(agingBefore);
   const awake0 = base.population.adults + base.population.children + base.population.elderly;
-  const awake = Math.max(0, awake0 + births + thawed - awakeDeaths - famine - agingDeaths);
+  const awake = Math.max(0, awake0 + births + thawed - awakeDeaths - famine - agingDeaths - departed);
   const f = c.composition(endDay);
   const children = Math.min(awake, Math.max(0, Math.round(f.children)));
   const elderly = Math.min(awake - children, Math.max(0, Math.round(f.elderly)));
@@ -431,6 +481,8 @@ export function ageBands(rec: PlayRecord, day: number, target?: { children: numb
       thawed: lerp(base.vital.thawed, end.vital.thawed),
       deaths: lerp(base.vital.deaths, end.vital.deaths - agingSeg),
       deathsFamine: lerp(base.vital.deathsFamine ?? 0, end.vital.deathsFamine ?? 0),
+      // 0.3.2: 출항은 구간 끝에 한 번에 빠진다
+      departed: day >= seg.endDay ? (end.vital.departed ?? 0) : (base.vital.departed ?? 0),
     };
     stepSegment(c, base, v, lerp(base.population.dormant, end.population.dormant), seg.startDay, Math.max(seg.startDay, day), 0);
   }

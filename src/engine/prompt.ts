@@ -9,6 +9,7 @@ import { thresholds } from './dice';
 import type { DemoPreview } from '../core/demography';
 import { growthLine, type GrowthRef } from './growth';
 import { awakeOf, foodParams, hasFood, selfSufficiency, sitesFood } from '../core/food';
+import { seedLine, type SeedPlan } from './seedship';
 
 /** 숫자를 유효숫자 3자리로 줄여 토큰을 아낀다 */
 export function round3(v: unknown): unknown {
@@ -175,6 +176,23 @@ export interface SegmentPlan {
   /** 0.3.1: 이번 구간에 드러나는 지연 공개 카드(arrivalCards 번호)와 그 효과 */
   reveals?: { index: number; card: string; text: string }[];
   cardEffects?: Effect[];
+  /** 0.3.2: 동면·해동 문장(코드 계산) */
+  thaw?: string;
+  /** 0.3.2: 씨앗선(성간 개척선) 계획 */
+  seed?: SeedPlan;
+}
+
+/**
+ * 0.3.2: 동면·해동 문장. 로그: 동면이 6년차에 0명이 되었는데 23구간 내내 '동면에서 N명이 깨어났다'를 썼다.
+ * 해동자 나이 섞임(thawMix)이 있으면 아동 비율도 알려 준다.
+ */
+export function thawLine(rec: PlayRecord, st: State): string {
+  const dormant = st.population.dormant;
+  const thawed = st.vital.thawed;
+  if (dormant <= 0) return `동면(코드 계산): 남은 동면 인원 0명. 더 깨울 사람이 없다. vital.thawed는 ${thawed} 그대로, dormant는 0으로 두고 해동 장면을 쓰지 않는다.`;
+  const share = rec.world?.derived.thawMix?.childShare ?? 0;
+  const kids = share > 0 ? ` 해동자 가운데 약 ${Math.round(share * 100)}%는 부모와 함께 동면한 6~17세 아동이다(나눔은 코드가 한다). 해동 장면에 아이들이 섞여 있음을 쓸 수 있다.` : '';
+  return `동면(코드 계산): 남은 동면 인원 ${dormant}명, 해동 누적(vital.thawed) ${thawed}명. 이번 구간에 k명을 깨우면 vital.thawed는 ${thawed}+k, dormant는 ${dormant}−k로 적는다(누적값이다).${kids}`;
 }
 
 /** 이번 구간 인구 변화 예상 문장 */
@@ -198,13 +216,29 @@ export function diceOutcome(v: number, th: Record<string, number>): string {
   return `${ok[ok.length - 1]}까지 성공`;
 }
 
+/**
+ * 0.3.2: 주사위 숫자 대신 범주별 성패만 준다(로그: 성공 범주를 함께 적어도 숫자를 직접 비교하다 7/107회 틀림).
+ * 예: 'R1: 거의확실·유력 성공, 반반·희박·기적 실패'
+ */
+export function diceList(dice: number[], th: Record<string, number>): string {
+  const order = ['거의확실', '유력', '반반', '희박', '기적'];
+  return dice
+    .map((v, i) => {
+      const ok = order.filter((c) => v < th[c]);
+      const no = order.filter((c) => !(v < th[c]));
+      const parts = [ok.length ? `${ok.join('·')} 성공` : '', no.length ? `${no.join('·')} 실패` : ''].filter(Boolean);
+      return `R${i + 1}: ${parts.join(', ')}`;
+    })
+    .join('\n');
+}
+
 export function blockF(rec: PlayRecord, plan: SegmentPlan): string {
   const s = adDate(rec.start.arrivalDate, plan.startDay);
   const e = adDate(rec.start.arrivalDate, plan.endDay);
   const months = ((plan.endDay - plan.startDay) / DAYS_PER_YEAR) * 12;
   const th = thresholds(rec.world?.conditions.D ?? 0);
-  // 0.3.1: 주사위마다 성공하는 범주를 함께 적는다(로그: 거의확실 0.95에 0.85를 '실패'로 읽은 것이 4회)
-  const dice = plan.dice.map((v, i) => `R${i + 1}=${v.toFixed(2)}(${diceOutcome(v, th)})`).join(', ');
+  // 0.3.2: 주사위 값은 주지 않고 범주별 성패만 준다. value는 코드가 채운다
+  const dice = diceList(plan.dice, th);
   const choice = plan.lastChoice
     ? `"${plan.lastChoice.label}" (질문: ${plan.lastChoice.question} / ${plan.lastChoice.weight}, ${plan.lastChoice.auto ? '방치되어 자동 결정' : '플레이어 결정'})`
     : '없음(첫 구간)';
@@ -212,18 +246,22 @@ export function blockF(rec: PlayRecord, plan: SegmentPlan): string {
 구간 번호: ${plan.index + 1}
 시작: ${s} (${colonyLabel(plan.startDay)}) / 종료: ${e} (${colonyLabel(plan.endDay)}) (${months.toFixed(1)}개월)
 방금의 선택: ${choice}
-범주별 성공 기준: 거의확실 ${th.거의확실} / 유력 ${th.유력} / 반반 ${th.반반} / 희박 ${th.희박} / 기적 ${th.기적} (주사위 값이 기준보다 작으면 성공)
-주사위(괄호는 그 값으로 성공하는 범주): ${dice}
+주사위(번호마다 범주별 성패가 정해져 있다. 판정마다 아직 안 쓴 가장 앞 번호를 쓰고, 고른 범주의 성패를 그대로 따른다):
+${dice}
 ${demoLine(plan.demo, plan.wombMax)}
+${plan.thaw ?? ''}
 ${growthLine(plan.growth)}
 ${plan.food ?? ''}
+${seedLine(rec, plan.seed)}
 실패한 판정에서 손실이 생기면 roll에 effect(대상·크기)를 적는다. 산업 성장 기준의 하한은 effect 대상이 산업·전력·거점인 실패만 낮춘다.
 외부 사건: 없음
 지연 공개 카드: ${plan.reveals?.length ? plan.reveals.map((x) => `${x.card} — ${x.text}`).join(' / ') + ' (이번 구간에 이 일이 드러나는 사건을 판정 없이 쓴다. 수치 손실은 코드가 적용한다)' : '없음'}
 강제 개입: 없음
 선택안 수: 정확히 ${plan.optionN ?? 2}개
-${plan.lastSegment ? '이번 구간으로 한 판의 기록 상한(400년)에 닿는다. 선택지 대신 ending 줄을 쓰되, 결말이 아니면 ending을 "기록 상한"으로 한다.' : ''}
-위 형식대로 이번 구간의 JSON Lines만 출력하라.`.trim();
+${plan.lastSegment ? `이번 구간으로 한 판의 기록 상한(${rec.settings.maxYears}년)에 닿는다. 선택지 대신 ending 줄을 쓰되, 파국 결말이 아니면 ending을 "기록 상한"으로 하고 text에 ${rec.settings.maxYears}년 동안 이 문명이 이룬 것(인구, 퍼져 나간 천체, 떠나보낸 씨앗선)과 앞으로의 모습을 에필로그로 쓴다.` : ''}
+위 형식대로 이번 구간의 JSON Lines만 출력하라.`
+    .replace(/\n{2,}/g, '\n')
+    .trim();
 }
 
 export function buildPrompt(rec: PlayRecord, base: State, ledger: Ledger, history: Segment[], plan: SegmentPlan) {

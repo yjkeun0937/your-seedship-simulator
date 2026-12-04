@@ -106,6 +106,38 @@ export interface Vital {
   deathsAging?: number;
   /** 0.3: deaths 가운데 코드가 계산한 영양 부족 사망 누적 */
   deathsFamine?: number;
+  /** 0.3.2: 성간 개척선(씨앗선)으로 떠난 사람 누적. 코드가 적는다 */
+  departed?: number;
+}
+
+/** 0.3.2: 해동자의 나이 섞임 */
+export interface ThawMix {
+  childShare: number;
+  childAge: [number, number];
+  adultAge: [number, number];
+  coreAge: [number, number];
+  coreShare: number;
+}
+
+/** 0.3.2: 성간 개척선(씨앗선) 한 척 */
+export interface SeedShip {
+  /** 씨앗 N호(개척선 자신이 1호라 2부터) */
+  n: number;
+  /** 착공 때 정한 승선 인원(깨어 있는 인구의 5% 이하) */
+  crew: number;
+  startDay: number;
+  /** 출항 예정일(착공 + 10년, 인원이 모자라면 미뤄진다) */
+  launchDay: number;
+  /** 출항했으면 그날과 실제 인원 */
+  launchedDay?: number;
+  launchedCrew?: number;
+}
+
+/** 0.3.2: 씨앗선 진행 상태(코드가 관리한다) */
+export interface SeedProgram {
+  ships: SeedShip[];
+  /** 마지막으로 착공 선택지를 낸 날(구간 끝) */
+  lastOfferDay?: number;
 }
 
 export interface Flow {
@@ -141,6 +173,8 @@ export interface State {
   foodProdTpy?: number;
   /** 0.3: 식량 비축(t). 코드가 계산한다. 이 값이 없는 기록(0.2 판)은 식량을 다루지 않는다 */
   foodStockT?: number;
+  /** 0.3.2: 씨앗선(코드가 관리) */
+  seed?: SeedProgram;
 }
 
 /** 천체의 현재 환경. 값은 숫자나 짧은 말(예: { o2_bar: 0.02, temp_c: 21, life: '미생물 매트' }) */
@@ -246,6 +280,8 @@ export interface Choice {
   /** 0.2: 자동 결정 방식. 확률 결정이면 굴린 값도 남긴다. */
   autoRule?: 'prob' | 'ai';
   autoRoll?: number;
+  /** 0.3.2: 씨앗선 착공 선택지면 그 배와 착공안 id */
+  seed?: { n: number; crew: number; option: string };
 }
 
 export interface Segment {
@@ -338,6 +374,11 @@ export interface WorldInfo {
     lifeExpectancy?: number;
     /** 0.2.1: 해동자가 깨어날 때 나이 범위(기본 25~45) */
     thawAge?: [number, number];
+    /**
+     * 0.3.2: 해동자의 나이 섞임. 있으면 thawAge 대신 쓴다(첫 각성 인원은 시작 상태라 성인만이다).
+     * 아동 비율(childShare)만큼 childAge 범위에, 나머지 성인은 coreShare만큼 coreAge에, 남은 성인은 adultAge 범위 전체에 고르게.
+     */
+    thawMix?: ThawMix;
     /** 0.2.2: 자연 출생 기준 합계출산율(기본 2.2) */
     fertility?: number;
     /** 0.2.3: 산업 성장 기준의 단계별 배가 시간(일). 0.3의 시작 조건(프린터 수, AI 수준, 연구 속도)이 이 값을 정한다. 없으면 기본값 */

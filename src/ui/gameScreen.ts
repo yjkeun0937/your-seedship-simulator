@@ -18,6 +18,7 @@ import { validateRecord } from '../core/validate';
 import { clear, fmtDelta, fmtInt, fmtKo, fmtPower, h } from './dom';
 import { EVENT_COLOR, EVENT_ICON, iconSvg, statIcon, STAT_NAME, type StatKey } from './icons';
 import type { Selection, SystemView3D } from './three/system3d';
+import { sameSelection } from './three/sameSelection';
 import { infoHtml } from './infoBox';
 import { StatsPanel } from './statsPanel';
 import { openSettings } from './settingsView';
@@ -26,6 +27,7 @@ import { attachTip, hideTip } from './tooltip';
 import { dateDetail, droneDetail, energyDetail, foodDetail, industryDetail, populationDetail, resourceDetail } from './topDetails';
 import { openModal } from './modal';
 import type { GameSession } from '../engine/session';
+import { seedSummary } from '../engine/seedship';
 import { freeCallsLeft, loadAi, PROVIDERS } from '../ai/config';
 import { openAiSettings } from './aiSettingsView';
 import { esc } from './tooltip';
@@ -128,10 +130,9 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
   const sumRes = h('span', { class: 'sum-item' });
   const sumInd = h('span', { class: 'sum-item' });
   const sumDrone = h('span', { class: 'sum-item' });
-  // 0.3: 식량은 평소 숨기고, 자급률이 1보다 낮거나 비축이 1년분보다 적으면 경고로 보인다
+  // 0.3.2: 식량은 늘 보인다(자급률). 자급률이 1보다 낮거나 비축이 1년분보다 적으면 경고 색, 부족하면 깜빡인다
   const sumFood = h('span', { class: 'sum-item' });
   const foodBox = iconed('food', sumFood, () => foodDetail(tl.at(day)));
-  foodBox.classList.add('food-warn');
   foodBox.hidden = true;
   // 0.2.2: 서기와 개척력 사이를 다른 항목 사이만큼 띄운다
   const dateBox = h('span', { class: 'sum date-sum' }, h('span', { class: 'sum-part' }, h('small', {}, 'AD'), sumAd), h('span', { class: 'sum-part' }, h('small', {}, '개척력'), sumColony));
@@ -155,6 +156,14 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
   });
   const fsBtn = h('button', { class: 'btn icon', title: '전체 화면 (F)', 'aria-label': '전체 화면' }, '⛶');
   fsBtn.addEventListener('click', toggleFullscreen);
+  // 0.3.2: 항성계 화면 초기화(기울기·방향·확대, 포커스 해제). 스마트폰은 전체 화면 버튼 옆, 데스크톱은 화면 오른쪽 아래
+  const RESET_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><circle cx="12" cy="12" r="2"/></svg>';
+  const resetTop = h('button', { class: 'btn icon view-reset reset-top', title: '항성계 화면 초기화 (0)', 'aria-label': '항성계 화면 초기화' });
+  const resetStage = h('button', { class: 'btn icon view-reset reset-stage', title: '항성계 화면 초기화 (0)', 'aria-label': '항성계 화면 초기화' });
+  for (const b of [resetTop, resetStage]) {
+    b.innerHTML = RESET_SVG;
+    b.addEventListener('click', () => sys3d?.resetView());
+  }
 
   // 이동 화살표 켜기/끄기(3D)
   let arrowsOn = (() => {
@@ -181,7 +190,7 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
   // AI 사용량(AI로 만든 판)
   const aiChip = h('span', { class: 'sum hoverable ai-chip', hidden: !(live || rec.usage) });
   attachTip(aiChip, () => aiDetail());
-  const top = h('header', { class: 'top-bar' }, h('div', { class: 'menu-wrap' }, menuBtn, menu), summary, aiChip, arrowBtn, timeBox, fsBtn);
+  const top = h('header', { class: 'top-bar' }, h('div', { class: 'menu-wrap' }, menuBtn, menu), summary, aiChip, arrowBtn, timeBox, fsBtn, resetTop);
 
   // ---------------------------------------------------------------- 가운데
   let sys3d: SystemView3D | null = null;
@@ -216,6 +225,9 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
   let statsDock: HTMLElement | null = null;
   let infoBox: HTMLElement | null = null;
   let infoBody: HTMLElement | null = null;
+  let infoFocus: HTMLElement | null = null;
+  let focusChip: HTMLElement | null = null;
+  const FOCUS_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>';
   let lastInfo = 0;
   let flashTimer = 0;
 
@@ -251,15 +263,26 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     infoBody = h('div', { class: 'info-body' });
     const infoClose = h('button', { class: 'info-close', title: '닫기', 'aria-label': '정보 상자 닫기' }, '×');
     infoClose.addEventListener('click', () => select(null));
-    infoBox = h('section', { class: 'info-box', hidden: true, 'aria-label': '정보' }, infoClose, infoBody);
+    // 0.3.2: 포커스 버튼(고른 것을 화면 가운데에 두고 공전해도 따라간다. 다시 누르면 푼다)
+    infoFocus = h('button', { class: 'info-close info-focus', title: '포커스: 화면 가운데에 두고 따라가기', 'aria-label': '포커스', 'aria-pressed': 'false' });
+    infoFocus.innerHTML = FOCUS_SVG;
+    infoFocus.addEventListener('click', () => {
+      if (!sys3d || !selection) return;
+      sys3d.focus(sameSelection(sys3d.focused, selection) ? null : selection);
+    });
+    infoBox = h('section', { class: 'info-box', hidden: true, 'aria-label': '정보' }, infoClose, infoFocus, infoBody);
+    // 정보 상자를 닫아도 포커스는 남는다: 무엇을 따라가는지 작은 표시로 알린다(누르면 푼다)
+    focusChip = h('button', { class: 'focus-chip', hidden: true, title: '포커스 풀기' });
+    focusChip.addEventListener('click', () => sys3d?.focus(null));
 
-    const stage = h('div', { class: 'stage' }, h('div', { class: 'stage-loading' }, '3D 항성계를 불러오는 중…'), evDock, statsDock, infoBox, liveBar);
+    const stage = h('div', { class: 'stage' }, h('div', { class: 'stage-loading' }, '3D 항성계를 불러오는 중…'), evDock, statsDock, infoBox, focusChip, liveBar);
     screen = h('div', { class: 'game-screen g3d' }, top, scrubRow, stage, overlay, debugHud);
     import('./three/system3d')
       .then((m) => {
-        sys3d = new m.SystemView3D(rec, { onSelect: (sel) => select(sel, false) });
+        sys3d = new m.SystemView3D(rec, { onSelect: (sel) => select(sel, false), onFocus: () => drawFocus() });
         stage.querySelector('.stage-loading')?.remove();
         stage.prepend(sys3d.el);
+        sys3d.el.append(resetStage);
         sys3d.setArrows(arrowsOn);
         render(true);
       })
@@ -281,6 +304,25 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     if (sel) {
       infoBody.innerHTML = infoHtml(rec, viewSnap(tl.at(day)), sel);
       log.debug('app', '선택', sel);
+    }
+    drawFocus();
+  }
+
+  /** 0.3.2: 포커스 버튼 상태와 포커스 표시 */
+  function selName(sel: Selection): string {
+    if (sel.type === 'star') return rec.system.star.name;
+    if (sel.type === 'body' || sel.type === 'moon') return rec.system.bodies.find((b) => b.id === sel.id)?.name ?? sel.id;
+    if (sel.type === 'feature') return rec.system.bodies.find((b) => b.id === sel.body)?.features?.find((f) => f.id === sel.id)?.name ?? sel.id;
+    return viewSnap(tl.at(day)).sites.find((x) => x.id === sel.id)?.name ?? sel.id;
+  }
+  function drawFocus() {
+    const f = sys3d?.focused ?? null;
+    const on = !!f && !!selection && sameSelection(f, selection);
+    infoFocus?.setAttribute('aria-pressed', String(on));
+    infoFocus?.classList.toggle('on', on);
+    if (focusChip) {
+      focusChip.hidden = !f || on;
+      if (f) focusChip.innerHTML = `${FOCUS_SVG}<span>포커스: ${esc(selName(f))}</span><b aria-hidden="true">×</b>`;
     }
   }
 
@@ -552,6 +594,7 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     const choices = rec.segments.filter((x) => x.choice);
     const autos = choices.filter((x) => x.choice!.auto).length;
     const milestones = allEvents.filter((x) => x.ev.kind === '이정표').length;
+    const seeds = seedSummary(rec.segments[rec.segments.length - 1]?.endState);
     log.info('replay', '결말 도달', { day: Math.floor(tl.endDay) });
     const metric = (k: string, v: string) => h('div', { class: 'metric' }, h('small', {}, k), h('b', {}, v));
     clear(overlay);
@@ -568,7 +611,9 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
         metric('드론', `${fmtKo(last.drones)}기`),
         metric('개척한 천체', `${bodies}곳`),
         metric('이정표', `${milestones}개`),
-        metric('선택', `${choices.length}번 (자동 ${autos})`)),
+        metric('선택', `${choices.length}번 (자동 ${autos})`),
+        // 0.3.2: 떠나보낸 씨앗선(성간 개척선)
+        metric('씨앗선', seeds.ships ? `${seeds.ships}척 (${fmtInt(seeds.crew)}명)` : '없음')),
       h('div', { class: 'row gap center' },
         h('button', { class: 'btn', onclick: () => { clear(overlay); ended = false; seek(0); setSpeed(lastSpeed); } }, '처음부터 다시 보기'),
         h('button', { class: 'btn primary', onclick: () => exit() }, '타이틀로'))));
@@ -606,10 +651,11 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     sumDrone.textContent = fmtKo(snap.drones);
     const f = snap.food;
     const warn = !!f && f.demandTpy > 0 && (f.ratio < 1 || f.stockT < f.demandTpy);
-    foodBox.hidden = !warn;
-    if (warn && f) {
-      sumFood.textContent = f.shortage > 0 ? `부족 ${Math.round(f.shortage * 100)}%` : `자급 ${(f.ratio * 100).toFixed(0)}%`;
-      foodBox.classList.toggle('severe', f.shortage > 0);
+    foodBox.hidden = !f; // 식량을 다루지 않는 0.2 판만 숨긴다
+    if (f) {
+      sumFood.textContent = f.shortage > 0 ? `부족 ${Math.round(f.shortage * 100)}%` : Number.isFinite(f.ratio) ? `자급 ${(f.ratio * 100).toFixed(0)}%` : '자급 —';
+      foodBox.classList.toggle('food-warn', warn);
+      foodBox.classList.toggle('severe', warn && f.shortage > 0);
     }
     sys3d?.update(viewSnap(snap));
     segLabel.textContent = `구간 ${snap.segIndex + 1}/${rec.segments.length}${live && !rec.ending ? '+' : ''}`;

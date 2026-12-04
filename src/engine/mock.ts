@@ -185,6 +185,11 @@ export function mockSegmentText(ctx: MockCtx, attempt: number, flaky: boolean, c
   if (demo?.firstNativeAdults) {
     events.push({ type: 'event', date: date(plan.startDay + (plan.endDay - plan.startDay) * 0.5), kind: '이정표', title: '첫 세대의 성인식', text: '개척지에서 태어난 첫 아이들이 열여덟 살이 되었다. 정착지가 처음으로 자기 세대의 어른을 맞았다.', roll: null, facts: [] });
   }
+  // 0.3.2: 씨앗선 착공·출항
+  const sp = plan.seed;
+  if (sp?.begin) events.push({ type: 'event', date: date(plan.startDay + 20), kind: '결정', title: `씨앗 ${sp.begin.n}호 착공`, text: `궤도 조선소에서 씨앗 ${sp.begin.n}호의 용골을 놓았다. ${sp.begin.crew}명이 탈 배다.`, roll: null, facts: [] });
+  if (sp?.launch) events.push({ type: 'event', date: date(sp.launch.day), kind: '이정표', title: `씨앗 ${sp.launch.n}호 출항`, text: `${sp.launch.crew}명과 배아 은행을 실은 씨앗 ${sp.launch.n}호가 이웃 별을 향해 떠났다.`, roll: null, facts: [] });
+  events.sort((a, b) => String(a.date).localeCompare(String(b.date)));
   for (const e of events) lines.push(JSON.stringify(e));
 
   // ------------------------------------------------ 일부러 어기기(재요청 시험)
@@ -208,6 +213,12 @@ export function mockSegmentText(ctx: MockCtx, attempt: number, flaky: boolean, c
     // 끊긴 출력처럼 choice 줄을 빠뜨린다(choice 줄만 다시 요청하는 흐름 시험)
   } else if (plan.lastSegment) {
     lines.push(JSON.stringify({ type: 'ending', ending: '기록 상한', title: `${Math.round(plan.endDay / DAYS_PER_YEAR)}년의 기록`, text: '기록이 상한에 닿았다. 개척민의 이야기는 이어지지만 이 연대기는 여기서 덮는다.' }));
+  } else if (sp?.offer) {
+    const options = [
+      { id: 'A', label: `씨앗 ${sp.offer.n}호를 지어 ${sp.offer.crew}명을 보낸다`, hint: '다른 별에 두 번째 씨앗을 심지만 일손이 준다', p: 0.5 },
+      { id: 'B', label: '지금은 이 항성계를 다지는 데 힘쓴다', hint: '성장은 이어지지만 기회는 뒤로 밀린다', p: 0.5 },
+    ];
+    lines.push(JSON.stringify({ type: 'choice', weight: '비가역', question: `씨앗 ${sp.offer.n}호를 지을 것인가?`, options, recommended: sp.offer.motive === '찬반이 갈림' ? 'B' : 'A' }));
   } else {
     const q = QUESTIONS[(plan.index + Math.floor(rnd() * 3)) % QUESTIONS.length];
     const n = plan.optionN ? Math.min(q.opts.length, plan.optionN) : plan.optionCount === '2' ? 2 : Math.min(q.opts.length, rnd() < 0.5 ? 2 : 3);

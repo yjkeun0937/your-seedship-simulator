@@ -32,6 +32,8 @@ function parseByLines(text: string): Parsed | null {
       const repaired = line
         // 숫자 뒤에 붙은 따옴표: "indOutTpy":2850",
         .replace(/(:\s*-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)"(?=\s*[,}\]])/g, '$1')
+        // 0.3.2: 숫자 뒤에 붙은 글자: "adults":503ey,
+        .replace(/(:\s*-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)[A-Za-z]+(?=\s*[,}\]])/g, '$1')
         // 키 뒤 쉼표: {"a":1,"합의_위",0.3}
         .replace(/([{,]\s*"[^"]*")\s*,\s*(?=-?\d)/g, '$1:');
       obj = tryParse(repaired);

@@ -12,6 +12,7 @@
 import type { Effect, PlayRecord, State, WorldInfo } from '../core/types';
 import { DEFAULT_GROWTH } from './growth';
 import { DEFAULT_FOOD } from '../core/food';
+import { defaultThawMix } from '../core/demography';
 import { DAYS_PER_YEAR, adDate } from '../core/time';
 import { mulberry32, randomSeed, type SystemSpec } from './starsystem';
 
@@ -517,6 +518,8 @@ export function buildRecord(spec: SystemSpec, cfg: StartConfig, opts: BuildOptio
       elderlyAge: 65,
       lifeExpectancy: e.lifeExpectancy,
       thawAge: [25, 45],
+      // 0.3.2: 첫 각성 인원 뒤의 해동자에는 아동이 섞인다(정상 출발 10%, 긴급 도피 20%)
+      thawMix: defaultThawMix(cfg.situation === 'emergency'),
       fertility: 2.2,
       growth: { ...gp, boot: scale(gp.boot), planet: scale(gp.planet), space: scale(gp.space) },
       food: { ...DEFAULT_FOOD },

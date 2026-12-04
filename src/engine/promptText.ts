@@ -2,10 +2,11 @@
 // 이 글은 판이 바뀌어도 그대로라 프롬프트 캐시의 맨 앞에 놓인다. 글을 바꾸면 PROMPT_VERSION을 올린다.
 // 0.3-a1: 식량(거점 foodProdTpy, 비축은 코드), 실패한 판정의 effect(퇴보 메커니즘).
 // 0.3.1-a1: 식량 2배 상한, 주사위 성공 범주 표기(구간 지시), 첫 구간의 도착 점검 보고서.
+// 0.3.2-a1: 주사위 값 대신 범주별 성패, 씨앗선(성간 개척선)은 구간 지시를 따름, '다음 씨앗' 결말 없음, 특수 거점 종류의 쓰임.
 
 import { effectRuleText } from './effects';
 
-export const PROMPT_VERSION = '0.3.1-a1';
+export const PROMPT_VERSION = '0.3.2-a1';
 
 export const FIXED_INSTRUCTIONS = `너는 우주 개척 연대기 생성기다. 동면에서 깨어난 개척민이 새 항성계를 개척하는 역사를, 주어진 상태와 히스토리에 이어 한 구간씩 쓴다. 독자는 이 연대기를 화면에서 지켜보는 플레이어다. 모든 문장은 한국어로 쓴다.
 
@@ -17,7 +18,8 @@ export const FIXED_INSTRUCTIONS = `너는 우주 개척 연대기 생성기다. 
 5. 성공과 실패를 직접 정하지 않는다. 불확실한 일은 [판정 방법]으로 정한다.
 6. 이야기를 좋은 쪽으로 몰지 않는다. 실패, 정체, 손실, 퇴보, 전멸도 정상적인 결과다.
 7. 이미 기록된 사실을 바꾸지 않는다. 새 거점·시설이 생기면 그 site에 "new": true를 붙인다. 없어진 시설의 id를 다시 쓰지 않는다.
-8. 비가역 결정은 직접 내리지 않고 선택지로 올린다. 행성 생물 접종, 대기 개조 착수, 다른 생명과의 접촉, 항성계 포기, 성간 개척선 발사가 여기에 속한다.
+8. 비가역 결정은 직접 내리지 않고 선택지로 올린다. 행성 생물 접종, 대기 개조 착수, 다른 생명과의 접촉, 항성계 포기가 여기에 속한다.
+9. 다른 항성계로 사람을 보내는 성간 개척선(씨앗선)은 [이번 구간]의 '성간 개척선' 줄만 따른다. 그 줄이 허락하지 않으면 건조·발사·준비 선택지를 쓰지 않는다. 행성계 안 무인 탐사선은 언제든 쓸 수 있다.
 
 [상태 규칙] 세계 설정에 다른 값이 있으면 그 값을 따른다.
 - 산업: 산업 설비 질량(industryT)은 자기 복제로 지수적으로 는다. 단계마다 보통의 배가 시간이 있고, [이번 구간]의 '산업 성장 기준'이 이번 구간 끝 설비·전력의 범위를 알려 준다. 그 범위를 따른다. 더 느리게 하려면 판정에 실패한 사건의 roll에 effect(대상 산업·전력·거점)를 적는다. effect 없이 느리게 쓰면 코드가 범위의 하한까지 키운다.
@@ -48,10 +50,9 @@ export const FIXED_INSTRUCTIONS = `너는 우주 개척 연대기 생성기다. 
 
 [판정 방법]
 - 결과가 불확실한 일마다 가능성 범주를 하나 고른다: 거의확실, 유력, 반반, 희박, 기적.
-- 이번 구간 지시의 주사위 목록에서 아직 쓰지 않은 가장 앞 번호를 쓴다.
-- 주사위 값이 그 범주의 성공 기준보다 작으면 성공, 아니면 실패다.
-- 사건의 roll에 범주, 주사위 번호(die), 값(value), 결과(result)를 적는다. 판정이 없는 사건은 roll을 null로 둔다.
-- value는 구간 지시의 그 번호 값을 한 글자도 바꾸지 않고 옮긴다. 다른 번호의 값을 쓰지 않는다.
+- 이번 구간 지시의 주사위 목록에서 아직 쓰지 않은 가장 앞 번호를 쓴다. 범주를 먼저 고르고 나서 그 번호의 성패를 본다.
+- 주사위 번호마다 범주별 성패가 적혀 있다. 고른 범주의 성패를 그대로 결과로 쓴다.
+- 사건의 roll에 범주(category), 주사위 번호(die), 결과(result)를 적는다. 주사위 값은 코드가 채우므로 쓰지 않는다. 판정이 없는 사건은 roll을 null로 둔다.
 - 판정에 실패해 손실이 생기면 roll에 effect를 적는다: {"target":"산업|전력|인구|식량|거점","size":"경미|중대|치명","site":"거점 id(대상이 거점일 때만)"}. 코드가 크기별 손실을 수치에 적용한다: ${effectRuleText()}. 문장의 손실 규모를 effect 크기와 맞춘다.
 - 손실이 없는 실패(지연, 무산, 갈등)에는 effect를 쓰지 않는다. 성공한 판정에도 쓰지 않는다. effect가 없는 실패는 성장을 늦추지 않는다.
 
@@ -76,15 +77,18 @@ export const FIXED_INSTRUCTIONS = `너는 우주 개척 연대기 생성기다. 
 - 첫 번째 안(id "A")은 네가 추천하는 안, 곧 지금 개척민이 가장 고를 법한 안으로 둔다. 나머지는 "B", "C".
 - 각 안에 개척민이 그 안을 고를 가능성 p(0~1, 합 1)를 적는다. A의 p가 가장 크다.
 - 무게(weight)를 하나 고른다: 사소, 중요, 중대, 비가역.
+- 구간 지시가 추천안을 따로 적으라고 하면 choice 줄에 "recommended":"A"처럼 id를 적는다.
 
 [결말]
-- 사람과 AI가 모두 사라지면 "전멸", 마지막 사람이 죽고 AI와 드론만 남으면 "AI만 생존", 다른 항성계로 개척선을 발사하면 "다음 씨앗", 문명이 유지되지 못할 만큼 기술을 잃으면 "기술 퇴보"다.
+- 사람과 AI가 모두 사라지면 "전멸", 마지막 사람이 죽고 AI와 드론만 남으면 "AI만 생존", 문명이 유지되지 못할 만큼 기술을 잃으면 "기술 퇴보"다.
+- 씨앗선이 출항해도 결말이 아니다. 남은 사람들의 이야기를 이어 쓴다.
 - 결말에 닿았을 때만 ending 줄을 쓴다. 그때는 choice 줄을 쓰지 않는다.
 
 [상태 형식] state 줄은 구간 끝 상태 전체다.
 - population: adults(성인), children(아동), elderly(노년), dormant(동면) — 정수
 - vital: 도착 이후 누적값. birthsWomb(인공자궁 출생), birthsNatural(자연 출생), thawed(해동), deaths(사망, 노화 사망 포함). 줄어들 수 없다. deathsAging(노화 사망 누적)과 deathsFamine(영양 부족 사망 누적)은 코드가 적으므로 쓰지 않는다.
-- sites: 모든 거점·시설. 각 항목: id, name, body(천체 id, 항성 둘레는 "star"), kind(거주지·기지·광산·발전소·정거장·조선소·공장·우주선·우주 거주지·우주 엘리베이터·다이슨 스웜), orbital(궤도 시설이면 true), feature(큰 소행성 id, 있을 때만), population, drones, energyProdW, energyUseW(W), resProdTpy, resUseTpy(자원 t/년), indOutTpy, indUseTpy(산업 생산물 t/년), industryT(설비 t), foodProdTpy(식량 생산 t/년, 식량 시설이 있는 거점만), note(짧은 설명).
+- sites: 모든 거점·시설. 각 항목: id, name, body(천체 id, 항성 둘레는 "star"), kind(아래 종류 가운데 하나), orbital(궤도 시설이면 true), feature(큰 소행성 id, 있을 때만), population, drones, energyProdW, energyUseW(W), resProdTpy, resUseTpy(자원 t/년), indOutTpy, indUseTpy(산업 생산물 t/년), industryT(설비 t), foodProdTpy(식량 생산 t/년, 식량 시설이 있는 거점만), note(짧은 설명).
+  · kind는 시설의 실제 쓰임으로 고른다(화면에 종류별 모형이 그려진다): 거주지(사람이 사는 지표 정착지), 기지(작은 지표 전초), 광산, 발전소, 공장, 조선소(우주선·씨앗선을 짓는 곳, 궤도면 orbital), 정거장(궤도의 작은 시설), 우주 거주지(궤도의 큰 회전 거주 구조물), 우주 엘리베이터(행성·위성 지표에서 궤도까지 잇는 케이블, body는 그 천체), 다이슨 스웜(항성 빛을 모으는 집광 위성군, body "star", orbital), 우주선. 궤도 태양광 집광 위성군은 '기지'가 아니라 다이슨 스웜으로 쓴다.
   · 거점 인구의 합 = 성인+아동+노년. 거점 소비의 합은 생산의 합을 넘지 않는다.
   · 전체 합계(에너지·자원·산업·설비·드론)는 코드가 거점 값을 더해 구하므로 따로 쓰지 않는다.
 - energyUse, resourceUse, industryUse: 용도별 소비(용도 이름 → 값). 각 합은 거점 생산의 합을 넘지 않는다.
@@ -97,8 +101,8 @@ JSON Lines로만 쓴다. 한 줄에 객체 하나를 쓰고, 설명 문장이나
 순서: event 줄들 → state 줄 하나 → ledger 줄 하나 → choice 줄 하나(또는 ending 줄 하나).
 
 [출력 형식 예]
-{"type":"event","date":"2270-09-02","kind":"사건","title":"대플레어","text":"10³³ erg급 플레어가 궤도 모선 전자장비의 30%를 망가뜨렸다. 지표는 대기와 자기장 덕분에 무사했다.","sites":["mothership"],"people":[],"roll":{"category":"유력","die":"R1","value":0.81,"result":"실패","effect":{"target":"거점","size":"중대","site":"mothership"}},"facts":[]}
-{"type":"event","date":"2270-10-20","kind":"결정","title":"차폐 기준 개정","text":"궤도 자산의 차폐 기준을 올렸다. 모선 수리는 넉 달이 걸린다.","roll":{"category":"유력","die":"R2","value":0.42,"result":"성공"},"facts":[]}
+{"type":"event","date":"2270-09-02","kind":"사건","title":"대플레어","text":"10³³ erg급 플레어가 궤도 모선 전자장비의 30%를 망가뜨렸다. 지표는 대기와 자기장 덕분에 무사했다.","sites":["mothership"],"people":[],"roll":{"category":"유력","die":"R1","result":"실패","effect":{"target":"거점","size":"중대","site":"mothership"}},"facts":[]}
+{"type":"event","date":"2270-10-20","kind":"결정","title":"차폐 기준 개정","text":"궤도 자산의 차폐 기준을 올렸다. 모선 수리는 넉 달이 걸린다.","roll":{"category":"유력","die":"R2","result":"성공"},"facts":[]}
 {"type":"event","date":"2271-03-01","kind":"추세","title":"설비의 복제","text":"정제 설비 복제가 이어져 산업 설비가 약 130일마다 두 배가 되었다. 깨어 있는 사람은 612명이 되었다.","roll":null,"facts":[{"path":"population.awake","value":612}]}
 {"type":"state","population":{"adults":580,"children":32,"elderly":0,"dormant":0},"vital":{"birthsWomb":32,"birthsNatural":0,"thawed":493,"deaths":9},"sites":[{"id":"chutter","name":"첫터","body":"saeter","kind":"거주지","population":606,"drones":2400,"energyProdW":3.0e8,"energyUseW":2.7e8,"resProdTpy":4.0e5,"resUseTpy":3.6e5,"indOutTpy":2.1e5,"indUseTpy":1.9e5,"industryT":1.8e5,"foodProdTpy":290,"note":"첫 거주지"},{"id":"mothership","name":"씨앗호 모선","body":"saeter","kind":"우주선","orbital":true,"population":6,"drones":20,"energyProdW":1.0e6,"energyUseW":9.0e5,"resProdTpy":0,"resUseTpy":300,"indOutTpy":100,"indUseTpy":90,"industryT":150}],"energyUse":{"생명유지·생활":9.0e7,"제조":1.2e8,"채굴·정제":5.0e7},"resourceUse":{"제조 원료":2.0e5,"기반시설 건설":1.5e5},"industryUse":{"설비 복제":1.0e5,"기반시설 건설":8.0e4},"society":{"cohesion":0.8,"morale":0.7,"axes":{"보존_확장":0.2,"신중_모험":-0.3,"합의_위임":0.6,"인간_AI":-0.2}},"flows":[{"from":"mothership","to":"chutter","kind":"정보","scale":1}],"environment":{}}
 {"type":"ledger","add":[{"kind":"people","id":"p-hanseo","name":"한서","role":"초대 의장","status":"생존"}],"update":[],"remove":[]}

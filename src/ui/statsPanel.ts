@@ -49,6 +49,8 @@ const CHART: Record<Tab, ChartCfg> = {
       { name: '노년', color: 'var(--c-chart-3)', get: (x) => x.population.elderly },
       { name: '동면', color: 'var(--c-chart-4)', get: (x) => x.population.dormant },
       { name: '사망(누적)', color: 'var(--c-death)', dashed: true, get: (x) => x.vital.deaths },
+      // 0.3.2: 씨앗선으로 떠난 사람(누적). 출항한 판에만 보인다
+      { name: '출항(누적)', color: 'var(--c-chart-5)', dashed: true, optional: true, get: (x) => x.vital.departed ?? 0 },
     ],
   },
   '출생·사망': {
@@ -61,6 +63,7 @@ const CHART: Record<Tab, ChartCfg> = {
       { name: '동면 해제', color: 'var(--c-chart-4)', get: (x, p) => x.vital.thawed - p.vital.thawed },
       { name: '사망', color: 'var(--c-death)', get: (x, p) => x.vital.deaths - p.vital.deaths },
       { name: '영양 부족 사망', color: 'var(--c-chart-3)', dashed: true, optional: true, get: (x, p) => (x.vital.deathsFamine ?? 0) - (p.vital.deathsFamine ?? 0) },
+      { name: '씨앗선 출항', color: 'var(--c-chart-1)', dashed: true, optional: true, get: (x, p) => (x.vital.departed ?? 0) - (p.vital.departed ?? 0) },
     ],
   },
   에너지: {
@@ -305,7 +308,11 @@ export class StatsPanel {
       attachTip(row, () => `<b>${esc(b.label)}</b> ${fmtInt(Math.round(b.n))}명 (${pct(b.n).toFixed(1)}%)`);
       rows.append(row);
     }
-    const note = h('div', { class: 'age-note muted' }, `아동 ${dp.adultAge}세 미만 · 노년 ${dp.elderlyAge}세 이상 · 해동자는 깨어날 때 ${dp.thawAge[0]}~${dp.thawAge[1]}세로 본다`);
+    const tm = dp.thawMix;
+    const thawNote = tm
+      ? `첫 각성 인원은 성인, 이후 해동자는 ${Math.round(tm.childShare * 100)}%가 ${tm.childAge[0]}~${tm.childAge[1] - 1}세 아동이고 성인은 ${tm.adultAge[0]}~${tm.adultAge[1]}세(주로 ${tm.coreAge[0]}~${tm.coreAge[1]}세)로 본다`
+      : `해동자는 깨어날 때 ${dp.thawAge[0]}~${dp.thawAge[1]}세로 본다`;
+    const note = h('div', { class: 'age-note muted' }, `아동 ${dp.adultAge}세 미만 · 노년 ${dp.elderlyAge}세 이상 · ${thawNote}`);
     return h('div', { class: 'age-wrap' }, legend, rows, note);
   }
 
