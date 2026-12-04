@@ -164,6 +164,33 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     b.innerHTML = RESET_SVG;
     b.addEventListener('click', () => sys3d?.resetView());
   }
+  // 0.3.3: 공전 켜기·끄기(초기화 버튼 옆, 설정은 브라우저에 남는다)
+  const ORBIT_KEY = 'seedship.orbit';
+  let orbitOn = (() => {
+    try {
+      return localStorage.getItem(ORBIT_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  })();
+  const ORBIT_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="2.6" fill="currentColor"/><ellipse cx="12" cy="12" rx="9.5" ry="4.5" transform="rotate(-20 12 12)"/><circle cx="20.2" cy="9" r="1.6" fill="currentColor"/></svg>';
+  const orbitTop = h('button', { class: 'btn icon orbit-toggle reset-top', title: '공전 켜기/끄기 (O)', 'aria-label': '공전 켜기/끄기' });
+  const orbitStage = h('button', { class: 'btn icon orbit-toggle reset-stage', title: '공전 켜기/끄기 (O)', 'aria-label': '공전 켜기/끄기' });
+  for (const b of [orbitTop, orbitStage]) {
+    b.innerHTML = ORBIT_SVG;
+    b.addEventListener('click', () => setOrbit(!orbitOn));
+  }
+  function setOrbit(on: boolean) {
+    orbitOn = on;
+    for (const b of [orbitTop, orbitStage]) b.setAttribute('aria-pressed', String(on));
+    try {
+      localStorage.setItem(ORBIT_KEY, on ? '1' : '0');
+    } catch {
+      /* 무시 */
+    }
+    sys3d?.setOrbit(on);
+  }
+  for (const b of [orbitTop, orbitStage]) b.setAttribute('aria-pressed', String(orbitOn));
 
   // 이동 화살표 켜기/끄기(3D)
   let arrowsOn = (() => {
@@ -190,7 +217,7 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
   // AI 사용량(AI로 만든 판)
   const aiChip = h('span', { class: 'sum hoverable ai-chip', hidden: !(live || rec.usage) });
   attachTip(aiChip, () => aiDetail());
-  const top = h('header', { class: 'top-bar' }, h('div', { class: 'menu-wrap' }, menuBtn, menu), summary, aiChip, arrowBtn, timeBox, fsBtn, resetTop);
+  const top = h('header', { class: 'top-bar' }, h('div', { class: 'menu-wrap' }, menuBtn, menu), summary, aiChip, arrowBtn, timeBox, fsBtn, orbitTop, resetTop);
 
   // ---------------------------------------------------------------- 가운데
   let sys3d: SystemView3D | null = null;
@@ -218,6 +245,8 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
   // ---------------------------------------------------------------- 이벤트·통계
   const evList = h('div', { class: 'event-list', 'aria-live': 'polite' });
   const stats = new StatsPanel(tl);
+  // 0.3.3: 개척상황 목록에서 누르면 3D 화면에서 누른 것처럼 정보 상자를 연다
+  stats.onPick = (sel) => select(sel);
   const overlay = h('div', { class: 'overlay-layer' });
   const debugHud = h('div', { class: 'debug-hud', hidden: !log.debugMode });
 
@@ -282,7 +311,8 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
         sys3d = new m.SystemView3D(rec, { onSelect: (sel) => select(sel, false), onFocus: () => drawFocus() });
         stage.querySelector('.stage-loading')?.remove();
         stage.prepend(sys3d.el);
-        sys3d.el.append(resetStage);
+        sys3d.el.append(h('div', { class: 'view-tools' }, orbitStage, resetStage));
+        sys3d.setOrbit(orbitOn);
         sys3d.setArrows(arrowsOn);
         render(true);
       })
@@ -726,6 +756,7 @@ export function mountGameScreen(root: HTMLElement, opts: GameScreenOptions): () 
     } else if (e.key === '1' || e.key === '2' || e.key === '3') setSpeed(Number(e.key) as Speed);
     else if (e.key === 'f' || e.key === 'F') toggleFullscreen();
     else if (e.key === 'a' || e.key === 'A') setArrows(!arrowsOn);
+    else if (e.key === 'o' || e.key === 'O') setOrbit(!orbitOn);
     else if (e.key === 'Escape' && selection) select(null);
     else if (e.key === 'Enter' && choiceOpenFor >= 0 && !(live && pendingAt(choiceOpenFor))) closeChoice();
   }

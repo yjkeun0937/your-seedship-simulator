@@ -246,7 +246,7 @@ export function blockF(rec: PlayRecord, plan: SegmentPlan): string {
 구간 번호: ${plan.index + 1}
 시작: ${s} (${colonyLabel(plan.startDay)}) / 종료: ${e} (${colonyLabel(plan.endDay)}) (${months.toFixed(1)}개월)
 방금의 선택: ${choice}
-주사위(번호마다 범주별 성패가 정해져 있다. 판정마다 아직 안 쓴 가장 앞 번호를 쓰고, 고른 범주의 성패를 그대로 따른다):
+주사위(번호마다 범주별 성패가 정해져 있다. 판정마다 아직 안 쓴 가장 앞 번호를 쓰고, 고른 범주의 성패를 그대로 따른다. roll을 먼저 쓰고 그 결과대로 제목·본문을 쓴다):
 ${dice}
 ${demoLine(plan.demo, plan.wombMax)}
 ${plan.thaw ?? ''}

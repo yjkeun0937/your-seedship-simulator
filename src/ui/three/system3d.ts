@@ -4,8 +4,8 @@
 //   이동은 가운데 버튼, 왼쪽+오른쪽 버튼 함께 끌기, 화살표 키, 터치 두 손가락 끌기. 확대·축소는 휠, +/− 키, 두 손가락 벌리기·모으기.
 //   0 키나 초기화 버튼은 기울기·방향·확대를 처음으로 되돌리고 포커스를 푼다.
 // - 공전(0.3.2): 천체는 게임 날짜에 따라 항성 둘레를 돈다(리플레이·되감기와 같은 자리).
-//   3배속에서 가장 안쪽 행성이 약 10초에 한 바퀴, 바깥 행성은 (궤도 반지름 비)^0.75배로 느리다(실제 주기 비의 제곱근).
-//   위성은 3배속 기준 8초 이상. 행성에 딸린 위성·시설·구조물·이름표가 함께 움직인다.
+//   3배속에서 가장 안쪽 행성이 약 50초에 한 바퀴(0.3.3), 바깥 행성은 (궤도 반지름 비)^0.75배로 느리다(실제 주기 비의 제곱근).
+//   위성은 3배속 기준 40초. 공전은 켜고 끌 수 있다(0.3.3). 행성에 딸린 위성·시설·구조물·이름표가 함께 움직인다.
 // - 포커스(0.3.2): 고른 오브젝트를 화면 가운데에 두고 공전해도 따라간다. 화면을 옮기거나 초기화하면 풀린다.
 // - 소행성대는 작은 알갱이 띠와, 기지가 들어설 수 있는 '큰 소행성'을 따로 그린다.
 // - 이동 화살표: 축소(천체계 사이) / 중간(한 행성계 안) / 확대(행성계 안, 표면 정착지 하나하나까지). 켜고 끌 수 있다.
@@ -38,10 +38,10 @@ const ELEV_MAX = Math.PI / 2; // 바로 위
 const FOV = 36;
 const STAR_R = 3;
 const HOUSE = 'M4 20V10l8-6 8 6v10H4z M10 20v-6h4v6';
-/** 0.3.2: 3배속(1초 = 1/12년)에서 가장 안쪽 행성이 10초에 한 바퀴 → 게임 날짜로 약 304일 */
-export const ORBIT_INNER_DAYS = (10 * DAYS_PER_YEAR) / 12;
-/** 0.3.2: 위성의 최소 표시 주기(3배속 8초) */
-export const ORBIT_MOON_DAYS = (8 * DAYS_PER_YEAR) / 12;
+/** 0.3.3: 3배속(1초 = 1/12년)에서 가장 안쪽 행성이 50초에 한 바퀴(0.3.2의 10초에서 1/5로 늦춤) → 게임 날짜로 약 1,522일 */
+export const ORBIT_INNER_DAYS = (50 * DAYS_PER_YEAR) / 12;
+/** 0.3.3: 위성의 최소 표시 주기(3배속 40초) */
+export const ORBIT_MOON_DAYS = (40 * DAYS_PER_YEAR) / 12;
 
 /** 0.3.2: 표시 공전 주기(게임 날짜). 실제 주기 비(궤도 반지름 비의 1.5제곱)의 제곱근만큼 늘린다 */
 export function displayPeriodDays(au: number, innerAU: number): number {
@@ -106,6 +106,9 @@ export class SystemView3D {
   // 0.3.2: 공전과 위치 추적
   private day = 0;
   private orbitDay = NaN;
+  /** 0.3.3: 공전 끄기. 끄면 그 순간의 자리에 멈추고, 다시 켜면 게임 날짜의 자리로 돌아간다 */
+  private orbitOn = true;
+  private frozenDay = 0;
   private planets: Orbiter[] = [];
   private moons: Orbiter[] = [];
   private belts: { obj: THREE.Object3D; periodDays: number }[] = [];
@@ -197,6 +200,16 @@ export class SystemView3D {
 
   get focused(): Selection | null {
     return this.focusSel;
+  }
+
+  /** 0.3.3: 공전 켜기·끄기 */
+  setOrbit(on: boolean): void {
+    if (!on && this.orbitOn) this.frozenDay = this.day;
+    this.orbitOn = on;
+  }
+
+  get orbiting(): boolean {
+    return this.orbitOn;
   }
 
   /** 0.3.2: 기울기·방향·확대를 처음으로 되돌리고 포커스를 푼다 */
@@ -457,10 +470,10 @@ export class SystemView3D {
 
   /** 0.3.2: 게임 날짜로 공전 각도를 정하고, 따라가는 점들의 월드 위치를 갱신한다 */
   private updateOrbits(force = false): boolean {
-    const moved = force || this.day !== this.orbitDay;
+    const d = this.orbitOn ? this.day : this.frozenDay;
+    const moved = force || d !== this.orbitDay;
     if (moved) {
-      this.orbitDay = this.day;
-      const d = this.day;
+      this.orbitDay = d;
       // 반시계 방향(위에서 볼 때): 각도가 줄어드는 쪽으로 돈다
       for (const o of this.planets) {
         const a = o.a0 - (2 * Math.PI * d) / o.periodDays;
@@ -912,7 +925,12 @@ export class SystemView3D {
   private raycast(x: number, y: number): THREE.Object3D | null {
     const ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2((x / this.W) * 2 - 1, -(y / this.H) * 2 + 1), this.camera);
-    const hits = ray.intersectObjects(this.pickables, false);
+    // 0.3.3: 화면에 보이지 않는 것(축소 화면에서 숨긴 표면 정착지 아이콘 등)은 고르지 않는다
+    const shown = (o: THREE.Object3D | null): boolean => {
+      for (let x = o; x; x = x.parent) if (!x.visible) return false;
+      return true;
+    };
+    const hits = ray.intersectObjects(this.pickables, false).filter((hh) => shown(hh.object));
     if (!hits.length) return null;
     // 시설(스프라이트)을 천체보다 먼저 고른다
     const site = hits.find((hh) => hh.object.userData.sel?.type === 'site');

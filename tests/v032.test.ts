@@ -291,9 +291,9 @@ describe('0.3.2: 화면 계산', () => {
     expect(swarmSpec(0)).toEqual(s15);
   });
 
-  it('공전 표시 주기: 가장 안쪽 행성 3배속 10초, 바깥은 궤도 반지름 비의 0.75제곱', async () => {
+  it('공전 표시 주기: 가장 안쪽 행성 3배속 50초(0.3.3), 바깥은 궤도 반지름 비의 0.75제곱', async () => {
     const { displayPeriodDays, ORBIT_INNER_DAYS } = await import('../src/ui/three/system3d');
-    expect(ORBIT_INNER_DAYS / (DAYS_PER_YEAR / 12)).toBeCloseTo(10, 5);
+    expect(ORBIT_INNER_DAYS / (DAYS_PER_YEAR / 12)).toBeCloseTo(50, 5);
     expect(displayPeriodDays(0.12, 0.12)).toBeCloseTo(ORBIT_INNER_DAYS, 5);
     expect(displayPeriodDays(0.12 * 16, 0.12) / ORBIT_INNER_DAYS).toBeCloseTo(8, 5);
   });

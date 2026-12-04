@@ -169,6 +169,13 @@ h3 {
     transform: translateX(calc(100vw + 480px));
   }
 }
+.title-fs {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  right: 12px;
+  background: rgba(8, 13, 24, 0.7);
+}
 .title-box {
   position: relative;
   height: 100%;
@@ -1101,14 +1108,13 @@ select {
   left: 0;
   top: 0;
   font-size: 12px;
-  color: #c9d6ea;
+  color: #fff; /* 0.3.3: 탐사 여부를 관리하지 않으므로 모든 천체 이름을 흰색으로 */
   text-shadow: 0 0 3px #000, 0 0 6px #000;
   white-space: nowrap;
 }
 
 .label3d.m-mid {
   font-size: 11px;
-  color: #9fb3d1;
 }
 
 .dock {
@@ -1131,7 +1137,9 @@ select {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 10px 4px 12px;
+  height: 36px; /* 0.3.3: 통계 바 탭 줄의 펼침 단추와 높이를 맞춘다 */
+  box-sizing: border-box;
+  padding: 0 2px 0 12px;
   border-bottom: 1px solid var(--line);
 }
 .dock-head h3 {
@@ -1144,14 +1152,19 @@ select {
   color: var(--text);
   cursor: pointer;
   font-size: 0.95em;
-  padding: 2px 8px;
+  height: 34px;
+  width: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   transition: transform 0.2s;
 }
 .dock.open .dock-toggle {
   transform: rotate(180deg);
 }
 .event-dock {
-  left: 10px;
+  right: 10px; /* 0.3.3: 이벤트는 오른쪽, 통계는 왼쪽(스마트폰은 위·아래 그대로) */
 }
 .event-dock:not(.open) .event-list > :not(:first-child) {
   display: none;
@@ -1180,7 +1193,7 @@ select {
   }
 }
 .stats-dock {
-  right: 10px;
+  left: 10px;
 }
 .stats-dock .stats-panel {
   background: none;
@@ -1200,8 +1213,89 @@ select {
 /* 펼침 단추는 언제나 통계 바의 오른쪽 끝 */
 .stats-dock .tabs .dock-toggle {
   position: absolute;
-  top: 2px;
+  top: 1px;
   right: 2px;
+}
+.stats-dock .tabs {
+  min-height: 36px;
+  box-sizing: border-box;
+  padding-top: 2px;
+}
+/* 0.3.3: 보기 단추 줄(통계 화면 위쪽) */
+.stats-sub {
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 10px 0;
+}
+.stats-sub[hidden],
+.stats-dock:not(.open) .stats-sub {
+  display: none;
+}
+.stats-sub .view-toggle {
+  margin-left: 0;
+  padding-bottom: 0;
+}
+/* 0.3.3: 개척상황 목록 */
+.colony-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+  padding: 4px 2px 8px;
+}
+.colony-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: baseline;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text);
+  padding: 4px 8px;
+  cursor: pointer;
+  font: inherit;
+}
+.colony-row:hover {
+  background: rgba(58, 106, 168, 0.25);
+}
+.colony-row.head {
+  cursor: default;
+}
+.colony-row.body .c-name {
+  font-weight: 600;
+}
+.colony-row.d1 {
+  padding-left: 26px;
+}
+.colony-row.d2 {
+  padding-left: 44px;
+}
+.colony-row.site .c-name::before {
+  content: '· ';
+  color: var(--muted);
+}
+.colony-row .c-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.colony-row .c-type,
+.colony-row .c-count {
+  color: var(--muted);
+  font-size: 0.85em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.colony-row .c-nums {
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .stats-dock:not(.open) .stats-body,
 .stats-dock:not(.open) .view-toggle {
@@ -1253,6 +1347,11 @@ select {
 @media (max-width: 760px) {
   .dock {
     width: calc(100% - 20px);
+  }
+  .event-dock,
+  .stats-dock {
+    left: 10px;
+    right: auto;
   }
   .stats-dock {
     top: auto;
@@ -1767,20 +1866,28 @@ select {
 }
 
 /* ---------------------------------------------------------------- 0.3.2 시점 초기화·포커스 */
-.view-reset.reset-stage {
+/* 0.3.3: 화면 오른쪽 아래 도구(공전 켜기/끄기, 초기화) */
+.view-tools {
   position: absolute;
   z-index: 4;
   right: 10px;
   bottom: 10px;
+  display: flex;
+  gap: 6px;
+}
+.view-tools .btn {
   background: rgba(8, 13, 24, 0.8);
 }
-/* 흐름 범례는 초기화 버튼 왼쪽에 둔다 */
+/* 흐름 범례는 도구 왼쪽에 둔다 */
 .system3d .flow-legend {
-  right: 54px;
+  right: 98px;
   bottom: 12px;
 }
-.view-reset.reset-top {
+.btn.reset-top {
   display: none;
+}
+.orbit-toggle[aria-pressed='false'] {
+  opacity: 0.55;
 }
 .info-focus {
   margin-right: 6px;
@@ -1818,10 +1925,10 @@ select {
   opacity: 0.7;
 }
 @media (max-width: 760px) {
-  .view-reset.reset-stage {
+  .view-tools {
     display: none;
   }
-  .view-reset.reset-top {
+  .btn.reset-top {
     display: inline-flex;
   }
   .focus-chip {

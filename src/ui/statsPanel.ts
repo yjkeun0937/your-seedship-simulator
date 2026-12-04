@@ -4,15 +4,20 @@
 // - 에너지·자원·산업: '추이'(그래프)와 '흐름'(생키 다이어그램: 생산처 → 합계 → 용도)
 // - 사회: 결속, 사기
 // - 식량(0.3): '추이'(생산·수요·비축)와 '자급률'(생산 ÷ 수요, 1이 자급선)
+// - 개척상황(0.3.3): 항성계의 모든 천체와 그 천체의 거점·구조물 목록. 누르면 3D 화면에서 누른 것처럼 정보 상자가 열린다
+// - 0.3.3: 보기 단추(추이/흐름/연령/자급률)는 탭 줄이 아니라 통계 화면 위쪽에 둔다
 
 import type { Timeline, Snapshot } from '../core/timeline';
 import { DAYS_PER_YEAR } from '../core/time';
 import { clear, fmtInt, fmtKo, fmtPower, h, s } from './dom';
 import { attachTip, esc } from './tooltip';
 import { ageBands, demoParams } from '../core/demography';
+import { STAR_BODY, type Body, type Site } from '../core/types';
+import type { Selection } from './three/system3d';
 
-type Tab = '인구' | '출생·사망' | '에너지' | '자원' | '산업' | '식량' | '사회';
-const TABS: Tab[] = ['인구', '출생·사망', '에너지', '자원', '산업', '식량', '사회'];
+type Tab = '인구' | '출생·사망' | '에너지' | '자원' | '산업' | '식량' | '사회' | '개척상황';
+const TABS: Tab[] = ['인구', '출생·사망', '에너지', '자원', '산업', '식량', '사회', '개척상황'];
+type ChartTab = Exclude<Tab, '개척상황'>;
 type View = '추이' | '흐름' | '연령' | '자급률';
 
 interface Series {
@@ -39,7 +44,7 @@ interface ChartCfg {
 const sum = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0);
 const tons = (n: number) => `${fmtKo(n)} t`;
 
-const CHART: Record<Tab, ChartCfg> = {
+const CHART: Record<ChartTab, ChartCfg> = {
   인구: {
     log: false,
     fmt: fmtInt,
@@ -111,6 +116,8 @@ const CHART: Record<Tab, ChartCfg> = {
 
 const FLOW_TABS: Tab[] = ['에너지', '자원', '산업'];
 
+const orbitAUOf = (b: Body) => (b.orbitRangeAU ? Math.sqrt(b.orbitRangeAU[0] * b.orbitRangeAU[1]) : (b.orbitAU ?? 1));
+
 /** 식량 탭의 '자급률' 보기 */
 const RATIO_CHART: ChartCfg = {
   log: false,
@@ -131,6 +138,14 @@ export class StatsPanel {
   private lastDay = 0;
   /** 흐름 그림 오른쪽: 소비 지역(거주지·기지) 또는 용도 */
   private sinkMode: '지역' | '용도' = '지역';
+  /** 0.3.3: 보기 단추 줄(통계 화면 위쪽) */
+  private subBar: HTMLElement;
+  /** 0.3.3: 개척상황 목록. 거점 구성이 바뀔 때만 다시 만들고, 수치는 그 자리에서 바꾼다 */
+  private colonyKey = '';
+  private colonyEl: HTMLElement | null = null;
+  private colonyNums = new Map<string, HTMLElement>();
+  /** 0.3.3: 개척상황 목록에서 누른 것을 게임 화면에 알린다 */
+  onPick: ((sel: Selection) => void) | null = null;
 
   constructor(private tl: Timeline) {
     const bar = h('div', { class: 'tabs', role: 'tablist' });
@@ -145,9 +160,9 @@ export class StatsPanel {
       this.viewButtons.set(v, b);
       this.viewBar.append(b);
     }
-    bar.append(this.viewBar);
+    this.subBar = h('div', { class: 'stats-sub' }, this.viewBar);
     this.body = h('div', { class: 'stats-body' });
-    this.el = h('section', { class: 'panel stats-panel', 'aria-label': '통계' }, bar, this.body);
+    this.el = h('section', { class: 'panel stats-panel', 'aria-label': '통계' }, bar, this.subBar, this.body);
     this.select('인구');
     this.setView('추이');
   }
@@ -161,6 +176,8 @@ export class StatsPanel {
     this.tab = t;
     this.tabButtons.forEach((b, k) => b.setAttribute('aria-selected', String(k === t)));
     this.viewBar.hidden = !FLOW_TABS.includes(t) && t !== '인구' && t !== '식량';
+    this.subBar.hidden = this.viewBar.hidden;
+    this.colonyKey = '';
     // 탭마다 보이는 보기 단추: 에너지·자원·산업은 추이/흐름, 인구는 추이/연령, 식량은 추이/자급률
     this.viewButtons.get('흐름')!.hidden = !FLOW_TABS.includes(t);
     this.viewButtons.get('연령')!.hidden = t !== '인구';
@@ -178,6 +195,10 @@ export class StatsPanel {
 
   update(day: number): void {
     this.lastDay = day;
+    if (this.tab === '개척상황') {
+      this.colony(day);
+      return;
+    }
     clear(this.body);
     if (FLOW_TABS.includes(this.tab) && this.view === '흐름') {
       this.body.append(this.flow(this.tl.at(day)));
@@ -191,7 +212,7 @@ export class StatsPanel {
       this.body.append(h('p', { class: 'muted small stats-empty' }, '이 기록에는 식량 기록이 없다. 식량 자급률은 0.3부터 새로 시작한 판에서 계산한다.'));
       return;
     }
-    const base = this.tab === '식량' && this.view === '자급률' ? RATIO_CHART : CHART[this.tab];
+    const base = this.tab === '식량' && this.view === '자급률' ? RATIO_CHART : CHART[this.tab as ChartTab];
     const data = this.tl.series(day, 160);
     const cfg: ChartCfg = { ...base, series: base.series.filter((se) => !se.optional || data.some((d, i) => i > 0 && se.get(d, data[i - 1]) > 0)) };
     const prevOf = (d: Snapshot) => this.tl.at(Math.max(0, d.day - DAYS_PER_YEAR));
@@ -206,6 +227,80 @@ export class StatsPanel {
       );
     }
     this.body.append(legend, this.chart(data, prevs, cfg));
+  }
+
+  /** 0.3.3: 개척상황 — 항성 → 행성(궤도 순) → 위성·큰 소행성, 그 아래에 거점·구조물 */
+  private colony(day: number): void {
+    const rec = this.tl.rec;
+    const snap = this.tl.at(day);
+    const sites = snap.sites;
+    const key = sites.map((x) => `${x.id}:${x.kind}:${x.body}:${x.feature ?? ''}:${x.name}`).join('|');
+    if (key !== this.colonyKey || !this.colonyEl || !this.body.contains(this.colonyEl)) {
+      this.colonyKey = key;
+      this.colonyNums.clear();
+      clear(this.body);
+      this.colonyEl = this.colonyList(rec.system.bodies, rec.system.star.name, rec.system.star.type, sites);
+      this.body.append(this.colonyEl);
+    }
+    for (const st of sites) {
+      const el = this.colonyNums.get(st.id);
+      if (el) el.textContent = siteNums(st);
+    }
+  }
+
+  private colonyList(bodies: Body[], starName: string, starType: string, sites: Site[]): HTMLElement {
+    const list = h('div', { class: 'colony-list' });
+    const used = new Set<string>();
+    const pick = (sel: Selection) => this.onPick?.(sel);
+    const bodyRow = (name: string, type: string, sel: Selection, depth: number, count: number) => {
+      const b = h('button', { class: `colony-row body d${depth}`, title: `${name} 정보 보기` },
+        h('span', { class: 'c-name' }, name), h('span', { class: 'c-type' }, type), h('span', { class: 'c-count' }, count ? `거점 ${count}` : ''));
+      b.addEventListener('click', () => pick(sel));
+      list.append(b);
+    };
+    const siteRows = (ss: Site[], depth: number) => {
+      for (const st of ss) {
+        used.add(st.id);
+        const nums = h('span', { class: 'c-nums' }, siteNums(st));
+        this.colonyNums.set(st.id, nums);
+        const b = h('button', { class: `colony-row site d${depth}`, title: `${st.name} 정보 보기` },
+          h('span', { class: 'c-name' }, `${st.name}`), h('span', { class: 'c-type' }, `${st.kind}${st.orbital ? ' · 궤도' : ''}`), nums);
+        b.addEventListener('click', () => pick({ type: 'site', id: st.id }));
+        list.append(b);
+      }
+    };
+    const on = (bid: string, f?: (x: Site) => boolean) => sites.filter((x) => x.body === bid && (!f || f(x)));
+    // 항성
+    const starSites = on(STAR_BODY);
+    bodyRow(starName, `항성 · ${starType}`, { type: 'star' }, 0, starSites.length);
+    siteRows(starSites, 1);
+    // 행성·소행성대(궤도 순), 위성과 큰 소행성은 그 아래
+    const line = bodies.filter((b) => b.kind !== '위성').sort((a, b) => orbitAUOf(a) - orbitAUOf(b));
+    for (const b of line) {
+      const moons = bodies.filter((m) => m.parent === b.id);
+      const feats = b.features ?? [];
+      const own = on(b.id, (x) => !x.feature || !feats.some((f) => f.id === x.feature));
+      const total = own.length + moons.reduce((a, m) => a + on(m.id).length, 0) + feats.reduce((a, f) => a + on(b.id, (x) => x.feature === f.id).length, 0);
+      bodyRow(b.name, b.typeLabel || b.kind, { type: 'body', id: b.id }, 0, total);
+      siteRows(own, 1);
+      for (const f of feats) {
+        const fs = on(b.id, (x) => x.feature === f.id);
+        bodyRow(f.name, f.kind, { type: 'feature', body: b.id, id: f.id }, 1, fs.length);
+        siteRows(fs, 2);
+      }
+      for (const m of moons) {
+        const ms = on(m.id);
+        bodyRow(m.name, m.typeLabel || '위성', { type: 'moon', id: m.id }, 1, ms.length);
+        siteRows(ms, 2);
+      }
+    }
+    // 어느 천체에도 붙지 않은 거점(기록의 천체 id가 틀린 경우)
+    const rest = sites.filter((x) => !used.has(x.id));
+    if (rest.length) {
+      list.append(h('div', { class: 'colony-row head d0' }, h('span', { class: 'c-name muted' }, '위치를 알 수 없는 거점')));
+      siteRows(rest, 1);
+    }
+    return list;
   }
 
   private chart(data: Snapshot[], prevs: Snapshot[], cfg: ChartCfg): SVGSVGElement {
@@ -452,4 +547,13 @@ function sankey(left: [string, number][], right: [string, number][], fmt: (n: nu
     );
   });
   return svg;
+}
+
+/** 0.3.3: 개척상황 목록의 거점 수치(인원 · 전력) */
+function siteNums(st: Site): string {
+  const parts: string[] = [];
+  if (st.population > 0) parts.push(`${fmtInt(st.population)}명`);
+  if (st.energyProdW > 0) parts.push(fmtPower(st.energyProdW));
+  if (!parts.length && st.drones > 0) parts.push(`드론 ${fmtKo(st.drones)}`);
+  return parts.join(' · ');
 }

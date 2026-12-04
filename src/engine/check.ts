@@ -102,6 +102,8 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
   const bodyIds = new Set([...rec.system.bodies.map((b) => b.id), STAR_BODY]);
   const featureIds = new Set(rec.system.bodies.flatMap((b) => (b.features ?? []).map((f) => `${b.id}/${f.id}`)));
   const end = toState(stateObj, base, bodyIds, errors, warnings, repair, fix);
+  // 0.3.3: 거점 id 오타(로그: 'mothership'을 'mothersship'으로 써 모선이 사라지고 새 거점이 생겼다)는 원래 id로 되돌린다
+  const idFix = fixSiteIdTypos(base, end, fix);
 
   // 0.3: 실패한 판정의 효과(퇴보 메커니즘). 성패는 코드가 아는 주사위로 정한다.
   const known0 = new Set([...base.sites.map((s) => s.id), ...end.sites.map((s) => s.id)]);
@@ -209,7 +211,7 @@ export function checkSegment(objects: Record<string, unknown>[], ctx: CheckConte
       fix(`${label}: 제목이 비어 본문 앞부분("${title}")을 제목으로 썼다`);
     }
     const ev: GameEvent = { day, kind, title, text };
-    const sites = Array.isArray(o.sites) ? o.sites.map(str).filter(Boolean) : [];
+    const sites = Array.isArray(o.sites) ? o.sites.map(str).filter(Boolean).map((x) => idFix.get(x) ?? x) : [];
     // 0.3.2: 사건의 거점·인물 참조는 화면용이라 틀린 참조만 빼고 다시 요청하지 않는다
     const badSites = sites.filter((s) => !known.has(s));
     if (badSites.length) fix(`${label}: 상태에 없는 거점 ${badSites.join(', ')} 참조를 뺐다`);
@@ -1001,6 +1003,40 @@ export function fallbackChoice(optionCount: '2' | '2-3'): Choice {
   ];
   void optionCount;
   return { question: '앞으로 몇 해의 우선순위를 어떻게 둘 것인가?', weight: '중요', options, chosen: '', auto: false, recommended: 'A' };
+}
+
+/** 편집 거리(짧은 id 비교용) */
+function editDistance(a: string, b: string): number {
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)] as number[]);
+  for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++) dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return dp[a.length][b.length];
+}
+
+/**
+ * 0.3.3: 앞 구간에 있던 거점이 사라지고 id가 한두 글자만 다른 새 거점이 생겼으면(같은 이름이거나 같은 천체) 오타로 보고
+ * 원래 id로 되돌린다. 흐름의 id도 함께 고친다. 바꾼 id 표(오타 → 원래)를 돌려준다(사건의 거점 참조에 쓴다).
+ */
+export function fixSiteIdTypos(base: State, end: State, fix: (m: string) => void): Map<string, string> {
+  const map = new Map<string, string>();
+  const endIds = new Set(end.sites.map((x) => x.id));
+  const missing = base.sites.filter((x) => !endIds.has(x.id));
+  if (!missing.length) return map;
+  const baseIds = new Set(base.sites.map((x) => x.id));
+  for (const st of end.sites) {
+    if (baseIds.has(st.id)) continue;
+    const hit = missing.find((m) => !map.has(st.id) && ![...map.values()].includes(m.id) && editDistance(m.id, st.id) <= Math.max(1, Math.min(2, Math.floor(m.id.length / 4))) && (m.name === st.name || m.body === st.body));
+    if (!hit) continue;
+    map.set(st.id, hit.id);
+    fix(`거점 id "${st.id}"는 앞 구간의 "${hit.id}"(${hit.name})를 잘못 쓴 것으로 보고 되돌렸다`);
+    st.id = hit.id;
+  }
+  if (map.size) for (const f of end.flows) {
+    f.from = map.get(f.from) ?? f.from;
+    f.to = map.get(f.to) ?? f.to;
+  }
+  return map;
 }
 
 /** 0.3.2: 이름으로 알 수 있는 특수 구조물의 종류. 모르면 null(AI가 쓴 종류를 그대로 쓴다) */

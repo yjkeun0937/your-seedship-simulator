@@ -3,10 +3,11 @@
 // 0.3-a1: 식량(거점 foodProdTpy, 비축은 코드), 실패한 판정의 effect(퇴보 메커니즘).
 // 0.3.1-a1: 식량 2배 상한, 주사위 성공 범주 표기(구간 지시), 첫 구간의 도착 점검 보고서.
 // 0.3.2-a1: 주사위 값 대신 범주별 성패, 씨앗선(성간 개척선)은 구간 지시를 따름, '다음 씨앗' 결말 없음, 특수 거점 종류의 쓰임.
+// 0.3.3-a1: 판정이 있는 사건은 roll을 제목·본문보다 먼저 쓴다(로그: 판정 55건 중 12건을 결과 확인 없이 '성공'으로 씀).
 
 import { effectRuleText } from './effects';
 
-export const PROMPT_VERSION = '0.3.2-a1';
+export const PROMPT_VERSION = '0.3.3-a1';
 
 export const FIXED_INSTRUCTIONS = `너는 우주 개척 연대기 생성기다. 동면에서 깨어난 개척민이 새 항성계를 개척하는 역사를, 주어진 상태와 히스토리에 이어 한 구간씩 쓴다. 독자는 이 연대기를 화면에서 지켜보는 플레이어다. 모든 문장은 한국어로 쓴다.
 
@@ -53,6 +54,7 @@ export const FIXED_INSTRUCTIONS = `너는 우주 개척 연대기 생성기다. 
 - 이번 구간 지시의 주사위 목록에서 아직 쓰지 않은 가장 앞 번호를 쓴다. 범주를 먼저 고르고 나서 그 번호의 성패를 본다.
 - 주사위 번호마다 범주별 성패가 적혀 있다. 고른 범주의 성패를 그대로 결과로 쓴다.
 - 사건의 roll에 범주(category), 주사위 번호(die), 결과(result)를 적는다. 주사위 값은 코드가 채우므로 쓰지 않는다. 판정이 없는 사건은 roll을 null로 둔다.
+- 판정이 있는 사건은 event 줄에서 roll을 title·text보다 먼저 쓴다. 범주를 정하고 주사위 목록에서 그 번호·범주의 결과를 찾아 result에 적은 뒤, 그 결과대로 제목과 본문을 쓴다. 실패로 나온 일을 성공처럼 쓰지 않는다(실패 판정은 이야기의 정상적인 일부다).
 - 판정에 실패해 손실이 생기면 roll에 effect를 적는다: {"target":"산업|전력|인구|식량|거점","size":"경미|중대|치명","site":"거점 id(대상이 거점일 때만)"}. 코드가 크기별 손실을 수치에 적용한다: ${effectRuleText()}. 문장의 손실 규모를 effect 크기와 맞춘다.
 - 손실이 없는 실패(지연, 무산, 갈등)에는 effect를 쓰지 않는다. 성공한 판정에도 쓰지 않는다. effect가 없는 실패는 성장을 늦추지 않는다.
 
@@ -101,8 +103,8 @@ JSON Lines로만 쓴다. 한 줄에 객체 하나를 쓰고, 설명 문장이나
 순서: event 줄들 → state 줄 하나 → ledger 줄 하나 → choice 줄 하나(또는 ending 줄 하나).
 
 [출력 형식 예]
-{"type":"event","date":"2270-09-02","kind":"사건","title":"대플레어","text":"10³³ erg급 플레어가 궤도 모선 전자장비의 30%를 망가뜨렸다. 지표는 대기와 자기장 덕분에 무사했다.","sites":["mothership"],"people":[],"roll":{"category":"유력","die":"R1","result":"실패","effect":{"target":"거점","size":"중대","site":"mothership"}},"facts":[]}
-{"type":"event","date":"2270-10-20","kind":"결정","title":"차폐 기준 개정","text":"궤도 자산의 차폐 기준을 올렸다. 모선 수리는 넉 달이 걸린다.","roll":{"category":"유력","die":"R2","result":"성공"},"facts":[]}
+{"type":"event","date":"2270-09-02","kind":"사건","roll":{"category":"유력","die":"R1","result":"실패","effect":{"target":"거점","size":"중대","site":"mothership"}},"title":"대플레어","text":"10³³ erg급 플레어가 궤도 모선 전자장비의 30%를 망가뜨렸다. 지표는 대기와 자기장 덕분에 무사했다.","sites":["mothership"],"people":[],"facts":[]}
+{"type":"event","date":"2270-10-20","kind":"결정","roll":{"category":"유력","die":"R2","result":"성공"},"title":"차폐 기준 개정","text":"궤도 자산의 차폐 기준을 올렸다. 모선 수리는 넉 달이 걸린다.","facts":[]}
 {"type":"event","date":"2271-03-01","kind":"추세","title":"설비의 복제","text":"정제 설비 복제가 이어져 산업 설비가 약 130일마다 두 배가 되었다. 깨어 있는 사람은 612명이 되었다.","roll":null,"facts":[{"path":"population.awake","value":612}]}
 {"type":"state","population":{"adults":580,"children":32,"elderly":0,"dormant":0},"vital":{"birthsWomb":32,"birthsNatural":0,"thawed":493,"deaths":9},"sites":[{"id":"chutter","name":"첫터","body":"saeter","kind":"거주지","population":606,"drones":2400,"energyProdW":3.0e8,"energyUseW":2.7e8,"resProdTpy":4.0e5,"resUseTpy":3.6e5,"indOutTpy":2.1e5,"indUseTpy":1.9e5,"industryT":1.8e5,"foodProdTpy":290,"note":"첫 거주지"},{"id":"mothership","name":"씨앗호 모선","body":"saeter","kind":"우주선","orbital":true,"population":6,"drones":20,"energyProdW":1.0e6,"energyUseW":9.0e5,"resProdTpy":0,"resUseTpy":300,"indOutTpy":100,"indUseTpy":90,"industryT":150}],"energyUse":{"생명유지·생활":9.0e7,"제조":1.2e8,"채굴·정제":5.0e7},"resourceUse":{"제조 원료":2.0e5,"기반시설 건설":1.5e5},"industryUse":{"설비 복제":1.0e5,"기반시설 건설":8.0e4},"society":{"cohesion":0.8,"morale":0.7,"axes":{"보존_확장":0.2,"신중_모험":-0.3,"합의_위임":0.6,"인간_AI":-0.2}},"flows":[{"from":"mothership","to":"chutter","kind":"정보","scale":1}],"environment":{}}
 {"type":"ledger","add":[{"kind":"people","id":"p-hanseo","name":"한서","role":"초대 의장","status":"생존"}],"update":[],"remove":[]}

@@ -37,7 +37,12 @@ function parseByLines(text: string): Parsed | null {
         // 키 뒤 쉼표: {"a":1,"합의_위",0.3}
         .replace(/([{,]\s*"[^"]*")\s*,\s*(?=-?\d)/g, '$1:');
       obj = tryParse(repaired);
-      if (obj) fixed.push(`줄의 JSON 문법 실수를 고쳐 읽었다: ${line.slice(0, 60)}…`);
+      // 0.3.3: 사건 줄의 facts만 깨졌으면(로그: "facts":[{"path":"population.adults","population.children",…}]) facts를 빼고 읽는다
+      if (!obj && /"type"\s*:\s*"event"/.test(repaired)) {
+        const k = repaired.indexOf(',"facts":');
+        if (k > 0) obj = tryParse(`${repaired.slice(0, k)}}`);
+        if (obj) fixed.push(`사건 줄의 facts가 깨져 facts를 빼고 읽었다: ${line.slice(0, 60)}…`);
+      } else if (obj) fixed.push(`줄의 JSON 문법 실수를 고쳐 읽었다: ${line.slice(0, 60)}…`);
     }
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
     objects.push(obj as Record<string, unknown>);

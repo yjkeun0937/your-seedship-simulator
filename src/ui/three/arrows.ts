@@ -85,6 +85,14 @@ function offsetCurve(pts: P[], d: number): P[] {
 
 const widthOf = (ar: ArrowSpec, maxBy: Map<string, number>) => 1.3 + 3.2 * Math.sqrt(Math.max(0, ar.weight) / (maxBy.get(ar.group) || 1));
 
+/**
+ * 0.3.3: 묶음마다 지난번에 휜 쪽(a→b 기준 왼쪽 +1 / 오른쪽 −1)을 기억한다.
+ * 공전·포커스로 화면 위치가 조금씩 움직이면 '중심에서 먼 쪽' 판정이 곡선 바로 위에서 오락가락해
+ * 화살표가 짧은 주기로 위·아래로 번갈아 휘었다. 지난번과 반대로 휘려면 점수가 충분히 나아야 한다.
+ */
+const lastSide = new Map<string, { side: number; at: number }>();
+const SIDE_KEEP = 8;
+
 export function drawArrows(layer: SVGGElement, arrows: ArrowSpec[], nodes: Map<string, ScreenNode>, center: P): void {
   const placed: P[][] = [];
   const maxBy = new Map<string, number>();
@@ -114,19 +122,24 @@ export function drawArrows(layer: SVGGElement, arrows: ArrowSpec[], nodes: Map<s
     if (L < A.r + B.r + 12) continue;
     const mx = (ax + bx) / 2;
     const my = (ay + by) / 2;
-    let nx = -(by - ay) / L;
-    let ny = (bx - ax) / L;
-    // 기본 방향: 항성(화면 중심 기준점)에서 먼 쪽으로 휜다
-    if (nx * (mx - center[0]) + ny * (my - center[1]) < 0) {
-      nx = -nx;
-      ny = -ny;
-    }
+    const n0x = -(by - ay) / L;
+    const n0y = (bx - ax) / L;
+    const key = `${g.a}|${g.b}`;
+    const prev = lastSide.get(key);
+    // 기본 방향: 항성(화면 중심 기준점)에서 먼 쪽으로 휜다. 지난번에 휜 쪽이 있으면 그쪽을 기본으로 둔다
+    const away = n0x * (mx - center[0]) + n0y * (my - center[1]) < 0 ? -1 : 1;
+    const base = prev ? prev.side : away;
+    const nx = n0x * base;
+    const ny = n0y * base;
     // 묶음의 가운데 곡선을 고른다
-    let best: { pts: P[]; score: number } | null = null;
+    let best: { pts: P[]; score: number; side: number } | null = null;
     for (const k of K) {
       const c: P = [mx + nx * k * L, my + ny * k * L];
       const pts = quad([ax, ay], c, [bx, by], 24);
+      const side = Math.sign(k) * base;
       let score = Math.abs(k) * 2;
+      if (side !== away) score += 1; // 중심 쪽으로 휘는 것은 조금 덜 좋다
+      if (prev && side !== prev.side) score += SIDE_KEEP;
       for (const p of placed) {
         score += crossings(pts, p) * 10;
         if (meanDist(pts, p) < 10) score += 12;
@@ -135,9 +148,10 @@ export function drawArrows(layer: SVGGElement, arrows: ArrowSpec[], nodes: Map<s
         if (id === g.a || id === g.b) continue;
         for (const q of pts) if (Math.hypot(q[0] - n.x, q[1] - n.y) < n.r + 10) score += 3;
       }
-      if (!best || score < best.score) best = { pts, score };
+      if (!best || score < best.score) best = { pts, score, side };
     }
     if (!best) continue;
+    lastSide.set(key, { side: best.side, at: performance.now() });
 
     // 묶음 안 순서: 종류, 방향
     const list = [...g.list].sort(
