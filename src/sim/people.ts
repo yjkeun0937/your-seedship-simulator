@@ -144,11 +144,16 @@ export function societyStep(s: SimState): void {
 
 // ---------------------------------------------------------------- 기술 도약(8-11)
 
+/** 도약 비용·기간 배율. 여러 패킷이 겹쳐도 0.3 아래로 내려가지 않는다 */
+export function leapMul(s: SimState): number {
+  return Math.max(0.3, modMul(s, 'leapCost'));
+}
+
 export function techStep(s: SimState): void {
   const lp = s.tech.leap;
   if (!lp) return;
   const def = LEAP[(lp.to - 1) as 1 | 2];
-  const mul = modMul(s, 'leapCost');
+  const mul = leapMul(s);
   let ok = true;
   for (const [r, v] of Object.entries(def.cost) as [ResId, number][]) if (s.stock[r] < v * mul) ok = false;
   if (!ok || s.energy.use > s.energy.prod + s.energyStored + 1) return;
@@ -167,7 +172,7 @@ export function techStep(s: SimState): void {
 export function startLeap(s: SimState, why: string): void {
   const to = (s.tech.level + 1) as 2 | 3;
   const def = LEAP[s.tech.level as 1 | 2];
-  const months = Math.round(def.months * modMul(s, 'leapCost'));
+  const months = Math.max(6, Math.round(def.months * leapMul(s)));
   s.tech.leap = { to, startM: s.m, months, progress: 0 };
   addMod(s, {
     source: 'tech', target: { kind: 'efficiency' }, op: 'mul', value: 1, duration: 'permanent',
