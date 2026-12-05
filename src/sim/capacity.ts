@@ -47,8 +47,13 @@ export function estimateCapacity(s: SimState): Capacity {
       foodOut += d.outputs.food * v * s.world.era.e;
     }
   }
-  const foodShare = tot > 0 ? food / tot : 0.4;
-  const foodPerSpace = food > 0 ? foodOut / food : 5;
+  let foodShare = tot > 0 ? food / tot : 0.4;
+  let foodPerSpace = food > 0 ? foodOut / food : 5;
+  if (OP.capMode === 'final') {
+    // 400년 완주 판의 마지막 식량 시설 공간 비율 × (식량 시설 기본 산출/공간 × 평균 효율)
+    foodShare = OP.capFoodShare;
+    foodPerSpace = ((FAC.hydro.outputs?.food ?? 500) / FAC.hydro.space) * OP.capFoodEff;
+  }
   return { space, foodShare, foodPerSpace, maxPop: (space * foodShare * foodPerSpace) / 100, eff0: effNow(s) };
 }
 
@@ -56,7 +61,7 @@ export function estimateCapacity(s: SimState): Capacity {
 export function maxPopNow(s: SimState): number {
   const c = s.capacity;
   if (!c) return Infinity;
-  return OP.capacityDynamic ? c.maxPop * (effNow(s) / c.eff0) : c.maxPop;
+  return OP.capacityDynamic && OP.capMode !== 'final' ? c.maxPop * (effNow(s) / c.eff0) : c.maxPop;
 }
 
 /**
