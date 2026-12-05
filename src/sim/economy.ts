@@ -1,6 +1,6 @@
 // 한 달의 경제: 관리력 배치(10-3), 에너지와 저장(4-4), 유지보수(7-1), 생산(8장), 사람의 소비(11-7), 수송(7-2), 비축 상한(4-6).
 
-import { BASES, CHAIN_ORDER, FAC, PARTS, RES_IDS, RES_MASS, type ResId } from './data';
+import { BASES, CHAIN_ORDER, FAC, PARTS, RES_IDS, RES_MASS, type Res, type ResId } from './data';
 import {
   aiCap, capOf, chipPressure, event, extractCoef, facEff, gestating, locKey, modMul, popSplit, resZero, solarFactor, systemOf, thawingCount, upkeepOf,
 } from './model';
@@ -108,8 +108,9 @@ export function allocateLabor(s: SimState): void {
     if (st.phase !== 'build' || st.kind === 'newbase') return;
     const base = s.bases.find((b) => b.id === st.base);
     if (!base) return;
-    // 생존이 걸린 공사(긴급도 3 이상)는 일반 시설보다 먼저 일손을 받는다. 일손이 모자란 정착지에서 농장 공사가 영영 멈추지 않게
-    jobs.push({ base, f: { type: '_site', cap: 1, active: 0, labor: { h: 0, d: 0, a: 0, ai: 0 } }, need: st.labor, job: 1, care: false, pri: (st.pri ?? 1) >= 3 ? 1.8 : 5, sys: systemOf(s, base), siteIdx: i });
+    // 생존이 걸린 공사(긴급도 3 이상)는 가동 중인 식량·주거 시설(1) 바로 다음(1.1)에 일손을 받는다.
+    // 예전에는 1.8이라 '비축 6개월 미만' 산업 시설(1.2)·드론 공장(1.2)에 밀려 식량 위기 중 농장 공사가 10년 넘게 멈췄다(v0.11 수정)
+    jobs.push({ base, f: { type: '_site', cap: 1, active: 0, labor: { h: 0, d: 0, a: 0, ai: 0 } }, need: st.labor, job: 1, care: false, pri: (st.pri ?? 1) >= 3 ? 1.1 : 5, sys: systemOf(s, base), siteIdx: i });
   });
   jobs.sort((a, b) => a.pri - b.pri || (a.base.id === 'ship' ? -1 : 0));
 
@@ -301,6 +302,7 @@ export function upkeepStep(s: SimState, net: Net): void {
     for (const f of Object.values(base.fac)) {
       const u = upkeepOf(FAC[f.type], base);
       const i = UPKEEP_FIRST.indexOf(f.type);
+      f.selfDebt = undefined;
       // 쉬는 몫은 유지비가 없다(10-3). 연구소처럼 upkeepIdle인 시설은 쉬어도 낸다
       const act = FAC[f.type].upkeepIdle ? 1 : f.active;
       items.push({ b: base, f, a: u.alloy * f.cap * act * ctl, p: u.parts * f.cap * act * ctl, c: u.chip * f.cap * act * ctl, pri: FAC[f.type].research ? 200 : i < 0 ? 100 : i });
@@ -347,7 +349,15 @@ export function upkeepStep(s: SimState, net: Net): void {
     take(s, net, it.b.id, 'alloy', ga);
     take(s, net, it.b.id, 'chip', gc);
     take(s, net, it.b.id, 'parts', gp);
-    const r = Math.min(it.a > 0 ? ga / it.a : 1, it.c > 0 ? gc / it.c : 1, it.p > 0 ? gp / it.p : 1);
+    // 자기 생산물(제련소의 합금, 부품 공장의 부품, 씨앗 팹의 첨단)이 모자란 몫은 자기 산출에서 낸다:
+    // 비축이 0이어도 생산자가 유지보수 부족으로 멈추지 않는다(멈추면 영영 다시 만들 수 없는 잠김을 막는다)
+    const own = FAC[it.f.type].outputs ?? {};
+    const debt: Res = {};
+    if (own.alloy && ga < it.a) debt.alloy = it.a - ga;
+    if (own.parts && gp < it.p) debt.parts = it.p - gp;
+    if (own.chip && gc < it.c) debt.chip = it.c - gc;
+    if (Object.keys(debt).length) it.f.selfDebt = debt;
+    const r = Math.min(it.a > 0 && !debt.alloy ? ga / it.a : 1, it.c > 0 && !debt.chip ? gc / it.c : 1, it.p > 0 && !debt.parts ? gp / it.p : 1);
     if (r < 0.999) {
       it.f.active *= 0.5 + 0.5 * r;
       it.f.limit = 'upkeep';
@@ -407,7 +417,13 @@ export function productionStep(s: SimState, net: Net): void {
       if (ratio < 0.999) f.limit = 'input';
       run *= ratio;
       for (const [r, v] of ins) take(s, net, base.id, r, (v * inMul * f.cap * run) / eff);
-      for (const [r, v] of outs) give(s, net, base.id, r, v * f.cap * run * eff * ex);
+      for (const [r, v] of outs) {
+        const amt = v * f.cap * run * eff * ex;
+        give(s, net, base.id, r, amt);
+        // 자기 생산물로 낸 유지보수 몫을 이번 산출에서 뺀다(upkeepStep의 selfDebt)
+        const owe = f.selfDebt?.[r] ?? 0;
+        if (owe > 0) take(s, net, base.id, r, Math.min(owe, amt));
+      }
       if (d.drones) {
         const n = d.drones * f.cap * run * eff;
         s.drones += n;

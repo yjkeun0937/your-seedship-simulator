@@ -1,6 +1,6 @@
 // 건설 site(9장)와 탐사 미션(12-4).
 
-import { BASES, ENV, FAC, RESEARCH, RES_IDS, type BaseKind, type Res, type ResId } from './data';
+import { BASES, ENV, FAC, RESEARCH, RES_IDS, RES_NAME, type BaseKind, type Res, type ResId } from './data';
 import {
   addMod, buildCost, splitElec, buildLabor, buildMonths, event, facName, fmt, spaceFree,
 } from './model';
@@ -19,11 +19,40 @@ function siteBase(s: SimState, st: Site): Base | undefined {
 
 // ---------------------------------------------------------------- 만들기
 
+/**
+ * 자기 생산물 잠김 막기(v0.11): 어떤 자원을 만드는 시설을 지을 때 그 자원이 모자라고, 그 자원을 만드는 시설이 하나도 없으면
+ * 그 몫을 아래 사슬의 자원으로 대신 낸다(수작업·저급 대체품, 기간 1.5배). 예: 부품 공장이 모두 부서지고 부품도 없으면
+ * 부품 몫을 기반 광물·합금으로 내고 새 부품 공장을 짓는다. 기반 광물은 시작 비축과 광산·플라즈마 정련소가 있다.
+ */
+const SUBST: Partial<Record<ResId, Res>> = { alloy: { base: 2 }, parts: { base: 1, alloy: 0.5 }, chip: { parts: 4 } };
+export const BOOT_MONTHS = 1.5;
+
+function hasProducer(s: SimState, r: ResId): boolean {
+  for (const b of s.bases) for (const f of Object.values(b.fac)) if (f.cap >= 0.5 && FAC[f.type].outputs?.[r]) return true;
+  return s.sites.some((x) => x.fac && FAC[x.fac]?.outputs?.[r]);
+}
+
+export function siteCost(s: SimState, fac: string, base: { env: Base['env'] }, n: number): { need: Res; boot: ResId[] } {
+  const def = FAC[fac];
+  const need = buildCost(def, base, n);
+  const boot: ResId[] = [];
+  for (const r of Object.keys(def.outputs ?? {}) as ResId[]) {
+    const sub = SUBST[r];
+    const amt = need[r] ?? 0;
+    if (!sub || amt <= 0 || s.stock[r] >= amt || hasProducer(s, r)) continue;
+    need[r] = 0;
+    for (const [k, v] of Object.entries(sub) as [ResId, number][]) need[k] = (need[k] ?? 0) + amt * v;
+    boot.push(r);
+  }
+  return { need, boot };
+}
+
 export function startBuild(s: SimState, base: Base, fac: string, n: number, reason: string): Site | undefined {
   const def = FAC[fac];
   if (!def || n <= 0) return undefined;
   if (spaceFree(s, base) < def.space * n - 1e-6) return undefined;
-  const need = buildCost(def, base, n);
+  const { need, boot } = siteCost(s, fac, base, n);
+  if (boot.length) reason = `${reason} (자기 생산물 없음: ${boot.map((r) => RES_NAME[r]).join('·')} 몫을 대체 자재로, 기간 ×${BOOT_MONTHS})`;
   const got: Res = {};
   const kit = Math.min(n, s.kits[fac] ?? 0);
   if (kit > 0) {
@@ -32,7 +61,7 @@ export function startBuild(s: SimState, base: Base, fac: string, n: number, reas
   }
   const st: Site = {
     id: `s${s.nextId++}`, kind: 'build', base: base.id, fac, cap: n, need, got, phase: 'gather', travelLeft: 0,
-    monthsTotal: buildMonths(def.months, base.env), monthsLeft: buildMonths(def.months, base.env),
+    monthsTotal: buildMonths(def.months * (boot.length ? BOOT_MONTHS : 1), base.env), monthsLeft: buildMonths(def.months * (boot.length ? BOOT_MONTHS : 1), base.env),
     labor: buildLabor(def.cost) * n, laborGot: 0, crew: empty(), reason: kit > 0 ? `${reason}(꾸러미 ${kit})` : reason, startM: s.m,
     kit: kit > 0 ? kit : undefined, pri: kit > 0 ? 3 : undefined,
   };
@@ -178,12 +207,31 @@ export function sitesStep(s: SimState, take: (r: ResId, amt: number, baseId: str
     const prog = st.kind === 'newbase' ? 1 : st.laborGot;
     st.monthsLeft -= prog;
     if (st.monthsLeft <= 1e-6) done.push(st);
+    // 교착 풀기(v0.11): 일손을 거의 못 받은 달을 센다
+    st.stallM = st.kind !== 'newbase' && st.laborGot < 0.05 ? (st.stallM ?? 0) + 1 : 0;
   }
   for (const st of done) complete(s, st);
   s.sites = s.sites.filter((x) => !done.includes(x));
+  // 생존이 걸리지 않은 공사가 24개월 동안 일손을 거의 못 받았으면 취소하고 자재 80%를 돌려받는다(꾸러미는 꾸러미로).
+  // '새 공사를 열지 않기'(공사 교착 방지)만으로는 이미 쌓인 공사가 풀리지 않아, 자재가 묶인 채 10년 넘게 멈춘 판이 있었다
+  const stale = s.sites.filter((x) => (x.stallM ?? 0) >= STALL_CANCEL_M && (x.pri ?? 1) < 3);
+  for (const st of stale) {
+    for (const r of Object.keys(st.got) as ResId[]) {
+      const back = (st.got[r] ?? 0) * (st.kit ? 0 : 0.8);
+      s.stock[r] += back;
+    }
+    if (st.kit && st.fac) s.kits[st.fac] = (s.kits[st.fac] ?? 0) + st.kit;
+  }
+  if (stale.length) {
+    s.sites = s.sites.filter((x) => !stale.includes(x));
+    s.decisions.push({ m: s.m, what: `멈춘 공사 ${stale.length}곳 취소(자재 80% 회수)`, why: `${STALL_CANCEL_M}개월 동안 일손을 거의 못 받음: ${stale.map((x) => (x.fac ? facName(x.fac) : x.kind)).join(', ')}` });
+  }
   // 시운전 남은 달
   for (const b of s.bases) for (const f of Object.values(b.fac)) if (f.commission) f.commission -= 1;
 }
+
+/** 일손 없이 멈춘 공사를 취소하기까지의 개월 수 */
+const STALL_CANCEL_M = 24;
 
 function complete(s: SimState, st: Site): void {
   if (st.kind === 'build' || st.kind === 'relocate') {

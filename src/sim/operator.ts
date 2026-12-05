@@ -9,7 +9,7 @@ import {
 import { leapMul, leapPlan, startLeap, startThaw, startWombs } from './people';
 import { labInputMul, researchGate } from './research';
 import { OP, spaceFracOf } from './tuning';
-import { startBuild, startExplore, startNewBase, startRelocate, startSpace } from './sites';
+import { siteCost, startBuild, startExplore, startNewBase, startRelocate, startSpace } from './sites';
 import { gravityBirthMult } from './data';
 import type { Base, Loc, SimState, TraceFactor } from './types';
 import type { SimBody } from './world';
@@ -277,6 +277,9 @@ function demandCenters(s: SimState): Partial<Record<ResId, Place>> {
 // ---------------------------------------------------------------- 점수
 
 /** 운영 비용 환산값: 상시 에너지 1 = 태양광 설비 약 0.2, 자원 1단위의 재료 가치 */
+/** 노는 기계가 이 비율 미만일 때만 드론·안드로이드를 더 만든다 */
+const OP_IDLE_BUILD = 0.05;
+
 const RES_VALUE: Record<ResId, number> = { base: 0.05, vol: 0.05, rare: 0.5, fis: 1, n2: 0.1, alloy: 0.5, prop: 0.2, fuel: 2, ffuel: 5, goods: 0.005, parts: 0.06, chip: 0.2, food: 0.005 };
 
 interface Cand {
@@ -560,10 +563,29 @@ export function operate(s: SimState): void {
   const partsForMachines = Math.max(bal.supply.parts * OP.machineChipShare, s.stock.parts / 120) - Math.max(0, otherParts - bal.supply.parts * (1 - OP.machineChipShare));
   const chipCapDrones = Math.min(Math.max(0, chipForMachines - s.androids * 3) / PARTS.droneChip, Math.max(0, partsForMachines) / PARTS.droneParts);
   const chipOk = s.drones < chipCapDrones;
-  if (firstShort > 0 && chipOk && s.drones < supCap) s.op.wantDrones = Math.min(firstShort / 4 + 5, supCap - s.drones, chipCapDrones - s.drones);
-  else if (s.op.wantDrones > 0 && !chipOk) s.op.wantDrones = 0;
+  // 노는 기계 비율(지난달 배치 뒤 남은 수 ÷ 전체). 감독자가 모자라 일하지 못하는 드론도 '노는' 쪽이다
+  const idleD = s.drones > 0 ? s.laborUse.droneAvail / s.drones : 0;
+  const idleA = s.androids > 0 ? s.laborUse.androidAvail / s.androids : 0;
+  // 드론은 1차 일손이 모자라고, 노는 드론이 5% 미만일 때만 만든다(v0.11). 예전에는 감독 상한을 '성인 30%가 감독한다'고 어림해
+  // 실제 감독자가 없는데도 계속 만들어 2050 판에서 드론의 약 90%가 놀았다
+  if (firstShort > 0 && chipOk && s.drones < supCap && idleD < OP_IDLE_BUILD) s.op.wantDrones = Math.min(firstShort / 4 + 5, supCap - s.drones, chipCapDrones - s.drones);
+  else s.op.wantDrones = 0;
   if (chip.tight) s.op.wantDrones = 0;
-  if (upperShort > 0 && s.androids * 3 < chipForMachines * 0.3 && (s.tech.level >= 2 || ax.ai > 0.6)) s.op.wantAndroids = Math.min(upperShort / 4 + 1, 20);
+  if (upperShort > 0 && idleA < OP_IDLE_BUILD && s.androids * 3 < chipForMachines * 0.3 && (s.tech.level >= 2 || ax.ai > 0.6)) s.op.wantAndroids = Math.min(upperShort / 4 + 1, 20);
+  else s.op.wantAndroids = 0;
+  // 노는 드론 재활용: 30% 넘게 노는 달이 12개월 이어지면 노는 비율 15%까지, 한 달에 전체의 10%씩 해체해 자재 절반을 돌려받는다
+  // (드론 1기 = 합금 5 + 부품 30 + 첨단 2 → 합금 2.5 + 부품 15 + 첨단 1). 부품·첨단이 바닥났을 때 되찾는 길이기도 하다
+  s.op.idleDroneMonths = idleD > 0.3 && s.drones > 20 ? (s.op.idleDroneMonths ?? 0) + 1 : 0;
+  if ((s.op.idleDroneMonths ?? 0) >= 12) {
+    const cut = Math.floor(Math.min(s.drones * 0.1, s.laborUse.droneAvail - s.drones * 0.15));
+    if (cut >= 1) {
+      s.drones -= cut;
+      s.stock.alloy += cut * 2.5;
+      s.stock.parts += cut * 15;
+      s.stock.chip += cut * 1;
+      s.decisions.push({ m: s.m, what: `노는 드론 ${cut}대 해체`, why: `노는 비율 ${Math.round(idleD * 100)}%가 ${s.op.idleDroneMonths}개월째(감독·일감 부족). 합금 ${fmt(cut * 2.5)}·부품 ${fmt(cut * 15)}·첨단 ${fmt(cut)} 회수` });
+    }
+  }
 
   // ---- 필요 목록
   const needs: { need: Need; gap: number; urgency: number; why: string }[] = [];
@@ -644,7 +666,7 @@ export function operate(s: SimState): void {
       ],
       final: best.score,
     };
-    const pc = buildCost(def, { env: best.l.env });
+    const pc = siteCost(s, best.fac, { env: best.l.env }, 1).need;
     const per = { base: pc.base ?? 0, alloy: pc.alloy ?? 0, parts: pc.parts ?? 0, chip: pc.chip ?? 0 };
     const freeNow = (r: ResId) => s.stock[r] - outstanding[r] - 3 * Math.max(0, s.lastFlow[r].use - s.lastFlow[r].prod);
     // 한 번에 다 살 수 없으면 살 수 있는 만큼만(최소 1)

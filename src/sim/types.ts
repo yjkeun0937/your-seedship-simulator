@@ -16,6 +16,8 @@ export interface Facility {
   labor: { h: number; d: number; a: number; ai: number };
   /** 시운전 남은 달 */
   commission?: number;
+  /** 자기 생산물로 낸 유지보수 몫(이번 달 산출에서 뺀다). 생산자가 자기 산출물 부족으로 멈추지 않게 한다 */
+  selfDebt?: Res;
 }
 
 export interface Base {
@@ -69,6 +71,8 @@ export interface Site {
   intent?: { fac: string; n: number; pri?: number };
   /** 꾸러미로 채운 용량(취소하면 꾸러미로 되돌린다) */
   kit?: number;
+  /** 일손을 거의 못 받은 채 이어진 건설 개월 수(교착 풀기) */
+  stallM?: number;
 }
 
 export interface Mission {
@@ -240,7 +244,7 @@ export interface SimState {
   ended?: { kind: string; m: number };
   /** 자동 운영자 내부 기억 */
   op: {
-    surplusMonths: Partial<Record<ResId, number>>; lastExploreM: number; thawPlan: number; wantDrones: number; wantAndroids: number; transportPenalty: number; droneIdle: number;
+    surplusMonths: Partial<Record<ResId, number>>; lastExploreM: number; thawPlan: number; wantDrones: number; wantAndroids: number; transportPenalty: number; droneIdle: number; idleDroneMonths?: number;
     /** 위기 상태: 정전량, 유지보수 부족, 위기 지속 개월 */
     energyCut: number; upkeepShort: number; crisisMonths: number; crisis: boolean; chipTight?: boolean; energyPlan?: number; foodNoRoom?: number; seedshipPush?: boolean; deathAvg?: number; capF?: number;
     /** 자재가 모자라 막힌 양(다음 달 그 자재의 생산을 늘린다) */
