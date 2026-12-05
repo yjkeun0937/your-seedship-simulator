@@ -2,7 +2,7 @@
 // 인구가 그 값에 가까워지면 출산을 조금씩 줄인다. 천체 공간이 다 차서 농장을 더 못 짓는데 인구가 계속 늘어
 // 굶는 순환을 미리 막는 장치다. (가까워지면 씨앗선 건조에 비중을 더 주는 것은 씨앗선 구현 때 함께 넣는다)
 //
-// 어림 방법(시작 때 한 번):
+// 어림 방법(시작 때 한 번, capMode 'start'의 첫 구현. 기본은 'final': 400년 완주 판의 식량 공간 비율 × 시대별 400년 효율):
 //   쓸 수 있는 공간 = 거대행성·소행성대를 뺀 천체 공간 합 + 천체마다 궤도 정거장 상한(3,000)
 //   식량 공간 비율 = 시작 시설(개척선 + 꾸러미) 중 식량 시설이 차지하는 공간 비율
 //   공간당 식량 = 그 식량 시설들의 최대 산출(× 시대 e) ÷ 그 공간
@@ -50,9 +50,9 @@ export function estimateCapacity(s: SimState): Capacity {
   let foodShare = tot > 0 ? food / tot : 0.4;
   let foodPerSpace = food > 0 ? foodOut / food : 5;
   if (OP.capMode === 'final') {
-    // 400년 완주 판의 마지막 식량 시설 공간 비율 × (식량 시설 기본 산출/공간 × 평균 효율)
+    // 400년 완주 판의 마지막 식량 시설 공간 비율 × (식량 시설 기본 산출/공간 × 그 시대의 400년 효율)
     foodShare = OP.capFoodShare;
-    foodPerSpace = ((FAC.hydro.outputs?.food ?? 500) / FAC.hydro.space) * OP.capFoodEff;
+    foodPerSpace = ((FAC.hydro.outputs?.food ?? 500) / FAC.hydro.space) * s.world.era.e * OP.capFoodEffMul;
   }
   return { space, foodShare, foodPerSpace, maxPop: (space * foodShare * foodPerSpace) / 100, eff0: effNow(s) };
 }

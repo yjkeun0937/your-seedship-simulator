@@ -42,12 +42,13 @@ export interface OpParams {
   /** 수용 한계를 효율이 오른 만큼 키울지(1) 시작 값으로 고정할지(0). capMode 'final'에서는 쓰지 않는다 */
   capacityDynamic: number;
   /**
-   * 수용 한계 어림 방식: 'final' = 400년 완주한 판의 마지막 식량 시설 공간 비율(capFoodShare)과 평균 효율(capFoodEff)을
-   * 그 항성계의 모든 천체 공간에 적용한다(2026-12-05 기획자 의도). 'start' = 시작 시설 기준(첫 구현)
+   * 수용 한계 어림 방식: 'final' = 400년 완주한 판의 마지막 식량 시설 공간 비율(capFoodShare)과
+   * 그 시대의 400년 효율(시대 e × capFoodEffMul)을 그 항성계의 모든 천체 공간에 적용한다(2026-12-05 기획자 결정).
+   * 'start' = 시작 시설 기준(첫 구현)
    */
   capMode: 'final' | 'start';
   capFoodShare: number;
-  capFoodEff: number;
+  capFoodEffMul: number;
   /** 위기로 보는 식량 부족률 */
   crisisFood: number;
 }
@@ -76,9 +77,10 @@ export const OP_DEFAULT: OpParams = {
   capMin: 0.3,
   capacityDynamic: 0,
   capMode: 'final',
-  // 케이론 2050·2070·2090 각 2판(수용 한계 없이 400년)의 마지막 상태 평균: 식량 시설 공간 비율 0.489, 식량 시설 효율 1.97
+  // 케이론 2050·2070·2090 각 2판(수용 한계 없이 400년)의 마지막 상태: 식량 시설 공간 비율 평균 0.489,
+  // 식량 시설 효율은 세 시대 모두 상한(시대 e × 1.6)이었다(1.6 / 1.92 / 2.4)
   capFoodShare: 0.489,
-  capFoodEff: 1.97,
+  capFoodEffMul: 1.6,
   popPerNewBase: 60,
   transportShortMax: 0.1,
 };
