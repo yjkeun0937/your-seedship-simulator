@@ -8,6 +8,7 @@ import {
 } from './model';
 import { leapMul, leapPlan, startLeap, startThaw, startWombs } from './people';
 import { labInputMul, researchGate } from './research';
+import { OP, spaceFracOf } from './tuning';
 import { startBuild, startExplore, startNewBase, startRelocate, startSpace } from './sites';
 import { gravityBirthMult } from './data';
 import type { Base, Loc, SimState, TraceFactor } from './types';
@@ -232,11 +233,26 @@ function demandCenters(s: SimState): Partial<Record<ResId, Place>> {
     cur.v += v;
     m.set(p.key, cur);
   };
+  // 개척선에 사는 것은 잠깐이다. 다른 거점(또는 세우는 중인 거점)이 있으면 개척선 거주자는 0.2로 친다.
+  // 모항 지표 거점이 아직 없으면(꾸러미로 세울 예정) 식량·소비재 수요의 중심을 그곳으로 본다.
+  // 그러지 않으면 도착 직후 사람이 모두 개척선에 있어 궤도에 소비재 공장을 세우고, 뒤에 지표로 올려 보내는 수송비를 영영 낸다
+  const otherHome = s.bases.some((b) => b.kind !== 'ship' && b.residents > 0) || s.sites.some((x) => x.kind === 'newbase');
+  const homeSurface = s.bases.some((b) => b.body === s.world.home && b.loc === 'surface');
   for (const b of s.bases) {
     for (const f of Object.values(b.fac)) for (const [r, v] of Object.entries(FAC[f.type].inputs ?? {}) as [ResId, number][]) add(r, b, v * f.cap);
     if (b.residents > 0) {
-      add('food', b, b.residents * 100);
-      add('goods', b, b.residents * 100);
+      const k = b.kind === 'ship' && otherHome ? 0.2 : 1;
+      add('food', b, b.residents * 100 * k);
+      add('goods', b, b.residents * 100 * k);
+    }
+  }
+  if (!homeSurface && s.kitBases.some((k) => k === 'settlement' || k === 'outpost')) {
+    const hb = s.world.bodies[s.world.home];
+    if (hb) {
+      const v = popSplit(s).awake * 100 * 2;
+      const fake = { body: hb.id, loc: 'surface', env: hb.env } as unknown as Base;
+      add('food', fake, v);
+      add('goods', fake, v);
     }
   }
   for (const st of s.sites) {
@@ -255,7 +271,6 @@ function demandCenters(s: SimState): Partial<Record<ResId, Place>> {
 // ---------------------------------------------------------------- 점수
 
 /** 운영 비용 환산값: 상시 에너지 1 = 태양광 설비 약 0.2, 자원 1단위의 재료 가치 */
-const ENERGY_VALUE = 0.2;
 const RES_VALUE: Record<ResId, number> = { base: 0.05, vol: 0.05, rare: 0.5, fis: 1, n2: 0.1, alloy: 0.5, prop: 0.2, fuel: 2, ffuel: 5, goods: 0.005, chip: 0.2, food: 0.005 };
 
 interface Cand {
@@ -373,10 +388,27 @@ function scoreCand(s: SimState, need: Need, fac: string, l: Loc2, gap: number, b
   }
   // 운영 비용(24개월): 에너지와 투입 자원
   let opCost = 0;
-  if (def.energy) opCost += (def.energy / eff) * ENERGY_VALUE;
+  if (def.energy) opCost += (def.energy / eff) * OP.energyValue;
   for (const [r, v] of Object.entries(def.inputs ?? {}) as [ResId, number][]) opCost += (v / eff) * RES_VALUE[r] * 24;
   if (opCost > 0) factors.push({ name: '운영(24개월)', value: fmt(opCost) });
-  const n = Math.max(1, Math.min(Math.ceil(gap / outPer), Math.max(2, Math.ceil((l.base?.fac[fac]?.cap ?? 0) * 0.5) + 2)));
+  // 점진적 확장: 한 번에 늘리는 수는 그 시설 전체 용량의 일정 비율까지(OP.growPerSite)
+  const totalCap = s.bases.reduce((a, b) => a + (b.fac[fac]?.cap ?? 0), 0);
+  const n = Math.max(1, Math.min(Math.ceil(gap / outPer), Math.max(OP.growMin, Math.ceil(totalCap * OP.growPerSite))));
+  // 위험 분산: 한 거점이 핵심 산출을 너무 많이 맡으면 다른 곳을 더 쳐준다(지각 활동·충돌 한 번에 무너지지 않게)
+  if (l.base && (need === 'food' || need === 'alloy' || need === 'chip')) {
+    let here = 0;
+    let all = 0;
+    for (const b of s.bases) for (const f of Object.values(b.fac)) {
+      const out = FAC[f.type].outputs?.[need] ?? 0;
+      if (!out) continue;
+      all += out * f.cap;
+      if (b === l.base) here += out * f.cap;
+    }
+    if (all > 0 && here / all > OP.concentrationLimit && s.bases.filter((b) => b.kind !== 'ship').length > 1) {
+      quality *= OP.concentrationPenalty;
+      factors.push({ name: '산출 집중', value: `${Math.round((here / all) * 100)}%` });
+    }
+  }
   const total = (cost + trans + opCost) * n + baseCost;
   const score = ((outPer * n * quality) / Math.max(1, total)) * 100;
   return { need, fac, l, n, outPer, score, factors };
@@ -403,9 +435,9 @@ export function operate(s: SimState): void {
   const tot = Object.values(raw).reduce((a, b) => a + b, 0);
   for (const k of Object.keys(raw) as (keyof typeof raw)[]) s.policy[k] = raw[k] / tot;
   const caution = 0.5 + 0.5 * ax.risk;
-  const margin = 0.4 - 0.3 * ax.risk;
+  const margin = OP.marginBase - OP.marginRisk * ax.risk;
 
-  const crisis = s.op.energyCut > 0 || s.op.upkeepShort > 0 || s.shortage.food > 0.02;
+  const crisis = s.op.energyCut > 0 || s.op.upkeepShort > 0 || s.shortage.food > OP.crisisFood;
   s.op.crisis = crisis;
   s.op.crisisMonths = crisis ? s.op.crisisMonths + 1 : 0;
   if (crisis && s.op.crisisMonths === 1) event(s, 'alert', `위기: ${[s.op.energyCut > 0 ? `전력 부족 ${fmt(s.op.energyCut)}` : '', s.op.upkeepShort > 0 ? `유지보수 부족 ${s.op.upkeepShort}곳` : '', s.shortage.food > 0.02 ? `식량 부족 ${Math.round(s.shortage.food * 100)}%` : ''].filter(Boolean).join(', ')} — 긴급하지 않은 공사를 멈춘다`);
@@ -503,7 +535,7 @@ export function operate(s: SimState): void {
   const supCap = (Object.values(s.aiBase).reduce((a, b) => a + b, 0) + capOf(s, 'medical') * 0 + sp.adults * 0.3) * s.world.era.droneSpan;
   // 기계의 첨단 부품 유지비는 칩 생산(또는 비축)의 60%까지만 쓴다
   const otherChip = bal.demand.chip - s.drones * 0.5 - s.androids * 3;
-  const chipForMachines = Math.max(bal.supply.chip * 0.6, s.stock.chip / 120) - Math.max(0, otherChip - bal.supply.chip * 0.4);
+  const chipForMachines = Math.max(bal.supply.chip * OP.machineChipShare, s.stock.chip / 120) - Math.max(0, otherChip - bal.supply.chip * (1 - OP.machineChipShare));
   const chipCapDrones = Math.max(0, chipForMachines - s.androids * 3) / 0.5;
   const chipOk = s.drones < chipCapDrones;
   if (firstShort > 0 && chipOk && s.drones < supCap) s.op.wantDrones = Math.min(firstShort / 4 + 5, supCap - s.drones, chipCapDrones - s.drones);
@@ -532,7 +564,10 @@ export function operate(s: SimState): void {
     pushNeed(r, gap, urg, `수요 ${fmt(dem)}/월, 공급 ${fmt(sup)}/월, 비축 ${months.toFixed(1)}개월`);
   }
   {
-    const gap = bal.energyDemand * (1 + margin) - bal.energySupply;
+    // 지난달 다른 시설 착공을 전력 때문에 줄인 몫(energyPlan)도 발전 수요에 넣는다
+    const plan = s.op.energyPlan ?? 0;
+    s.op.energyPlan = 0;
+    const gap = (bal.energyDemand + plan) * (1 + margin) - bal.energySupply;
     // 정전량은 지금 모자란 전력이다. 이미 착공한 발전 시설이 메울 몫은 빼야 같은 정전에 발전소를 거듭 짓지 않는다
     const cutGap = s.op.energyCut * (1 + margin) - bal.energyPending;
     pushNeed('energy', Math.max(gap, cutGap), s.op.energyCut > 0 ? 3 : 1.5, `수요 ${fmt(bal.energyDemand)}, 공급 ${fmt(bal.energySupply)}${bal.energyPending > 0 ? `(공사 중 ${fmt(bal.energyPending)})` : ''}${s.op.energyCut > 0 ? `, 정전 ${fmt(s.op.energyCut)}` : ''}`);
@@ -562,6 +597,9 @@ export function operate(s: SimState): void {
   const spare = s.laborUse.humanAvail + Math.min(s.laborUse.droneAvail, (Object.values(s.aiBase).reduce((a, b) => a + b, 0) + s.laborUse.humanAvail) * s.world.era.droneSpan) * 4 + s.laborUse.androidAvail * 4;
   let laborBudget = spare + s.sites.reduce((a, x) => a + (x.phase === 'build' ? x.labor * x.laborGot : 0), 0) - siteLabor * 0.5;
   let started = 0;
+  // 확장 다면 검토용: 남는 운영 관리력(사람 + 감독 가능한 드론 × 4 + 안드로이드 × 4)과 이번 달 새로 약속한 전력
+  let opBudget = spare;
+  let energyCommitted = 0;
   const gathering = s.sites.filter((x) => x.phase === 'gather').length;
   const maxGather = 3 + Math.floor(s.bases.length / 2);
   const maxStarts = 3 + Math.floor(Math.max(0, laborBudget) / 60);
@@ -616,7 +654,19 @@ export function operate(s: SimState): void {
     if (!best.l.base) {
       // 칩 압박 중 새 거점은 칩을 만들기 위한 것이거나 생존이 걸린 것(긴급도 3)만
       if (chip.tight && nd.need !== 'chip' && nd.urgency < 3 && !(best.l.kind && kitBaseOk(best.l.kind, best.l.loc, best.l.body))) return 'next';
-      if (!best.l.kind || newBodies.has(`${best.l.loc}:${best.l.body}`)) return 'next';
+      if (!best.l.kind) return 'next';
+      // 가장 좋은 자리가 지금 세우는 중인 거점이면 그 거점이 생길 때까지 기다린다.
+      // 'next'로 넘기면 다음 후보인 다른 새 거점(예: 도착 직후 궤도 정거장)을 세워 버린다
+      const pendingHere = newBodies.has(`${best.l.loc}:${best.l.body}`) || s.sites.some((x) => x.kind === 'newbase' && x.body === best.l.body && x.loc === best.l.loc);
+      if (pendingHere) return 'stop';
+      // 새 거점 다면 검토(v0.11): 꾸러미 거점이 아니면 사람 수와 수송 여력을 본다
+      if (!kitBaseOk(best.l.kind, best.l.loc, best.l.body)) {
+        const nBases = s.bases.filter((b) => b.kind !== 'ship' && b.kind !== 'swarm').length + s.sites.filter((x) => x.kind === 'newbase').length;
+        const perBase = sp.awake / (nBases + 1);
+        // 처음 두 거점(꾸러미 거점과 그다음)은 사람 수로 막지 않는다. 막으면 개척선에 갇힌다
+        if (nBases >= 2 && perBase < OP.popPerNewBase && nd.urgency < 3) return 'next';
+        if (s.transport.short > OP.transportShortMax && nd.need !== 'prop') return 'next';
+      }
       newBodies.add(`${best.l.loc}:${best.l.body}`);
       const st = startNewBase(s, best.l.body, best.l.loc, best.l.kind, `${facName(best.fac)}를 지을 곳(${nd.need})`, { h: s.laborUse.humanAvail * 0.5, d: s.laborUse.droneAvail * 0.5, a: s.laborUse.androidAvail * 0.5 });
       if (!st) return 'next';
@@ -631,7 +681,8 @@ export function operate(s: SimState): void {
     let n = best.n;
     if (def.space > 0 && room < n) {
       if (!s.sites.some((x) => x.kind === 'space' && x.base === base.id)) {
-        const st = startSpace(s, base, Math.max(500, (n - room) * def.space * 1.5), `${facName(best.fac)} 자리 부족`);
+        // 점진적: 필요한 자리 × 1.2와 거점 공간 × spaceFrac 중 큰 쪽(spaceMin~spaceMax)
+        const st = startSpace(s, base, Math.max(OP.spaceMin, base.space * spaceFracOf(base.space), (n - room) * def.space * 1.2), `${facName(best.fac)} 자리 부족`);
         if (st) {
           st.pri = nd.urgency;
           started++;
@@ -641,10 +692,40 @@ export function operate(s: SimState): void {
       n = room;
     }
     if (n < 1) return 'next';
+    // ---- 확장 다면 검토(v0.11): 겹침·운영 인력·에너지
+    const checks: string[] = [];
+    // 같은 거점·같은 시설 공사가 아직 자재를 모으는 중이면 겹쳐 짓지 않는다(긴급 제외)
+    if (nd.urgency < 3 && s.sites.some((x) => x.fac === best.fac && x.base === base.id && x.phase === 'gather')) return 'next';
+    // 운영 인력: 완공 뒤 돌릴 사람·기계가 있는 만큼만(생활·보육 시설은 사람을 위한 것이라 보지 않는다)
+    if (def.labor > 0 && ['resource', 'industry', 'energy', 'bio', 'science', 'obs', 'transport'].includes(def.cat) && nd.urgency < 3) {
+      const can = Math.floor((opBudget * OP.laborSlack) / def.labor);
+      if (can < n) {
+        checks.push(`운영 인력 ${Math.round(opBudget)} → ${n}기 중 ${Math.max(1, can)}기`);
+        n = Math.max(1, can);
+      }
+    }
+    // 에너지: 새 시설이 쓸 전력이 남는 전력(공사 중 발전 포함)을 넘으면 그만큼만 짓고, 모자란 몫은 다음 달 발전 수요로 넘긴다
+    if (def.energy > 0 && nd.need !== 'energy') {
+      const effB = facEff(s, base, best.fac);
+      const per = def.energy / effB;
+      const room = bal.energySupply - bal.energyDemand - energyCommitted;
+      if (per * n > room) {
+        s.op.energyPlan = (s.op.energyPlan ?? 0) + per * n - Math.max(0, room);
+        if (nd.urgency < 3) {
+          const fit = Math.max(1, Math.floor(Math.max(0, room) / per));
+          if (fit < n) {
+            checks.push(`전력 여유 ${fmt(Math.max(0, room))} → ${n}기 중 ${fit}기`);
+            n = fit;
+          }
+        }
+      }
+      energyCommitted += per * n;
+    }
     const labor = Math.max(2, Math.round((def.cost[0] + def.cost[1] + def.cost[2] / 10) / 40)) * n;
     if (labor > laborBudget && nd.urgency < 3 && started > 0) return 'stop';
-    const st = startBuild(s, base, best.fac, n, why);
+    const st = startBuild(s, base, best.fac, n, checks.length ? `${why} (검토: ${checks.join(', ')})` : why);
     if (!st) return 'next';
+    if (['resource', 'industry', 'energy', 'bio', 'science', 'obs', 'transport'].includes(def.cat)) opBudget -= def.labor * n;
     st.pri = nd.urgency + (best.fac === 'chipfab' || best.fac === 'smelter' ? 1 : 0);
     started++;
     laborBudget -= labor;
@@ -657,6 +738,8 @@ export function operate(s: SimState): void {
   needs.sort((a, b) => (b.need === 'energy' && s.op.energyCut > 0 ? 1 : 0) - (a.need === 'energy' && s.op.energyCut > 0 ? 1 : 0) || b.urgency - a.urgency || s.policy[CAT_OF[b.need]] - s.policy[CAT_OF[a.need]]);
   const unmet: Need[] = [];
   const newBodies = new Set<string>();
+  // 식량을 더 만들 자리가 하나도 없는 달(공간 한계)을 센다. 사람의 출산 판단이 이것을 본다(11-6)
+  let noRoomFood = false;
   for (const nd of needs) {
     if (started >= maxStarts) break;
     if (crisis && nd.urgency < 3) continue;
@@ -676,6 +759,7 @@ export function operate(s: SimState): void {
     }
     if (!cands.length) {
       unmet.push(nd.need);
+      if (nd.need === 'food') noRoomFood = true;
       continue;
     }
     cands.sort((a, b) => b.score - a.score);
@@ -691,16 +775,18 @@ export function operate(s: SimState): void {
     if (!placed) unmet.push(nd.need);
   }
 
+  s.op.foodNoRoom = noRoomFood ? (s.op.foodNoRoom ?? 0) + 1 : 0;
+
   // ---- 공간이 찬 거점(85% 이상) 미리 넓히기
   for (const b of s.bases) {
     if (b.kind === 'ship' || b.kind === 'swarm' || started >= maxStarts) continue;
     if (crisis) break;
-    if (spaceFree(s, b) / b.space < 0.15 && !s.sites.some((x) => x.kind === 'space' && x.base === b.id)) {
-      const st = startSpace(s, b, Math.max(300, b.space * 0.5), '공간 85% 사용');
+    if (spaceFree(s, b) / b.space < 1 - OP.spaceTrigger && !s.sites.some((x) => x.kind === 'space' && x.base === b.id)) {
+      const st = startSpace(s, b, Math.max(OP.spaceMin, b.space * spaceFracOf(b.space)), `공간 ${Math.round(OP.spaceTrigger * 100)}% 사용`);
       if (st) {
         st.pri = 2;
         started++;
-        s.decisions.push({ m: s.m, what: `${b.name} 공간 확장 +${Math.round(st.cap)}`, why: '공간 85% 이상 사용' });
+        s.decisions.push({ m: s.m, what: `${b.name} 공간 확장 +${Math.round(st.cap)}`, why: `공간 ${Math.round(OP.spaceTrigger * 100)}% 이상 사용` });
       }
     }
   }

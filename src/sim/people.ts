@@ -1,9 +1,10 @@
 // 사람(11장), 사회 지표(14장), 기술 도약(8-11).
 
 import { BASES, ENV, FAC, LEAP, LEAP_ENERGY_SHARE, LEAP_SHARE, RESEARCH, gravityBirthMult } from './data';
-import { addMod, buildCost, capOf, event, fmt, gravityOf, modAdd, modMul, popSplit, researchBonus } from './model';
+import { addMod, buildCost, capOf, event, fmt, gravityOf, modAdd, modMul, popSplit, researchBonus, thawingCount } from './model';
 import { between, binomial, poisson, rng } from './rng';
 import type { SimState } from './types';
+import { OP } from './tuning';
 
 /** 곰페르츠 연간 사망 위험 */
 function hazard(age: number, lifeExp: number): number {
@@ -47,7 +48,13 @@ export function peopleStep(s: SimState): void {
   // 자연 출생
   const sp = popSplit(s);
   const housingF = s.shortage.housing > 0.05 ? 0.5 : 1;
-  const exp = (sp.women * 2.2) / 25 / 12 * (1 - famine) * housingF;
+  // 식량 전망(v0.11): 농장을 더 지을 자리가 없고(공간 한계), 비축이 24개월 아래로 줄며 생산이 소비를 못 따라가면 사람들이 출산을 미룬다.
+  // 인구가 식량을 넘어 자라다 굶는 순환을 막는다. 자리가 있으면 운영자가 농장을 지으므로 출산을 줄이지 않는다
+  const foodNeed = (sp.adults + thawingCount(s)) * 100 + sp.children * 70 + sp.elders * 90;
+  const foodRatio = foodNeed > 0 ? s.lastFlow.food.prod / foodNeed : 1;
+  const foodMonths = foodNeed > 0 ? s.stock.food / foodNeed : 99;
+  const foodF = foodMonths >= 24 || !(s.op.foodNoRoom ?? 0) || !OP.foodBirthResponse ? 1 : Math.max(0.3, Math.min(1, (foodRatio - 0.9) / 0.2 + 0.3));
+  const exp = (sp.women * 2.2) / 25 / 12 * (1 - famine) * Math.min(housingF, foodF);
   const born = poisson(r, exp);
   c[0] += born;
   p.vital.born += born;

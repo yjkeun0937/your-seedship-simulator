@@ -238,7 +238,7 @@ export interface SimState {
   op: {
     surplusMonths: Partial<Record<ResId, number>>; lastExploreM: number; thawPlan: number; wantDrones: number; wantAndroids: number; transportPenalty: number; droneIdle: number;
     /** 위기 상태: 정전량, 유지보수 부족, 위기 지속 개월 */
-    energyCut: number; upkeepShort: number; crisisMonths: number; crisis: boolean; chipTight?: boolean;
+    energyCut: number; upkeepShort: number; crisisMonths: number; crisis: boolean; chipTight?: boolean; energyPlan?: number; foodNoRoom?: number;
     /** 자재가 모자라 막힌 양(다음 달 그 자재의 생산을 늘린다) */
     blocked: Partial<Record<ResId, number>>;
   };

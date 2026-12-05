@@ -1,0 +1,73 @@
+// 자동 운영자 조정값(10-4의 4번 오프라인 튜닝 대상). 튜닝 도구(tools/tune.ts)가 이 객체를 바꿔 가며 돌린다.
+// 값을 바꾸면 결과가 달라지므로, 기본값을 바꿀 때는 README와 구현 기록에 남긴다.
+
+export interface OpParams {
+  /** 여유분 = marginBase − marginRisk × 모험 성향(0~1) */
+  marginBase: number;
+  marginRisk: number;
+  /** 한 번에 늘리는 시설 수 상한 = max(growMin, 그 시설 전체 용량 × growPerSite) */
+  growPerSite: number;
+  growMin: number;
+  /**
+   * 공간 확장: 거점 공간이 spaceTrigger 이상 차면 넓힌다. 한 번에 max(spaceMin, 공간 × 비율, 필요 × 1.2), 최대 spaceMax.
+   * 비율은 작은 거점일수록 크다: spaceFracSmall × √(spaceRef ÷ 공간)을 spaceFrac~spaceFracSmall로 자른다.
+   * (작은 거점은 15%씩 넓히면 시설 한두 개 자리라 성장이 막히고, 큰 거점은 한 번에 크게 넓히면 공사가 멈춘다)
+   */
+  spaceTrigger: number;
+  spaceFrac: number;
+  spaceFracSmall: number;
+  spaceRef: number;
+  spaceMin: number;
+  spaceMax: number;
+  /** 운영 비용 환산: 에너지 1의 가치 */
+  energyValue: number;
+  /** 기계 유지비에 쓸 수 있는 칩 생산 비율 */
+  machineChipShare: number;
+  /** 한 거점이 핵심 산출(식량·합금·칩)의 이 비율을 넘게 맡으면 점수를 concentrationPenalty배 */
+  concentrationLimit: number;
+  concentrationPenalty: number;
+  /** 운영 인력 검토: 새 시설의 운영 관리력이 남는 관리력 × laborSlack을 넘으면 그만큼만 짓는다 */
+  laborSlack: number;
+  /** 새 거점 검토: 거점이 이미 둘 이상이고, 새 거점까지 셌을 때 거점당 깨어 있는 인구가 이 값 아래면 미룬다(꾸러미 거점·긴급도 3은 예외) */
+  popPerNewBase: number;
+  /** 새 거점 검토: 추진제 수송 부족률이 이 값을 넘으면 새 거점을 미룬다(추진제를 만들기 위한 거점은 예외) */
+  transportShortMax: number;
+  /** 공간 한계로 농장을 더 못 지을 때 출산을 줄이는 반응(1 켬, 0 끔) */
+  foodBirthResponse: number;
+  /** 위기로 보는 식량 부족률 */
+  crisisFood: number;
+}
+
+export const OP_DEFAULT: OpParams = {
+  marginBase: 0.4,
+  marginRisk: 0.3,
+  growPerSite: 0.2,
+  growMin: 2,
+  spaceTrigger: 0.85,
+  spaceFrac: 0.1,
+  spaceFracSmall: 0.5,
+  spaceRef: 2000,
+  spaceMin: 300,
+  spaceMax: 20000,
+  energyValue: 0.2,
+  machineChipShare: 0.6,
+  concentrationLimit: 0.6,
+  concentrationPenalty: 0.7,
+  laborSlack: 1.5,
+  crisisFood: 0.02,
+  foodBirthResponse: 1,
+  popPerNewBase: 60,
+  transportShortMax: 0.1,
+};
+
+/** 지금 쓰는 조정값(튜닝 도구가 setOp로 바꾼다) */
+export const OP: OpParams = { ...OP_DEFAULT };
+
+/** 거점 공간에 따른 한 번 확장 비율 */
+export function spaceFracOf(space: number): number {
+  return Math.min(OP.spaceFracSmall, Math.max(OP.spaceFrac, OP.spaceFracSmall * Math.sqrt(OP.spaceRef / Math.max(1, space))));
+}
+
+export function setOp(p: Partial<OpParams>): void {
+  Object.assign(OP, OP_DEFAULT, p);
+}
