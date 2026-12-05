@@ -147,7 +147,7 @@ export interface CodeEvent {
   m: number;
   kind:
     | 'policy' | 'complete' | 'newbase' | 'thaw' | 'thawEnd' | 'birth' | 'birthFail' | 'podLoss' | 'shortage' | 'blackout' | 'risk' | 'earth'
-    | 'explore' | 'discovery' | 'leap' | 'leapEnd' | 'relocate' | 'alert' | 'milestone' | 'capture' | 'ending';
+    | 'explore' | 'discovery' | 'leap' | 'leapEnd' | 'relocate' | 'alert' | 'milestone' | 'capture' | 'ending' | 'choice' | 'judge';
   text: string;
   ref?: string;
   data?: Record<string, number | string>;
@@ -246,7 +246,12 @@ export interface SimState {
   op: {
     surplusMonths: Partial<Record<ResId, number>>; lastExploreM: number; thawPlan: number; wantDrones: number; wantAndroids: number; transportPenalty: number; droneIdle: number; idleDroneMonths?: number;
     /** 위기 상태: 정전량, 유지보수 부족, 위기 지속 개월 */
-    energyCut: number; upkeepShort: number; crisisMonths: number; crisis: boolean; chipTight?: boolean; energyPlan?: number; foodNoRoom?: number; seedshipPush?: boolean; deathAvg?: number; capF?: number;
+    energyCut: number; upkeepShort: number; crisisMonths: number; crisis: boolean;
+    /** 지난달 운영자 필요의 긴급도(이야기 엔진의 효과 여지·상황 표시) */
+    needUrg?: Record<string, number>;
+    /** 자원 조건은 됐는데 연구가 모자라 도약을 못 함 */
+    leapWait?: boolean;
+    chipTight?: boolean; energyPlan?: number; foodNoRoom?: number; seedshipPush?: boolean; deathAvg?: number; capF?: number;
     /** 자재가 모자라 막힌 양(다음 달 그 자재의 생산을 늘린다) */
     blocked: Partial<Record<ResId, number>>;
   };
@@ -255,4 +260,6 @@ export interface SimState {
   kitBases: BaseKind[];
   /** 지구 링크 */
   earth: { silentUntil: number; frontier: number; universal: number };
+  /** 이야기 엔진(v0.11). 없으면 선택 없이 진행한다 */
+  story?: import('./story/types').StoryState;
 }

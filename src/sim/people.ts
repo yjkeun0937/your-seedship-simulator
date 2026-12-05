@@ -4,6 +4,7 @@ import { BASES, FAC, LEAP, LEAP_ENERGY_SHARE, LEAP_SHARE, RESEARCH, gravityBirth
 import { addMod, buildCost, capOf, event, fmt, gravityOf, modAdd, modMul, popSplit, researchBonus, thawingCount } from './model';
 import { between, binomial, poisson, rng } from './rng';
 import type { SimState } from './types';
+import { societyAdd } from './story/directive';
 import { OP } from './tuning';
 import { capacityBirthFactor } from './capacity';
 
@@ -139,15 +140,16 @@ export function startWombs(s: SimState, baseId: string, n: number): void {
 export function societyStep(s: SimState): void {
   const so = s.society;
   const sh = s.shortage;
-  const target = Math.max(0, Math.min(1, 0.7 - 0.4 * sh.food - 0.2 * sh.housing - 0.2 * sh.goods - 0.1 * sh.childcare + modAdd(s, 'morale')));
+  // 방침의 사회 목표 몫(5-6)은 값이 아니라 목표에 더한다
+  const target = Math.max(0, Math.min(1, 0.7 - 0.4 * sh.food - 0.2 * sh.housing - 0.2 * sh.goods - 0.1 * sh.childcare + modAdd(s, 'morale') + societyAdd(s, 'morale')));
   so.morale += (target - so.morale) * 0.07;
   const systems = new Set(s.bases.map((b) => s.world.bodies[b.body]?.system ?? 'star')).size;
-  const cohT = Math.max(0.1, 0.78 - 0.3 * so.polarization - 0.03 * Math.max(0, systems - 1) + (so.morale - 0.6) * 0.2);
+  const cohT = Math.max(0.1, 0.78 - 0.3 * so.polarization - 0.03 * Math.max(0, systems - 1) + (so.morale - 0.6) * 0.2 + societyAdd(s, 'cohesion'));
   so.cohesion += (cohT - so.cohesion) * 0.02;
-  const legT = 0.68 + (so.morale - 0.6) * 0.2;
+  const legT = 0.68 + (so.morale - 0.6) * 0.2 + societyAdd(s, 'legitimacy');
   so.legitimacy += (legT - so.legitimacy) * 0.01;
   const r = rng(s.seed, '여론', s.m);
-  const polT = 0.15 + (so.morale < 0.45 ? 0.2 : 0) + sh.food * 0.3;
+  const polT = 0.15 + (so.morale < 0.45 ? 0.2 : 0) + sh.food * 0.3 + societyAdd(s, 'polarization');
   so.polarization += (polT - so.polarization) * 0.02 + (r() - 0.5) * 0.004;
   for (const k of ['expand', 'risk', 'consensus', 'ai'] as const) {
     so.axes[k] = Math.max(0.05, Math.min(0.95, so.axes[k] + (r() - 0.5) * 0.004 * (1 + so.polarization)));

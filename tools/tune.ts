@@ -8,6 +8,7 @@
 //   --valid 2050:7-14,2070:3-5,2090:2-3  검증 시나리오(학습과 다른 시드)
 //   --years 400                          한 판 길이
 //   --seed 1                             탐색 난수 시드
+//   --story                              이야기 엔진을 켜고(성향 확률 선택자) 돌린다(v0.11)
 // 결과: state.json(이어서 하기용), best.json(최적값·검증 결과). 검증에서도 기본값보다 좋을 때만 '채택 권장'을 낸다.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -64,7 +65,7 @@ function evaluate(p: OpParams, scen: [number, number][]): { f: number; parts: st
   let f = 0;
   const parts: string[] = [];
   for (const [year, seed] of scen) {
-    const { state: s, series } = runSim({ seed, year: year as 2050, system: 'keiron', months: years * 12 });
+    const { state: s, series } = runSim({ seed, year: year as 2050, system: 'keiron', months: years * 12, story: has('story') ? { chooser: 'affinity', segMonths: 'random' } : undefined });
     const pop = series.map((x) => x.pop[0] + x.pop[1] + x.pop[2]);
     const at = (y: number) => pop[Math.min(pop.length - 1, y * 12 - 1)] ?? 0;
     const peak = Math.max(...pop);

@@ -10,6 +10,7 @@ import { between, rng } from './rng';
 import type { Base, Loc, Site, SimState } from './types';
 import { EXPLORE_TIER_MULT } from './data';
 import { travelDv, travelMonths, k } from './world';
+import { riskMul } from './story/directive';
 
 const empty = (): Site['crew'] => ({ h: 0, d: 0, a: 0 });
 
@@ -330,7 +331,8 @@ export function missionsStep(s: SimState): void {
       } else if (x < 0.25) {
         ms.left = Math.max(1, Math.round(ms.left * 0.7));
         event(s, 'explore', `${name} 탐사: 지표가 드러난 지형이라 조사가 빨라졌다`, { ref: ms.body });
-      } else if (x < 0.3) {
+      } else if (x < 0.25 + 0.05 * riskMul(s, 'exploreLoss')) {
+        // 드론 손실 5%(안전 강화 방침이면 줄어든다, 5-5)
         const lost = Math.round(ms.drones * between(r, 0.1, 0.3));
         ms.drones -= lost;
         s.drones -= lost;

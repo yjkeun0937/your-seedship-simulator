@@ -9,6 +9,7 @@ import {
 import { leapMul, leapPlan, startLeap, startThaw, startWombs } from './people';
 import { labInputMul, researchGate } from './research';
 import { OP, spaceFracOf } from './tuning';
+import { PRIO_NEEDS, catOfNeed, chipReserveOk, knob, needMul, prioBlocked, prioCats, prioHit, rareBody, wNow } from './story/directive';
 import { siteCost, startBuild, startExplore, startNewBase, startRelocate, startSpace } from './sites';
 import { gravityBirthMult } from './data';
 import type { Base, Loc, SimState, TraceFactor } from './types';
@@ -127,8 +128,8 @@ export function balance(s: SimState): Balance {
   // 사람
   const sp = popSplit(s);
   const t = thawingCount(s);
-  demand.food += (sp.adults + t) * 100 + sp.children * 70 + sp.elders * 90;
-  demand.goods += ((sp.adults + t) * 100 + sp.children * 70 + sp.elders * 120) * 1.2;
+  demand.food += ((sp.adults + t) * 100 + sp.children * 70 + sp.elders * 90) * needMul(s, 'food');
+  demand.goods += ((sp.adults + t) * 100 + sp.children * 70 + sp.elders * 120) * 1.2 * needMul(s, 'goods');
   demand.prop += s.transport.prop;
   if (s.tech.leap) {
     demand.alloy += s.tech.leap.cost.alloy;
@@ -456,7 +457,8 @@ export function operate(s: SimState): void {
   };
   const tot = Object.values(raw).reduce((a, b) => a + b, 0);
   for (const k of Object.keys(raw) as (keyof typeof raw)[]) s.policy[k] = raw[k] / tot;
-  const caution = 0.5 + 0.5 * ax.risk;
+  // 출산 장려·조절 방침(5-8)은 신중도에 곱한다
+  const caution = (0.5 + 0.5 * ax.risk) * Math.max(0.2, 1 + knob(s, 'caution'));
   const margin = OP.marginBase - OP.marginRisk * ax.risk;
 
   const crisis = s.op.energyCut > 0 || s.op.upkeepShort > 0 || s.shortage.food > OP.crisisFood;
@@ -571,6 +573,8 @@ export function operate(s: SimState): void {
   if (firstShort > 0 && chipOk && s.drones < supCap && idleD < OP_IDLE_BUILD) s.op.wantDrones = Math.min(firstShort / 4 + 5, supCap - s.drones, chipCapDrones - s.drones);
   else s.op.wantDrones = 0;
   if (chip.tight) s.op.wantDrones = 0;
+  // 부품 자립 방침: 드론 증산을 미룬다
+  if (knob(s, 'holdDrones') > 0) s.op.wantDrones = 0;
   if (upperShort > 0 && idleA < OP_IDLE_BUILD && s.androids * 3 < chipForMachines * 0.3 && (s.tech.level >= 2 || ax.ai > 0.6)) s.op.wantAndroids = Math.min(upperShort / 4 + 1, 20);
   else s.op.wantAndroids = 0;
   // 노는 드론 재활용: 30% 넘게 노는 달이 12개월 이어지면 노는 비율 15%까지, 한 달에 전체의 10%씩 해체해 자재 절반을 돌려받는다
@@ -598,7 +602,8 @@ export function operate(s: SimState): void {
     const dem = bal.demand[r];
     if (dem <= 0) continue;
     const sup = bal.supply[r];
-    const gap = dem * (1 + margin) - sup;
+    // 방침의 여유분 손잡이(5-4 ②): 그 범주(또는 범주 없는 손잡이)만큼 여유분을 더 둔다
+    const gap = dem * (1 + margin + knob(s, 'margin', catOfNeed(r))) - sup;
     const months = s.stock[r] / dem;
     let urg = months < 3 ? 3 : months < 12 ? 2 : months < 36 ? 1 : 0.3;
     // 사슬의 핵심 자원(연료·칩·합금)은 공급이 수요보다 적으면 더 일찍 서두른다
@@ -611,7 +616,7 @@ export function operate(s: SimState): void {
     // 지난달 다른 시설 착공을 전력 때문에 줄인 몫(energyPlan)도 발전 수요에 넣는다
     const plan = s.op.energyPlan ?? 0;
     s.op.energyPlan = 0;
-    const gap = (bal.energyDemand + plan) * (1 + margin) - bal.energySupply;
+    const gap = (bal.energyDemand + plan) * (1 + margin + knob(s, 'margin', 'energy')) - bal.energySupply;
     // 정전량은 지금 모자란 전력이다. 이미 착공한 발전 시설이 메울 몫은 빼야 같은 정전에 발전소를 거듭 짓지 않는다
     const cutGap = s.op.energyCut * (1 + margin) - bal.energyPending;
     pushNeed('energy', Math.max(gap, cutGap), s.op.energyCut > 0 ? 3 : 1.5, `수요 ${fmt(bal.energyDemand)}, 공급 ${fmt(bal.energySupply)}${bal.energyPending > 0 ? `(공사 중 ${fmt(bal.energyPending)})` : ''}${s.op.energyCut > 0 ? `, 정전 ${fmt(s.op.energyCut)}` : ''}`);
@@ -629,7 +634,7 @@ export function operate(s: SimState): void {
   if (s.world.era.year !== 2050 && s.people.dormant <= 0) {
     const devices = s.bases.reduce((a, b) => a + (b.fac.womb?.cap ?? 0) * 4, 0) + s.sites.reduce((a, x) => a + (x.fac === 'womb' ? x.cap * 4 : 0), 0);
     const emb = s.people.embryos.earth + s.people.embryos.local;
-    const target = Math.min(emb / 60, 20 + people * 0.02 * (0.5 + ax.expand));
+    const target = Math.min(emb / 60, (20 + people * 0.02 * (0.5 + ax.expand)) * (1 + knob(s, 'wombTarget')));
     pushNeed('wombs', target - devices, 0.8, `장치 ${devices}대, 목표 ${Math.round(target)}대, 배아 ${emb}`);
   }
   if (people > 300 && !s.bases.some((b) => b.fac.observatory) && !s.sites.some((x) => x.fac === 'observatory')) pushNeed('observatory', 1, 0.6, '인구 300 이상, 탐지망 없음');
@@ -647,7 +652,9 @@ export function operate(s: SimState): void {
   let energyCommitted = 0;
   const gathering = s.sites.filter((x) => x.phase === 'gather').length;
   const maxGather = 3 + Math.floor(s.bases.length / 2);
-  const maxStarts = 3 + Math.floor(Math.max(0, laborBudget) / 60);
+  // 우선권 달(5-4 ②)에는 착공 한도 +1
+  const prioBuild = prioCats(s).filter((c) => PRIO_NEEDS[c].length && prioHit(s, c));
+  const maxStarts = 3 + Math.floor(Math.max(0, laborBudget) / 60) + (prioBuild.length ? 1 : 0);
   const locs = candidateLocs(s);
   const centers = demandCenters(s);
 
@@ -699,7 +706,12 @@ export function operate(s: SimState): void {
     if (!kit && gathering >= maxGather && nd.urgency < 3) return 'stop';
     if (!best.l.base) {
       // 칩 압박 중 새 거점은 칩을 만들기 위한 것이거나 생존이 걸린 것(긴급도 3)만
-      if (chip.tight && nd.need !== 'chip' && nd.urgency < 3 && !(best.l.kind && kitBaseOk(best.l.kind, best.l.loc, best.l.body))) return 'next';
+      if (chip.tight && nd.need !== 'chip' && nd.need !== 'parts' && nd.urgency < 3 && !(best.l.kind && kitBaseOk(best.l.kind, best.l.loc, best.l.body))) {
+        if (prioHit(s, 'newbase')) prioBlocked(s, '칩 압박: 새 거점 보류');
+        return 'next';
+      }
+      // 안전 강화 방침: 새 거점을 미룬다(생존 제외)
+      if (knob(s, 'holdNewBase') > 0 && nd.urgency < 3 && !(best.l.kind && kitBaseOk(best.l.kind, best.l.loc, best.l.body))) return 'next';
       if (!best.l.kind) return 'next';
       // 가장 좋은 자리가 지금 세우는 중인 거점이면 그 거점이 생길 때까지 기다린다.
       // 'next'로 넘기면 다음 후보인 다른 새 거점(예: 도착 직후 궤도 정거장)을 세워 버린다
@@ -710,8 +722,10 @@ export function operate(s: SimState): void {
         const nBases = s.bases.filter((b) => b.kind !== 'ship' && b.kind !== 'swarm').length + s.sites.filter((x) => x.kind === 'newbase').length;
         const perBase = sp.awake / (nBases + 1);
         // 처음 두 거점(꾸러미 거점과 그다음)은 사람 수로 막지 않는다. 막으면 개척선에 갇힌다
-        if (nBases >= 2 && perBase < OP.popPerNewBase && nd.urgency < 3) return 'next';
-        if (s.transport.short > OP.transportShortMax && nd.need !== 'prop') return 'next';
+        // 새 거점 개척 방침의 우선권 달(5-4): 거점당 인구 60 → 35명, 수송 부족 기준 10 → 20%
+        const pn = prioHit(s, 'newbase');
+        if (nBases >= 2 && perBase < (pn ? 35 : OP.popPerNewBase) && nd.urgency < 3) return 'next';
+        if (s.transport.short > (pn ? 0.2 : OP.transportShortMax) && nd.need !== 'prop') return 'next';
       }
       newBodies.add(`${best.l.loc}:${best.l.body}`);
       const st = startNewBase(s, best.l.body, best.l.loc, best.l.kind, `${facName(best.fac)}를 지을 곳(${nd.need})`, { h: s.laborUse.humanAvail * 0.5, d: s.laborUse.droneAvail * 0.5, a: s.laborUse.androidAvail * 0.5 });
@@ -783,7 +797,20 @@ export function operate(s: SimState): void {
   };
 
   // 긴급도가 먼저, 같으면 방침 가중. 정전 중에는 에너지가 맨 앞
-  needs.sort((a, b) => (b.need === 'energy' && s.op.energyCut > 0 ? 1 : 0) - (a.need === 'energy' && s.op.energyCut > 0 ? 1 : 0) || b.urgency - a.urgency || s.policy[CAT_OF[b.need]] - s.policy[CAT_OF[a.need]]);
+  // 이야기 엔진: 효과 여지·상황 표시를 위해 운영자 자신의 긴급도를 남긴다(우선권을 얹기 전)
+  s.op.needUrg = Object.fromEntries(needs.map((n) => [n.need, n.urgency]));
+  // 우선권 달(5-4 ①): 방침 범주 필요의 긴급도를 2.5로(생존 3보다 아래). 위기 모드면 긴급도 3만 지으므로 쓰이지 못한다
+  const prioNeedSet = new Set(prioBuild.flatMap((c) => PRIO_NEEDS[c]));
+  for (const nd of needs) if (prioNeedSet.has(nd.need) && nd.urgency < 2.5) {
+    nd.urgency = 2.5;
+    nd.why += ' [방침 우선권]';
+  }
+  if (prioNeedSet.size && crisis) prioBlocked(s, '위기 모드: 생존 공사만');
+  // 연속 보정(5-4 ②): 긴급도가 같으면 방침 범주가 이긴다
+  const dirNeeds = new Set(prioCats(s).flatMap((c) => PRIO_NEEDS[c]));
+  const wn = wNow(s);
+  const pw = (n: Need) => s.policy[CAT_OF[n]] * (dirNeeds.has(n) ? 1 + wn : 1);
+  needs.sort((a, b) => (b.need === 'energy' && s.op.energyCut > 0 ? 1 : 0) - (a.need === 'energy' && s.op.energyCut > 0 ? 1 : 0) || b.urgency - a.urgency || pw(b.need) - pw(a.need));
   const unmet: Need[] = [];
   const newBodies = new Set<string>();
   // 식량을 더 만들 자리가 하나도 없는 달(공간 한계)을 센다. 사람의 출산 판단이 이것을 본다(11-6)
@@ -841,11 +868,18 @@ export function operate(s: SimState): void {
 
   // ---- 탐사(12-4)
   const maxMissions = 1 + Math.floor(s.drones / 400);
-  if (!chip.tight && s.m >= 3 && s.missions.length < maxMissions && s.m - s.op.lastExploreM >= 3) {
+  // 탐사 확대 방침의 우선권 달(5-4): 간격 3 → 1개월, 문턱 0.3 → 0.1, 동시 미션 +1.
+  // 칩 압박 중에는 희소 원소 천체만, 칩 비축 조건을 채울 때만 탐사한다(기획자 결정: 칩 압박 중 탐사 예외)
+  const pe = prioHit(s, 'explore');
+  const rareOnly = chip.tight && pe && chipReserveOk(s);
+  if (pe && chip.tight && !rareOnly) prioBlocked(s, '칩 압박: 칩 비축 조건 미달');
+  if (pe && crisis) prioBlocked(s, '위기 모드');
+  if ((!chip.tight || rareOnly) && !(pe && crisis) && s.m >= 3 && s.missions.length < maxMissions + (pe ? 1 : 0) && s.m - s.op.lastExploreM >= (pe ? 1 : 3)) {
     const wantRes = new Set<string>([...unmet, ...needs.filter((x) => x.urgency >= 1).map((x) => x.need)]);
     let best: { id: string; v: number } | undefined;
     for (const b of Object.values(s.world.bodies)) {
       if (s.explored[b.id] || s.missions.some((m) => m.body === b.id)) continue;
+      if (rareOnly && !rareBody(s, b.id)) continue;
       let v = 0;
       for (const k of ['base', 'vol', 'rare', 'fis', 'n2'] as const) {
         const g = { S: 1.5, A: 1.2, B: 1, C: 0.6, D: 0.3, E: 0.1, '-': 0 }[b.grades[k]];
@@ -857,7 +891,7 @@ export function operate(s: SimState): void {
       v /= 1 + months / 12;
       if (!best || v > best.v) best = { id: b.id, v };
     }
-    if (best && best.v > 0.3 && startExplore(s, best.id, `탐사 가치 ${best.v.toFixed(2)}`)) {
+    if (best && best.v > (pe ? 0.1 : 0.3) && startExplore(s, best.id, `탐사 가치 ${best.v.toFixed(2)}${pe ? ' [방침 우선권]' : ''}`)) {
       s.op.lastExploreM = s.m;
       s.decisions.push({ m: s.m, what: `탐사 미션: ${s.world.bodies[best.id].name}`, why: `가치 ${best.v.toFixed(2)}(필요 자원: ${[...wantRes].join(', ') || '없음'})` });
     }
@@ -867,7 +901,7 @@ export function operate(s: SimState): void {
   if (!crisis && !chip.tight && s.op.energyCut <= 0) {
     const sp = popSplit(s);
     const below = s.research < researchNeed(s, Math.max(RESEARCH.packetFloor, leapMul(s)));
-    const share = (below ? RESEARCH.staffShare.below : RESEARCH.staffShare.above) * (0.75 + 0.5 * so.axes.expand);
+    const share = (below ? RESEARCH.staffShare.below : RESEARCH.staffShare.above) * (0.75 + 0.5 * so.axes.expand) * (1 + knob(s, 'researchShare'));
     const targetCap = (sp.adults * share) / FAC.lab.labor;
     const haveCap = s.bases.reduce((a, b) => a + (b.fac.lab?.cap ?? 0), 0) + s.sites.filter((x) => x.fac === 'lab').reduce((a, x) => a + x.cap, 0);
     const gap = targetCap - haveCap;
@@ -880,7 +914,7 @@ export function operate(s: SimState): void {
         const c = buildCost(FAC.lab, base, n);
         const free = (r: ResId) => s.stock[r] - (c[r] ?? 0);
         // 자재를 다 모을 수 있고, 칩은 '버티는 데 드는 칩' 6개월분을 남긴다
-        if (free('alloy') >= 0 && free('goods') >= 0 && free('chip') >= chip.load * 6) {
+        if (free('alloy') >= 0 && free('goods') >= 0 && free('chip') >= chip.load * Math.max(1, 6 + knob(s, 'labChipMonths'))) {
           const why = `연구 인원 목표 ${fmt(sp.adults * share)}명(성인 ${fmt(sp.adults)} × ${(share * 100).toFixed(1)}%, ${below ? '다음 기준 전' : '기준 넘음'}), 연구소 ${haveCap.toFixed(1)}기 → ${targetCap.toFixed(1)}기`;
           if (startBuild(s, base, 'lab', n, why)) s.decisions.push({ m: s.m, what: `${base.name}: 연구소 +${n} 착공`, why });
         }
@@ -889,6 +923,7 @@ export function operate(s: SimState): void {
   }
 
   // ---- 기술 도약(8-11)
+  s.op.leapWait = false;
   if (s.tech.level < 3 && !s.tech.leap) {
     // 월 비용은 '지금 시작하면' 정해질 값(시설 건설비의 비율 ÷ 기간, 발전량의 비율)
     const L = leapPlan(s);
@@ -906,6 +941,7 @@ export function operate(s: SimState): void {
     const needR = researchNeed(s, Math.max(RESEARCH.packetFloor, L.mul));
     const okR = s.research >= needR;
     const okRes = (s.op.surplusMonths.alloy ?? 0) >= 12 && s.stock.alloy >= L.cost.alloy * 6 && s.stock.chip >= L.cost.chip * 6 && s.stock.parts >= L.cost.parts * 6;
+    s.op.leapWait = okRes && !okR;
     if (okRes && !okR && s.m % 12 === 0) {
       s.decisions.push({ m: s.m, what: `기술 도약 대기 T${s.tech.level}→T${s.tech.level + 1}`, why: `자원 조건은 충족, 연구 ${fmt(s.research)} / 기준 ${fmt(needR)}` });
     }

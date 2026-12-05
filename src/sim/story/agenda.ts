@@ -1,0 +1,126 @@
+// ① 의제 생성(3장): 상태 압력 × 시급 × 대기 회복 + 작은 무작위. 최고가 0.15 미만이면 평시 의제.
+
+import { chipPressure, popSplit, spaceFree } from '../model';
+import { rng } from '../rng';
+import type { SimState, Trace } from '../types';
+
+export interface AgendaDef {
+  id: string;
+  label: string;
+  question: string;
+  /** 같은 주제를 다시 묻기까지 개월(대기 회복 C가 0 → 1) */
+  wait: number;
+  options: string[];
+  /** 압력 P(0~1), 시급 U(1·1.5·2), 근거 */
+  pressure: (s: SimState) => { P: number; U: number; why: string };
+}
+
+const months = (s: SimState, r: 'food' | 'goods' | 'parts' | 'chip') => s.stock[r] / Math.max(1, s.lastFlow[r].use);
+const clamp = (v: number) => Math.max(0, Math.min(1, v));
+
+export const AGENDAS: AgendaDef[] = [
+  {
+    id: 'food', label: '식량 부족 예상', question: '식량이 모자랄 것 같다. 어떻게 할까?', wait: 36, options: ['food', 'ration', 'newbase'],
+    pressure: (s) => {
+      const m = months(s, 'food');
+      const deficit = s.lastFlow.food.prod < s.lastFlow.food.use;
+      const P = deficit ? clamp(1 - m / 24) : s.shortage.food > 0 ? 1 : 0;
+      return { P, U: m < 12 ? 2 : 1.5, why: `식량 비축 ${m.toFixed(1)}개월, 생산 ${deficit ? '<' : '≥'} 소비` };
+    },
+  },
+  {
+    id: 'parts', label: '부품 압박', question: '부품·첨단 부품이 빠듯하다. 무엇을 먼저 할까?', wait: 36, options: ['parts', 'explore', 'explore!'],
+    pressure: (s) => {
+      const cp = chipPressure(s);
+      const m = Math.min(s.stock.parts / Math.max(1, cp.partsLoad), s.stock.chip / Math.max(1, cp.load));
+      const P = cp.tight ? clamp(0.5 + (6 - Math.min(6, m)) / 12) : clamp((12 - m) / 24);
+      return { P, U: cp.tight ? 2 : 1, why: `${cp.partsTight ? '부품' : cp.chipTight ? '첨단 부품' : '부품'} 비축 ${m.toFixed(1)}개월분${cp.tight ? '(압박)' : ''}` };
+    },
+  },
+  {
+    id: 'energy', label: '전력 부족', question: '전력이 빠듯하다. 어떻게 할까?', wait: 36, options: ['energy', 'safety'],
+    pressure: (s) => {
+      const mar = (s.energy.prod - s.energy.use) / Math.max(1, s.energy.use);
+      const P = s.op.energyCut > 0 ? 1 : clamp((0.05 - mar) / 0.1);
+      return { P, U: s.op.energyCut > 0 ? 2 : 1, why: `전력 여유 ${(mar * 100).toFixed(0)}%${s.op.energyCut > 0 ? ', 정전' : ''}` };
+    },
+  },
+  {
+    id: 'crisis', label: '위기 지속', question: '위기가 길어지고 있다. 어떻게 버틸까?', wait: 24, options: ['cleanup!', 'safety', 'ration'],
+    pressure: (s) => ({ P: s.op.crisisMonths >= 3 ? clamp(s.op.crisisMonths / 12) : 0, U: 2, why: `위기 ${s.op.crisisMonths}개월째` }),
+  },
+  {
+    id: 'space', label: '공간 포화', question: '거점에 자리가 모자라다. 어디로 넓힐까?', wait: 48, options: ['newbase', 'settle!', 'births-'],
+    pressure: (s) => {
+      const full = s.bases.filter((b) => b.kind !== 'ship' && b.kind !== 'swarm' && b.space > 0 && spaceFree(s, b) / b.space < 0.1).length;
+      const P = (s.op.foodNoRoom ?? 0) > 0 ? 1 : clamp(full / 3);
+      return { P, U: (s.op.foodNoRoom ?? 0) > 0 ? 2 : 1, why: `${(s.op.foodNoRoom ?? 0) > 0 ? '농장 지을 자리 없음, ' : ''}가득 찬 거점 ${full}곳` };
+    },
+  },
+  {
+    id: 'capacity', label: '수용 한계 근접', question: '이 항성계가 먹여 살릴 수 있는 인구에 가까워지고 있다.', wait: 60, options: ['births-', 'research'],
+    pressure: (s) => {
+      const f = s.op.capF ?? 1;
+      return { P: f < 1 ? clamp((1 - f) * 2 + 0.3) : 0, U: 1, why: `출산 조절 배율 ${f.toFixed(2)}` };
+    },
+  },
+  {
+    id: 'leap', label: '도약 대기', question: '자원은 되는데 연구가 모자라 기술 도약을 못 하고 있다.', wait: 48, options: ['research', 'leap!'],
+    pressure: (s) => ({ P: s.op.leapWait ? 0.7 : 0, U: 1, why: s.op.leapWait ? '자원 조건 충족, 연구 부족' : '' }),
+  },
+  {
+    id: 'children', label: '아동 급증·보육 부족', question: '아이들이 빠르게 늘고 보육이 모자라다.', wait: 60, options: ['births-', 'life'],
+    pressure: (s) => {
+      const sp = popSplit(s);
+      const ratio = sp.children / Math.max(1, sp.adults);
+      return { P: clamp(s.shortage.childcare * 5 + Math.max(0, ratio - 1) * 2), U: s.shortage.childcare > 0.05 ? 1.5 : 1, why: `보육 부족 ${(s.shortage.childcare * 100).toFixed(0)}%, 아동/성인 ${ratio.toFixed(2)}` };
+    },
+  },
+  {
+    id: 'explore', label: '탐사 대상', question: '아직 모르는 천체가 남아 있다. 어디까지 나갈까?', wait: 36, options: ['explore', 'explore!', 'settle!'],
+    pressure: (s) => {
+      const left = Object.values(s.world.bodies).filter((b) => !s.explored[b.id]).length;
+      const disc = s.events.some((e) => e.kind === 'discovery' && e.m > s.m - 24);
+      return { P: clamp(left / 10) * 0.5 + (disc ? 0.3 : 0), U: 1, why: `미탐사 천체 ${left}곳${disc ? ', 최근 발견' : ''}` };
+    },
+  },
+  {
+    id: 'social', label: '사회 불안', question: '의사결정에 대한 불만이 쌓이고 있다.', wait: 48, options: ['consensus', 'life'],
+    pressure: (s) => {
+      const so = s.society;
+      const P = clamp(Math.max((0.5 - so.legitimacy) * 4, (so.polarization - 0.35) * 4, (0.5 - so.morale) * 3));
+      return { P, U: 1.5, why: `정당성 ${so.legitimacy.toFixed(2)}, 양극화 ${so.polarization.toFixed(2)}, 사기 ${so.morale.toFixed(2)}` };
+    },
+  },
+  {
+    id: 'earth', label: '지구 침묵', question: '지구와의 연락이 끊겼다.', wait: 120, options: ['life', 'consensus'],
+    pressure: (s) => ({ P: s.earth.silentUntil > s.m ? 0.6 : 0, U: 1, why: '지구 링크 두절' }),
+  },
+];
+
+export const PEACE: AgendaDef = {
+  id: 'peace', label: '평시: 발전 방향', question: '큰 걱정은 없다. 앞으로 무엇에 힘을 쓸까?', wait: 0, options: ['explore', 'research', 'life', 'newbase', 'births+', 'energy'],
+  pressure: () => ({ P: 0, U: 1, why: '급한 압력 없음' }),
+};
+
+/** 의제 고르기. 같은 시드·구간이면 같은 결과 */
+export function pickAgenda(s: SimState, seg: number): { def: AgendaDef; score: number; trace: Trace } {
+  const r = rng(s.seed, '의제', seg);
+  const asked = s.story?.asked ?? {};
+  const prevTopic = s.story?.segments[s.story.segments.length - 1]?.agenda?.topic;
+  const rows = AGENDAS.map((a) => {
+    const p = a.pressure(s);
+    const since = asked[a.id] === undefined ? Infinity : s.m - asked[a.id];
+    const C = Math.max(0, Math.min(1, since / a.wait));
+    // 바로 앞 구간에 물은 주제는 0.3배(같은 의제 반복 줄이기, 0.3.3 문제)
+    const score = p.P * p.U * C * (a.id === prevTopic ? 0.3 : 1) + r() * 0.05;
+    return { a, p, C, score };
+  }).sort((x, y) => y.score - x.score);
+  const top = rows[0];
+  const trace: Trace = {
+    factors: rows.slice(0, 3).map((x) => ({ name: x.a.label, value: `${x.score.toFixed(2)} = P ${x.p.P.toFixed(2)} × U ${x.p.U} × C ${x.C.toFixed(2)}${x.p.why ? ` (${x.p.why})` : ''}` })),
+    final: top.score,
+  };
+  if (!top || top.score < 0.15) return { def: PEACE, score: top?.score ?? 0, trace };
+  return { def: top.a, score: top.score, trace };
+}

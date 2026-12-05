@@ -7,6 +7,7 @@ import {
 import { labInputMul as labInputMulOf } from './research';
 import type { Base, Facility, SimState } from './types';
 import { ENV } from './data';
+import { needMul } from './story/directive';
 
 type Net = Map<string, Record<ResId, number>>;
 
@@ -464,8 +465,9 @@ export function peopleConsumption(s: SimState, net: Net): void {
     liveW += live * b.residents;
   }
   const live = people > 0 ? liveW / people : 1;
-  const foodNeed = (sp.adults + thaw) * 100 + sp.children * 70 + sp.elders * 90;
-  const goodsNeed = ((sp.adults + thaw) * 100 + sp.children * 70 + sp.elders * 120) * live;
+  // 배급제 방침(5-8): 필요 자체를 줄인다. 부족률은 이 배급된 필요로 계산한다(결정 6 ①)
+  const foodNeed = ((sp.adults + thaw) * 100 + sp.children * 70 + sp.elders * 90) * needMul(s, 'food');
+  const goodsNeed = ((sp.adults + thaw) * 100 + sp.children * 70 + sp.elders * 120) * live * needMul(s, 'goods');
   const fGot = Math.min(foodNeed, s.stock.food);
   const gGot = Math.min(goodsNeed, s.stock.goods);
   // 거점별 소비(수송 계산용)

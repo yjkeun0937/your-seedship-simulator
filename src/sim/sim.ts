@@ -13,12 +13,16 @@ import { peopleStep, societyStep, techStep } from './people';
 import { earthStep, risksStep } from './risks';
 import { missionsStep, sitesStep } from './sites';
 import type { MonthSummary, SimState } from './types';
+import { storyMonth } from './story/engine';
 
 export function stepMonth(s: SimState): void {
   s.monthEvents = [];
+  const lastBirths = s.vitalMonth[0];
   s.vitalMonth = [0, 0, 0, 0];
   s.modifiers = s.modifiers.filter((md) => modActive(md, s.m) || md.duration === 'permanent');
   s.lastFlow = s.flow;
+  // 이야기 엔진: 구간 경계의 선택지, 판정 결과, 이번 달 우선권 추첨(자동 운영자 전에)
+  if (s.story) storyMonth(s, lastBirths);
   resetResearchMonth(s);
   operate(s);
   const before = { ...s.stock } as Record<ResId, number>;

@@ -3,18 +3,19 @@
 import { FAC, FLARE, FLARE_TUNE, LOSS, RESEARCH, RES_NAME, type ResId, type Sev } from './data';
 import { addMod, capOf, event, fmt, modMul, popSplit } from './model';
 import { addResearch, guardChance, labLoss, totalLabCap } from './research';
+import { riskMul } from './story/directive';
 import { between, rng } from './rng';
 import type { Base, SimState, Trace } from './types';
 
 const SEV_NAME: Record<Sev, string> = { minor: '경미', major: '중대', fatal: '치명' };
 
-function pickSev(r: () => number, p: [number, number, number]): Sev {
+export function pickSev(r: () => number, p: [number, number, number]): Sev {
   const x = r();
   return x < p[0] ? 'minor' : x < p[0] + p[1] ? 'major' : 'fatal';
 }
 
 /** 결속 0.7 이상이면 25% 확률로 한 단계 낮춘다(14-2) */
-function cohesionSoften(s: SimState, r: () => number, sev: Sev, tr: Trace): Sev {
+export function cohesionSoften(s: SimState, r: () => number, sev: Sev, tr: Trace): Sev {
   if (sev === 'minor' || s.society.cohesion < 0.7) return sev;
   const x = r();
   tr.factors.push({ name: `결속 ${s.society.cohesion.toFixed(2)}`, value: x.toFixed(2), how: '0.25 미만이면 한 단계 낮춤' });
@@ -41,7 +42,7 @@ export function removePeople(s: SimState, n: number): number {
   return removed;
 }
 
-function lossAt(s: SimState, r: () => number, base: Base, sev: Sev, opts: { facs?: (t: string) => number; people?: number; machines?: boolean }): string[] {
+export function lossAt(s: SimState, r: () => number, base: Base, sev: Sev, opts: { facs?: (t: string) => number; people?: number; machines?: boolean }): string[] {
   const out: string[] = [];
   // 연구로 대비(8-13): 중대·치명 피해를 확률 b로 없앤다
   if (sev !== 'minor') {
@@ -235,7 +236,7 @@ export function risksStep(s: SimState): void {
     if (crowd || microbe) {
       const pop = popSplit(s).awake;
       const med = capOf(s, 'medical') >= pop ? 0.5 : 1;
-      const rate = (0.05 + (crowd ? 0.15 : 0)) * med;
+      const rate = (0.05 + (crowd ? 0.15 : 0)) * med * riskMul(s, 'disease');
       if (r() < P(rate)) {
         const g = guardChance(s);
         if (g > 0 && r() < g) {
@@ -255,7 +256,7 @@ export function risksStep(s: SimState): void {
     const r = rng(s.seed, '생명유지', m);
     for (const base of s.bases) {
       if (base.residents < 1) continue;
-      const rate = 0.02 * (base.env === 'E4' || base.env === 'E8' ? 2 : 1);
+      const rate = 0.02 * (base.env === 'E4' || base.env === 'E8' ? 2 : 1) * riskMul(s, 'lifesupport');
       if (r() >= P(rate)) continue;
       const tr: Trace = { base: rate, factors: [{ name: '환경', value: base.env }] };
       const sev = cohesionSoften(s, r, pickSev(r, [0.8, 0.2, 0]), tr);

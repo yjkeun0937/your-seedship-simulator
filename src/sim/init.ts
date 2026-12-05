@@ -7,6 +7,8 @@ import { rng, between } from './rng';
 import type { Base, Facility, SimState } from './types';
 import { buildWorld } from './world';
 import { estimateCapacity } from './capacity';
+import { initStory } from './story/engine';
+import type { StoryOptions } from './story/types';
 
 export interface SimOptions {
   seed: number;
@@ -15,6 +17,8 @@ export interface SimOptions {
   system: 'keiron' | number;
   /** 긴급 출발 준비 기간 */
   emergency?: 1 | 3 | 5;
+  /** 이야기 엔진(v0.11): 구간·선택지·방침. 없으면 선택 없이 진행(비교 기준) */
+  story?: StoryOptions;
 }
 
 const fac = (type: string, cap: number): Facility => ({ type, cap, active: 1, labor: { h: 0, d: 0, a: 0, ai: 0 } });
@@ -117,6 +121,7 @@ export function initState(opt: SimOptions): SimState {
     kits,
     kitBases,
     earth: { silentUntil: -1, frontier: 0, universal: 1 },
+    story: opt.story ? initStory(opt.story) : undefined,
   };
   if (em) {
     s.modifiers.push({
