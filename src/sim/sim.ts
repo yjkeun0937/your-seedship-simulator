@@ -5,7 +5,8 @@ import {
   allocateLabor, capStep, energyStep, newNet, peopleConsumption, productionStep, transportStep, upkeepStep,
 } from './economy';
 import { initState, type SimOptions } from './init';
-import { event, gestating, modActive, popSplit, thawingCount } from './model';
+import { event, gestating, modActive, popSplit, researchBonus, thawingCount } from './model';
+import { researchStep, resetResearchMonth } from './research';
 import { operate } from './operator';
 import { peopleStep, societyStep, techStep } from './people';
 import { earthStep, risksStep } from './risks';
@@ -17,6 +18,7 @@ export function stepMonth(s: SimState): void {
   s.vitalMonth = [0, 0, 0, 0];
   s.modifiers = s.modifiers.filter((md) => modActive(md, s.m) || md.duration === 'permanent');
   s.lastFlow = s.flow;
+  resetResearchMonth(s);
   operate(s);
   const before = { ...s.stock } as Record<ResId, number>;
   // 이번 달 흐름은 새로 센다(지난달 값은 자동 운영자가 이미 썼다)
@@ -26,6 +28,7 @@ export function stepMonth(s: SimState): void {
   energyStep(s, net);
   upkeepStep(s, net);
   productionStep(s, net);
+  researchStep(s);
   peopleConsumption(s, net);
   sitesStep(s, (r, amt, baseId) => {
     s.stock[r] -= amt;
@@ -81,6 +84,7 @@ export function summarize(s: SimState): MonthSummary {
     bases: s.bases.length,
     bodies,
     sites: s.sites.length,
+    research: [Math.round(s.research), r1(s.researchMonth.lab), r1(s.researchMonth.ai), Math.round(researchBonus(s) * 1000) / 1000],
     propellant: r1(s.transport.prop),
   };
 }

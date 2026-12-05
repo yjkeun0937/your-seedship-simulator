@@ -66,6 +66,8 @@ for (const sys of systems) {
       const sum: RunSummary = {
         label, system: sys, year, seed, ending: s.ended?.kind ?? '진행 중', endYear: Math.round(((s.ended?.m ?? s.m) + 1) / 12), ms,
         pop: { y10: at(10), y50: at(50), y100: at(100), y200: at(200), y400: at(400) }, peak, peakYear: Math.round((pops.indexOf(peak) + 1) / 12),
+        research: { y100: series[Math.min(series.length - 1, 1199)]?.research[0] ?? 0, end: last.research[0], bonus: last.research[3] },
+        leapYears: s.events.filter((e) => e.kind === 'leap').map((e) => Math.floor(e.m / 12)),
         energyEnd: last.energy[0], bodies: last.bodies, bases: last.bases, tech: last.tech, crises: events.alert ?? 0, events, highlights,
       };
       summaries.push(sum);
@@ -75,7 +77,7 @@ for (const sys of systems) {
         writeFileSync(join(out, `${label}.events.jsonl`), s.events.map((x) => JSON.stringify(x)).join('\n'));
         writeFileSync(join(out, `${label}.decisions.jsonl`), s.decisions.map((x) => JSON.stringify(x)).join('\n'));
       }
-      console.log(`${label}: ${sum.ending}(${sum.endYear}년) 인구 10년 ${Math.round(at(10))} · 100년 ${Math.round(at(100))} · 400년 ${Math.round(at(400))} · 최대 ${Math.round(peak)} · 천체 ${sum.bodies} · T${sum.tech.toFixed(1)} · 위기 ${sum.crises} · ${(ms / 1000).toFixed(1)}s`);
+      console.log(`${label}: ${sum.ending}(${sum.endYear}년) 인구 10년 ${Math.round(at(10))} · 100년 ${Math.round(at(100))} · 400년 ${Math.round(at(400))} · 최대 ${Math.round(peak)} · 천체 ${sum.bodies} · T${sum.tech.toFixed(1)}${sum.leapYears.length ? `(도약 ${sum.leapYears.join('·')}년)` : ''} · 연구 ${Math.round(last.research[0]).toLocaleString()}(b ${last.research[3]}) · 위기 ${sum.crises} · ${(ms / 1000).toFixed(1)}s`);
     }
   }
 }

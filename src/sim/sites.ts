@@ -1,9 +1,10 @@
 // 건설 site(9장)와 탐사 미션(12-4).
 
-import { BASES, ENV, FAC, RES_IDS, type BaseKind, type Res, type ResId } from './data';
+import { BASES, ENV, FAC, RESEARCH, RES_IDS, type BaseKind, type Res, type ResId } from './data';
 import {
-  addMod, buildCost, buildLabor, buildMonths, event, facName, spaceFree,
+  addMod, buildCost, buildLabor, buildMonths, event, facName, fmt, spaceFree,
 } from './model';
+import { addResearch } from './research';
 import { between, rng } from './rng';
 import type { Base, Loc, Site, SimState } from './types';
 import { EXPLORE_TIER_MULT } from './data';
@@ -294,6 +295,9 @@ function discover(s: SimState, body: string): void {
   if (!b) return;
   const r = rng(s.seed, '발견', body);
   const found: string[] = [];
+  // 탐사 완료 연구(8-13): 기본 20~60 × 시대 e, 발견마다 추가
+  const F = RESEARCH.discoveryFind;
+  let rp = between(r, RESEARCH.discoveryBase[0], RESEARCH.discoveryBase[1]) * s.world.era.e;
   const keys = (['base', 'vol', 'rare', 'fis', 'n2'] as const).filter((k2) => b.grades[k2] !== '-');
   if (r() < 0.1 && keys.length) {
     const kk = keys[Math.floor(r() * keys.length)];
@@ -301,24 +305,30 @@ function discover(s: SimState, body: string): void {
     const i = Math.min(6, order.indexOf(b.grades[kk]) + 1);
     b.grades[kk] = order[i];
     found.push(`특이 광상(${kk} → ${order[i]})`);
+    rp += F.deposit;
   }
   if (!b.giant && b.au < s.world.snow && r() < 0.08) {
     b.grades.vol = (['-', 'E', 'D', 'C', 'B', 'A', 'S'] as const)[Math.min(6, ['-', 'E', 'D', 'C', 'B', 'A', 'S'].indexOf(b.grades.vol) + 1)];
     found.push('지하 얼음');
+    rp += F.ice;
   }
   if (!b.giant && !b.type.startsWith('ice') && r() < 0.05) {
     addMod(s, { source: 'discovery', target: { kind: 'upkeep', facility: body }, op: 'mul', value: 0.7, duration: 'permanent', label: `${b.name} 용암 동굴` });
     found.push('용암 동굴');
+    rp += F.lava;
   }
   if (r() < 0.05) {
     b.tectonic = Math.max(0.05, b.tectonic * 2);
     found.push('지각 불안정');
+    rp += F.tectonic;
   }
   if (b.type === 'icemoonIn' && r() < 0.03) {
     b.microbes = true;
     found.push('얼음 아래 바다의 생명 흔적');
+    rp += F.life;
   }
-  event(s, found.length ? 'discovery' : 'explore', `${b.name} 탐사 완료${found.length ? ` — 발견: ${found.join(', ')}` : ''}`, { ref: body });
+  addResearch(s, rp, 'discovery');
+  event(s, found.length ? 'discovery' : 'explore', `${b.name} 탐사 완료${found.length ? ` — 발견: ${found.join(', ')}` : ''} · 연구 +${fmt(rp)}`, { ref: body });
 }
 
 export function clearCounters() {

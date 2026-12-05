@@ -1,7 +1,7 @@
 // 사람(11장), 사회 지표(14장), 기술 도약(8-11).
 
-import { BASES, ENV, FAC, LEAP, LEAP_ENERGY_SHARE, LEAP_SHARE, gravityBirthMult } from './data';
-import { addMod, buildCost, capOf, event, fmt, gravityOf, modAdd, modMul, popSplit } from './model';
+import { BASES, ENV, FAC, LEAP, LEAP_ENERGY_SHARE, LEAP_SHARE, RESEARCH, gravityBirthMult } from './data';
+import { addMod, buildCost, capOf, event, fmt, gravityOf, modAdd, modMul, popSplit, researchBonus } from './model';
 import { between, binomial, poisson, rng } from './rng';
 import type { SimState } from './types';
 
@@ -23,13 +23,14 @@ export function peopleStep(s: SimState): void {
     for (let a = 118; a > 0; a--) c[a] = c[a - 1];
     c[0] = 0;
   }
-  // 사망: 노화 + 영양 부족
+  // 사망: 노화 + 영양 부족. 기대 수명은 연구 보너스로 늘어난다(+lifeYears × b년, 8-13)
+  const lifeExp = era.lifeExp + RESEARCH.lifeYears * researchBonus(s);
   const famine = s.shortage.food;
   let deaths = 0;
   let deathsFam = 0;
   for (let a = 0; a < 120; a++) {
     if (c[a] <= 0) continue;
-    const h = hazard(a, era.lifeExp) / 12;
+    const h = hazard(a, lifeExp) / 12;
     const fh = famine > 0 ? (0.025 * famine * (a < 18 ? 1.5 : a >= 65 ? 2 : 1)) / 12 : 0;
     const d = c[a] < 50 ? binomial(r, c[a], h) : c[a] * h;
     const df = c[a] < 50 ? binomial(r, c[a], fh) : c[a] * fh;

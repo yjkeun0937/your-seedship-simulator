@@ -1,7 +1,7 @@
 // 시작 상태(16-2). 개척선 거점, 시설 꾸러미, 비축, 사람, 사회.
 
 import { keironSystem, generateSystem, type SystemSpec } from '../engine/starsystem';
-import { RES_IDS, type BaseKind, type EraYear, type ResId } from './data';
+import { RESEARCH, RES_IDS, type BaseKind, type EraYear, type ResId } from './data';
 import { resZero } from './model';
 import { rng, between } from './rng';
 import type { Base, Facility, SimState } from './types';
@@ -63,10 +63,15 @@ export function initState(opt: SimOptions): SimState {
   const kitBases: BaseKind[] = [...era.kitBases];
 
   const ax = () => Math.min(0.85, Math.max(0.15, 0.5 + between(r, -0.2, 0.2)));
+  // 연구 시작값: 지구에서 가져온 지식. 긴급 출발은 준비 기간에 따라 덜 가져온다
+  const research = RESEARCH.start[opt.year] * (em ? (RESEARCH.emergencyKeep[em] ?? 0.5) : 1);
   const s: SimState = {
     seed: opt.seed,
     world,
     m: 0,
+    emergency: em,
+    research,
+    researchMonth: { lab: 0, ai: 0, earth: 0, discovery: 0, loss: 0 },
     stock,
     cap: { ...baseCap },
     baseCap,

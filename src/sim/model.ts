@@ -1,6 +1,6 @@
 // 공통 계산: 효율, 모디파이어, 비용, 공간, 인구 묶음.
 
-import { BASES, ENV, FAC, GRADE_COEF, TIER_COEF, type BaseKind, type FacDef, type Res, type ResId } from './data';
+import { BASES, ENV, FAC, GRADE_COEF, RESEARCH, TIER_COEF, UPKEEP_RATE, type BaseKind, type FacDef, type Res, type ResId } from './data';
 import type { Base, Modifier, SimState } from './types';
 import type { GradeKey } from './world';
 
@@ -15,9 +15,24 @@ export function modActive(md: Modifier, m: number): boolean {
 }
 
 /** 상쇄 모디파이어까지 반영한 '효과 강도'(0~1 이상) */
+// 상쇄 모디파이어 곱을 달·목록 길이별로 한 번만 센다(모디파이어가 수백 개로 늘면 매번 훑는 비용이 컸다)
+const counterCache = new WeakMap<SimState, { m: number; len: number; k: Map<string, number> }>();
+function counterOf(s: SimState, id: string): number {
+  let c = counterCache.get(s);
+  if (!c || c.m !== s.m || c.len !== s.modifiers.length) {
+    const k = new Map<string, number>();
+    for (const x of s.modifiers) {
+      if (x.target.kind !== 'modifier' || !x.target.modifierId || !modActive(x, s.m)) continue;
+      k.set(x.target.modifierId, (k.get(x.target.modifierId) ?? 1) * x.value);
+    }
+    c = { m: s.m, len: s.modifiers.length, k };
+    counterCache.set(s, c);
+  }
+  return c.k.get(id) ?? 1;
+}
+
 function strength(s: SimState, md: Modifier): number {
-  let k = 1;
-  for (const c of s.modifiers) if (c.target.kind === 'modifier' && c.target.modifierId === md.id && modActive(c, s.m)) k *= c.value;
+  let k = counterOf(s, md.id);
   const d = md.duration;
   if (d !== 'permanent' && 'decayPerYear' in d) k *= Math.max(0, 1 - d.decayPerYear * ((s.m - d.startM) / 12));
   return k;
@@ -65,10 +80,24 @@ export function tierCoef(s: SimState, tier: number): number {
 export function facEff(s: SimState, base: Base, type: string): number {
   const def = FAC[type];
   const e = s.world.era.e;
-  let v = e * tierCoef(s, def.tier) * modMul(s, 'efficiency') * modMul(s, 'facilityEff', type);
+  // 연구 보너스 b는 시대 e에 더한다(8-10, 8-13). 하한·상한은 시대 e 기준 그대로
+  let v = (e + researchBonus(s)) * tierCoef(s, def.tier) * modMul(s, 'efficiency') * modMul(s, 'facilityEff', type);
   // 8-12 B: 미세중력 공정
   if ((type === 'smelter' || type === 'chipfab') && (base.env === 'E6' || base.env === 'E7')) v *= 1.3;
   return Math.max(e * 0.5 * tierCoef(s, def.tier), Math.min(e * 1.6, v));
+}
+
+// ---------------------------------------------------------------- 연구(8-13)
+
+/** 연구 보너스 b = bonusK × log2(1 + R / bonusRef). 연구 0이면 0, 두 배마다 +bonusK */
+export function researchBonus(s: SimState): number {
+  return RESEARCH.bonusK * Math.log2(1 + Math.max(0, s.research) / RESEARCH.bonusRef);
+}
+
+/** 다음 등급 도약에 필요한 연구(간소화 패킷 배율 적용). T3면 Infinity */
+export function researchNeed(s: SimState, mul = 1): number {
+  if (s.tech.level >= 3) return Infinity;
+  return RESEARCH.threshold[(s.tech.level + 1) as 2 | 3] * mul;
 }
 
 // ---------------------------------------------------------------- 채취·태양
@@ -91,9 +120,12 @@ export function solarFactor(s: SimState, base: Base, def: FacDef): number {
 
 // ---------------------------------------------------------------- 비용(7-1, 8-0)
 
-export function buildCost(def: { cost: [number, number, number] }, base: { env: keyof typeof ENV }, n = 1): Res {
+export function buildCost(def: { cost: [number, number, number]; costExtra?: Res }, base: { env: keyof typeof ENV }, n = 1): Res {
   const em = ENV[base.env];
-  return { base: def.cost[0] * em.base * n, alloy: def.cost[1] * em.alloy * n, chip: def.cost[2] * em.chip * n };
+  const c: Res = { base: def.cost[0] * em.base * n, alloy: def.cost[1] * em.alloy * n, chip: def.cost[2] * em.chip * n };
+  // 다른 파생 자원(연구소의 소비재 등)은 기반 광물 환경 배율을 쓴다
+  for (const [r, v] of Object.entries(def.costExtra ?? {}) as [ResId, number][]) c[r] = (c[r] ?? 0) + v * em.base * n;
+  return c;
 }
 
 export function buildMonths(months: number, env: keyof typeof ENV): number {
@@ -106,7 +138,8 @@ export function buildLabor(cost: [number, number, number]): number {
 
 export function upkeepOf(def: FacDef, base: Base): { alloy: number; chip: number } {
   const em = ENV[base.env];
-  return { alloy: def.cost[1] * em.alloy * 0.003 * em.upkeep, chip: def.cost[2] * em.chip * 0.003 * em.upkeep };
+  const rate = def.upkeepRate ?? UPKEEP_RATE;
+  return { alloy: def.cost[1] * em.alloy * rate * em.upkeep, chip: def.cost[2] * em.chip * rate * em.upkeep };
 }
 
 /**

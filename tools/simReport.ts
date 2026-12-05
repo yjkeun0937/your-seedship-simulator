@@ -18,6 +18,9 @@ export interface RunSummary {
   bodies: number;
   bases: number;
   tech: number;
+  /** 연구: 100년 값, 마지막 값, 마지막 보너스 b */
+  research?: { y100: number; end: number; bonus: number };
+  leapYears?: number[];
   crises: number;
   events: Record<string, number>;
   highlights: string[];
@@ -51,6 +54,7 @@ const METRICS: Metric[] = [
   { id: 'bodies', title: '거점이 있는 천체 수', unit: '개', get: (x) => x.bodies },
   { id: 'morale', title: '사기', unit: '0~1', get: (x) => x.society[0] },
   { id: 'tech', title: '기술 수준(도약 진행 포함)', unit: 'T', get: (x) => x.tech },
+  { id: 'research', title: '연구 누적', unit: 'RP', log: true, get: (x) => Math.max(1, x.research?.[0] ?? 0) },
 ];
 
 export function buildReport(title: string, runs: RunSummary[], series: MonthSummary[][]): string {
@@ -61,7 +65,7 @@ export function buildReport(title: string, runs: RunSummary[], series: MonthSumm
     .map(
       (r, i) => `<tr><td><span class="sw" style="background:var(--s${Math.min(i, 8)})"></span>${esc(r.label)}</td><td>${esc(r.ending)} (${r.endYear}년)</td>
 <td class="n">${fmt(r.pop.y10 ?? 0)}</td><td class="n">${fmt(r.pop.y50 ?? 0)}</td><td class="n">${fmt(r.pop.y100 ?? 0)}</td><td class="n">${fmt(r.pop.y200 ?? 0)}</td><td class="n">${fmt(r.pop.y400 ?? 0)}</td>
-<td class="n">${fmt(r.peak)} (${r.peakYear}년)</td><td class="n">${fmt(r.energyEnd)}</td><td class="n">${r.bodies}</td><td class="n">${r.bases}</td><td class="n">T${r.tech.toFixed(1)}</td><td class="n">${r.crises}</td><td class="n">${(r.ms / 1000).toFixed(1)}s</td></tr>`,
+<td class="n">${fmt(r.peak)} (${r.peakYear}년)</td><td class="n">${fmt(r.energyEnd)}</td><td class="n">${r.bodies}</td><td class="n">${r.bases}</td><td class="n">T${r.tech.toFixed(1)}${r.leapYears?.length ? ` (도약 ${r.leapYears.join('·')}년)` : ''}</td><td class="n">${r.research ? `${fmt(r.research.end)} (b ${r.research.bonus.toFixed(3)})` : '—'}</td><td class="n">${r.crises}</td><td class="n">${(r.ms / 1000).toFixed(1)}s</td></tr>`,
     )
     .join('\n');
   const evKinds = [...new Set(runs.flatMap((r) => Object.keys(r.events)))].sort();
@@ -101,7 +105,7 @@ details{margin:4px 0} summary{cursor:pointer} ul{margin:4px 0 8px 18px;padding:0
 <div class="legend">${runs.map((r, i) => `<span><span class="sw" style="background:var(--s${Math.min(i, 8)})"></span>${esc(r.label)}</span>`).join('')}${runs.length > 8 ? '<span>(9번째 판부터 회색)</span>' : ''}</div>
 <div class="grid" id="charts"></div>
 <h2>판별 지표</h2>
-<div class="tablewrap"><table><thead><tr><th>판</th><th>결말</th><th>10년</th><th>50년</th><th>100년</th><th>200년</th><th>400년</th><th>최대 인구</th><th>마지막 에너지(kW)</th><th>천체</th><th>거점</th><th>기술</th><th>위기</th><th>계산</th></tr></thead><tbody>${table}</tbody></table></div>
+<div class="tablewrap"><table><thead><tr><th>판</th><th>결말</th><th>10년</th><th>50년</th><th>100년</th><th>200년</th><th>400년</th><th>최대 인구</th><th>마지막 에너지(kW)</th><th>천체</th><th>거점</th><th>기술</th><th>연구(b)</th><th>위기</th><th>계산</th></tr></thead><tbody>${table}</tbody></table></div>
 <h2>사건 종류별 횟수</h2>
 <div class="tablewrap"><table><thead><tr><th>판</th>${evKinds.map((k) => `<th>${esc(k)}</th>`).join('')}</tr></thead><tbody>${evTable}</tbody></table></div>
 <h2>주요 사건(판별)</h2>

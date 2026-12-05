@@ -181,12 +181,20 @@ export interface MonthSummary {
   bodies: number;
   sites: number;
   propellant: number;
+  /** 연구 누적, 이번 달 연구소·AI 산출, 연구 보너스 b */
+  research: [number, number, number, number];
 }
 
 export interface SimState {
   seed: number;
   world: World;
   m: number;
+  /** 긴급 출발 준비 기간(년). 없으면 정상 출발 */
+  emergency?: number;
+  /** 연구 누적값(8-13). 쓰지 않는다 */
+  research: number;
+  /** 이번 달 연구 증감 내역 */
+  researchMonth: { lab: number; ai: number; earth: number; discovery: number; loss: number };
   stock: Record<ResId, number>;
   cap: Record<ResId, number>;
   baseCap: Record<ResId, number>;
@@ -214,7 +222,9 @@ export interface SimState {
   /** 지난달 흐름(자동 운영자·상한 판단용) */
   lastFlow: Record<ResId, { prod: number; use: number }>;
   energy: { prod: number; use: number };
-  laborUse: { human: number; drone: number; android: number; ai: number; idle: number; humanAvail: number; droneAvail: number; androidAvail: number };
+  laborUse: {
+    /** 감독·일을 배정하고 남은 AI 용량 */
+    aiIdle?: number; human: number; drone: number; android: number; ai: number; idle: number; humanAvail: number; droneAvail: number; androidAvail: number };
   transport: { prop: number; short: number };
   shortage: { food: number; goods: number; housing: number; childcare: number };
   events: CodeEvent[];

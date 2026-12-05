@@ -1,7 +1,8 @@
 // 위험 사건(13장)과 지구 링크(15-2). 월마다 시드로 굴린다(용도별 스트림).
 
-import { FAC, FLARE, FLARE_TUNE, LOSS, RES_NAME, type ResId, type Sev } from './data';
+import { FAC, FLARE, FLARE_TUNE, LOSS, RESEARCH, RES_NAME, type ResId, type Sev } from './data';
 import { addMod, capOf, event, fmt, modMul, popSplit } from './model';
+import { addResearch, guardChance, labLoss, totalLabCap } from './research';
 import { between, rng } from './rng';
 import type { Base, SimState, Trace } from './types';
 
@@ -42,8 +43,14 @@ export function removePeople(s: SimState, n: number): number {
 
 function lossAt(s: SimState, r: () => number, base: Base, sev: Sev, opts: { facs?: (t: string) => number; people?: number; machines?: boolean }): string[] {
   const out: string[] = [];
+  // 연구로 대비(8-13): 중대·치명 피해를 확률 b로 없앤다
+  if (sev !== 'minor') {
+    const g = guardChance(s);
+    if (g > 0 && r() < g) return [`연구로 대비해 피해 없음(확률 ${(g * 100).toFixed(0)}%)`];
+  }
   const [f0, f1] = LOSS.facility[sev];
   const frac = between(r, f0, f1);
+  const labs = totalLabCap(s);
   for (const f of Object.values(base.fac)) {
     if (f.type === 'shipreactor') continue;
     const w = opts.facs ? opts.facs(f.type) : r() < 0.5 ? 1 : 0;
@@ -51,6 +58,11 @@ function lossAt(s: SimState, r: () => number, base: Base, sev: Sev, opts: { facs
     const lost = f.cap * frac * w;
     f.cap -= lost;
     if (lost > 0.01) out.push(`${FAC[f.type].name} −${(frac * w * 100).toFixed(0)}%`);
+    // 연구소 피해: 잃은 연구소 비율 × 10%의 연구가 깎인다
+    if (f.type === 'lab') {
+      const v = labLoss(s, lost, labs);
+      if (v >= 1) out.push(`연구 −${fmt(v)}`);
+    }
   }
   if (opts.people && base.residents > 0) {
     const [p0, p1] = LOSS.people[sev];
@@ -222,10 +234,15 @@ export function risksStep(s: SimState): void {
       const med = capOf(s, 'medical') >= pop ? 0.5 : 1;
       const rate = (0.05 + (crowd ? 0.15 : 0)) * med;
       if (r() < P(rate)) {
-        const n = pop * between(r, 0.005, 0.02) * med;
-        const d = removePeople(s, n);
-        addMod(s, { source: 'event', target: { kind: 'morale' }, op: 'add', value: -0.05, duration: { months: 6, startM: m }, label: '전염병' });
-        event(s, 'risk', `전염병 — 사망 ${Math.round(d)}명, 사기 −0.05(6개월)`, { trace: { base: rate, factors: [{ name: '과밀', value: crowd ? '예' : '아니오' }, { name: '미생물 행성', value: microbe ? '예' : '아니오' }, { name: '의료', value: med, how: 'mul' }] } });
+        const g = guardChance(s);
+        if (g > 0 && r() < g) {
+          event(s, 'risk', `전염병 조짐을 연구로 미리 막았다(확률 ${(g * 100).toFixed(0)}%)`);
+        } else {
+          const n = pop * between(r, 0.005, 0.02) * med;
+          const d = removePeople(s, n);
+          addMod(s, { source: 'event', target: { kind: 'morale' }, op: 'add', value: -0.05, duration: { months: 6, startM: m }, label: '전염병' });
+          event(s, 'risk', `전염병 — 사망 ${Math.round(d)}명, 사기 −0.05(6개월)`, { trace: { base: rate, factors: [{ name: '과밀', value: crowd ? '예' : '아니오' }, { name: '미생물 행성', value: microbe ? '예' : '아니오' }, { name: '의료', value: med, how: 'mul' }] } });
+        }
       }
     }
   }
@@ -286,6 +303,13 @@ export function earthStep(s: SimState): void {
         addMod(s, { source: 'earth', target: { kind: 'efficiency' }, op: 'mul', value: v, duration: 'permanent', label: '지구 정기 패킷(범용 누적)' });
       }
     } else if (x < 0.85) {
+      // 드물게 연구 자료가 함께 온다(8-13): 정착지 연구 산출의 1~3년분(최소 500)
+      if (r() < RESEARCH.earthChance) {
+        const monthly = s.researchMonth.lab + s.researchMonth.ai;
+        const v = Math.max(RESEARCH.earthMin, monthly * between(r, RESEARCH.earthMonths[0], RESEARCH.earthMonths[1]));
+        addResearch(s, v, 'earth');
+        event(s, 'earth', `지구의 좋은 소식: 연구 자료 패킷 — 연구 +${fmt(v)}`);
+      }
       addMod(s, { source: 'earth', target: { kind: 'morale' }, op: 'add', value: 0.03, duration: { decayPerYear: 1, startM: s.m }, label: '지구의 좋은 소식' });
       s.society.cohesion = Math.min(1, s.society.cohesion + 0.02);
       s.society.legitimacy = Math.min(1, s.society.legitimacy + 0.02);

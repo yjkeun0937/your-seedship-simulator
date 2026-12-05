@@ -85,6 +85,12 @@ export function allocateLabor(s: SimState): void {
       // 드론이 모자라 사람이 1차 일에 묶이면 드론 공장에 일손이 안 가는 악순환을 끊는다(칩 한도는 wantDrones에 이미 반영)
       if (f.type === 'dronefab' && s.op.wantDrones > 0) pri = Math.min(pri, 1.2);
       if (f.type === 'androidfab' && s.op.wantAndroids <= 0) need = 0;
+      // 연구소: 3차 중에서도 맨 끝. 위기 때는 가장 먼저 사람과 투입을 뺀다(칩 압박 때는 절반)
+      if (d.research) {
+        pri = 4.5;
+        if (s.op.crisis) need = 0;
+        else if (chip.tight) need *= 0.5;
+      }
       // 버팀 예외: 만드는 물건의 비축이 6개월분 아래면 순위를 올린다
       for (const [r] of Object.entries(d.outputs ?? {})) {
         const use = s.lastFlow[r as ResId].use;
@@ -160,6 +166,10 @@ export function allocateLabor(s: SimState): void {
       rem -= useAi(rem);
       rem -= useA(rem, 4);
       rem -= useH(rem);
+    } else if (j.f.type === 'lab' && s.society.axes.ai > 0.6) {
+      // 인간 ↔ AI 성향이 AI 쪽이면 연구소에 안드로이드를 먼저 둔다
+      rem -= useA(rem, 2);
+      rem -= useH(rem);
     } else {
       rem -= useH(rem);
       rem -= useA(rem, j.care ? 2 : 4);
@@ -177,6 +187,7 @@ export function allocateLabor(s: SimState): void {
   for (const b of s.bases) for (const f of Object.values(b.fac)) if (f.commission) f.active = Math.min(f.active, f.commission >= 3 ? 0.5 : f.commission === 2 ? 0.75 : 1);
   const aiLeft = Object.values(pool.ai).reduce((a, b) => a + b, 0);
   s.laborUse = {
+    aiIdle: aiLeft,
     human: startH - pool.h, drone: startD - pool.d, android: startA - pool.a, ai: aiStart - aiLeft,
     idle: startH > 0 ? pool.h / startH : 0, humanAvail: pool.h, droneAvail: pool.d, androidAvail: pool.a,
   };
@@ -185,6 +196,7 @@ export function allocateLabor(s: SimState): void {
 // ---------------------------------------------------------------- 에너지
 
 const SHUT_ORDER: string[][] = [
+  ['science'],
   ['transport', 'obs', 'terra', 'industry', 'resource'],
   ['care'],
   ['bio'],
@@ -232,6 +244,8 @@ export function energyStep(s: SimState, net: Net): void {
       const d = FAC[f.type];
       if (!d.energy) continue;
       const eff = facEff(s, base, f.type);
+      // 대기 전력(연구소): 쉬는 몫도 쓴다. 끌 수 없는 몫이라 고정 수요에 넣는다
+      if (d.standby) fixed += d.standby * f.cap * (1 - f.active);
       let dem = (d.energy * f.cap * f.active) / eff;
       if (f.type === 'greenhouse' && solarFactor(s, base, { ...d, solar: 'surface' }) < 0.5) dem += 100 * f.cap * f.active;
       const g = (groups[d.cat] ??= { fs: [], demand: 0 });
@@ -285,7 +299,9 @@ export function upkeepStep(s: SimState, net: Net): void {
     for (const f of Object.values(base.fac)) {
       const u = upkeepOf(FAC[f.type], base);
       const i = UPKEEP_FIRST.indexOf(f.type);
-      items.push({ b: base, f, a: u.alloy * f.cap * f.active * ctl, c: u.chip * f.cap * f.active * ctl, pri: i < 0 ? 100 : i });
+      // 쉬는 몫은 유지비가 없다(10-3). 연구소처럼 upkeepIdle인 시설은 쉬어도 낸다
+      const act = FAC[f.type].upkeepIdle ? 1 : f.active;
+      items.push({ b: base, f, a: u.alloy * f.cap * act * ctl, c: u.chip * f.cap * act * ctl, pri: FAC[f.type].research ? 200 : i < 0 ? 100 : i });
     }
   }
   items.sort((x, y) => x.pri - y.pri);
@@ -389,6 +405,11 @@ export function productionStep(s: SimState, net: Net): void {
         const n = d.androids * f.cap * run * eff;
         s.androids += n;
         s.op.wantAndroids = Math.max(0, s.op.wantAndroids - n);
+      }
+      if (d.research) {
+        const v = d.research * f.cap * run * eff;
+        s.research += v;
+        s.researchMonth.lab += v;
       }
       f.active = run;
     }

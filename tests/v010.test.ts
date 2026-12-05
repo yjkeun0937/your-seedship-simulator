@@ -47,6 +47,7 @@ describe('세계 구성(12장)', () => {
 describe('효율·기술 등급·모디파이어(8-10, 8-11, 15-1)', () => {
   it('설비 효율은 시대값, 한 단계 높은 시설은 0.7배, 도약 진행에 따라 선형으로 오른다', () => {
     const s = initState({ seed: 1, year: 2050, system: 'keiron' });
+    s.research = 0; // 연구 보너스 없이 본다
     const ship = s.bases[0];
     expect(facEff(s, ship, 'housing')).toBeCloseTo(1.0);
     expect(tierCoef(s, 2)).toBeCloseTo(0.7);

@@ -51,7 +51,7 @@ export const UPKEEP_RATE = 0.003;
 
 // ---------------------------------------------------------------- 시설(8장)
 
-export type FacCat = 'energy' | 'resource' | 'industry' | 'bio' | 'terra' | 'life' | 'care' | 'obs' | 'transport';
+export type FacCat = 'energy' | 'resource' | 'industry' | 'bio' | 'terra' | 'life' | 'care' | 'obs' | 'transport' | 'science';
 export type Where = 'surface' | 'greenhouse' | 'space' | 'any' | 'star' | 'atmo' | 'open' | 'ship';
 
 export interface FacDef {
@@ -92,6 +92,16 @@ export interface FacDef {
   wombs?: number;
   /** 자동 운영자가 v0.10에서 짓지 않는 시설 */
   manual?: boolean;
+  /** 건설비에 더하는 다른 파생 자원(용량 1, E2, 기반 광물 환경 배율) */
+  costExtra?: Res;
+  /** 유지보수율(월). 없으면 UPKEEP_RATE */
+  upkeepRate?: number;
+  /** 쉬는 몫도 유지보수를 낸다 */
+  upkeepIdle?: boolean;
+  /** 쉬어도 쓰는 대기 전력(용량 1) */
+  standby?: number;
+  /** 연구 산출/월(용량 1) */
+  research?: number;
 }
 
 const F = (d: Omit<FacDef, 'space'> & { space?: number }): FacDef => ({ space: 100, ...d });
@@ -141,6 +151,8 @@ export const FAC: Record<string, FacDef> = Object.fromEntries(
     F({ id: 'childcare', name: '보육 시설', cat: 'care', tier: 1, cost: [60, 20, 50], months: 2, labor: 3, job: 3, care: true, energy: 30, inputs: { goods: 300 }, childcare: 20, where: 'any' }),
     F({ id: 'education', name: '교육·훈련 시설', cat: 'care', tier: 1, cost: [60, 30, 200], months: 3, labor: 3, job: 3, care: true, energy: 60, inputs: { goods: 100 }, where: 'any', manual: true }),
     // 8-8 관측·통신
+    // 8-13 연구(연구-체계 초안, 2026-12-05 결정)
+    F({ id: 'lab', name: '연구소', cat: 'science', tier: 1, cost: [100, 150, 600], costExtra: { goods: 500 }, months: 8, labor: 6, job: 3, care: true, energy: 800, standby: 200, inputs: { chip: 20, goods: 200, alloy: 10 }, research: 10, upkeepRate: 0.01, upkeepIdle: true, where: 'any' }),
     F({ id: 'observatory', name: '탐지 관측소', cat: 'obs', tier: 1, cost: [0, 100, 300], months: 4, labor: 2, job: 2, energy: 200, where: 'any' }),
     F({ id: 'defense', name: '행성 방어', cat: 'obs', tier: 2, cost: [0, 800, 500], months: 12, labor: 4, job: 2, energy: 500, where: 'space' }),
     F({ id: 'earthcomm', name: '지구 통신소', cat: 'obs', tier: 1, cost: [100, 200, 400], months: 8, labor: 2, job: 2, energy: 3000, where: 'surface' }),
@@ -161,6 +173,7 @@ export const CHAIN_ORDER: string[] = [
   'dronefab', 'androidfab', 'compute', 'plasma',
   'housing', 'amenity', 'medical', 'childcare', 'education', 'observatory', 'defense', 'earthcomm',
   'shipyard', 'massdriver', 'elevator', 'radiator', 'control', 'atmoplant', 'ecoseed', 'mirror', 'womb',
+  'lab',
 ];
 
 // ---------------------------------------------------------------- 거점(6-2)
@@ -259,6 +272,43 @@ export const LEAP = {
  * 에너지는 시작 때 발전량의 LEAP_ENERGY_SHARE를 매달 쓴다. 값은 시작 때 정해 끝까지 고정한다.
  */
 export const LEAP_SHARE = 0.3;
+
+/**
+ * 연구(통합 기획서 8-13, 2026-12-05 결정). 시뮬레이션 테스트로 맞출 값을 한곳에 모았다.
+ * 연구는 쓰지 않는 누적값이다. 도약 조건, 연구 보너스 b, 사업 착수 기준에 쓴다.
+ */
+export const RESEARCH = {
+  /** 도약 조건: 이 등급으로 오르려면 연구가 이 값 이상 */
+  threshold: { 2: 20000, 3: 200000 } as Record<2 | 3, number>,
+  /** 시대 시작값(지구에서 가져온 지식) */
+  start: { 2050: 5000, 2070: 20000, 2090: 200000 } as Record<EraYear, number>,
+  /** 긴급 출발 준비 기간(년)별 시작값 보존율 */
+  emergencyKeep: { 1: 0.5, 2: 0.75, 3: 0.9, 5: 0.95 } as Record<number, number>,
+  /** 보너스 b = bonusK × log2(1 + R / bonusRef) */
+  bonusK: 0.02,
+  bonusRef: 20000,
+  /** b의 효과: 기대 수명 + lifeYears × b년, 피해 무효화 확률 = guardMul × b(상한 guardMax) */
+  lifeYears: 70,
+  guardMul: 1,
+  guardMax: 0.5,
+  /** 연구 인원 목표(성인 비율): 다음 기준 전 / 기준 넘음·T3. 보존↔확장 성향으로 0.75~1.25배 */
+  staffShare: { below: 0.04, above: 0.02 },
+  /** 쓰고 남은 AI 용량 1당 연구/월(× 시대 e) */
+  aiPerUnit: 0.1,
+  /** 연구소를 잃은 비율 × 이 값만큼 연구가 깎인다 */
+  labLoss: 0.1,
+  /** 지구 간소화 패킷이 연구 기준을 낮출 수 있는 하한 배율(비용·기간 배율 하한 0.3과 따로) */
+  packetFloor: 0.7,
+  /** 연구 기준이 있는 사업 */
+  gates: { atmoplant: 500000, seedship: 50000, seedshipEmergency: 100000 },
+  /** 지구 좋은 소식 중 연구 자료 확률, 크기(이번 달 연구 산출의 몇 개월분, 최소 earthMin) */
+  earthChance: 0.15,
+  earthMonths: [12, 36] as [number, number],
+  earthMin: 500,
+  /** 탐사 완료 연구(× 시대 e)와 발견별 추가 */
+  discoveryBase: [20, 60] as [number, number],
+  discoveryFind: { deposit: 100, ice: 50, lava: 100, tectonic: 50, life: 1000 },
+};
 export const LEAP_ENERGY_SHARE = 0.15;
 export const EXPLORE_TIER_MULT = [1.0, 0.8, 0.6];
 
