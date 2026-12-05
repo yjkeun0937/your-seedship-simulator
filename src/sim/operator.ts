@@ -1,9 +1,9 @@
 // 자동 운영자(10장): 규칙(해동·출생·재배치·관리력) + 유틸리티 점수(건설·탐사·도약).
 // 모든 결정은 이유와 추적(trace)을 남긴다(14-3).
 
-import { BASES, ENV, FAC, FLARE, RESEARCH, RES_IDS, RES_MASS, type BaseKind, type FacDef, type ResId } from './data';
+import { BASES, ENV, FAC, FLARE, PARTS, RESEARCH, RES_IDS, RES_MASS, type BaseKind, type FacDef, type ResId } from './data';
 import {
-  bodySpaceUsed, buildCost, capOf, chipPressure, event, extractCoef, facEff, facName, fmt, gestating, gravityOf, popSplit, resZero, solarFactor,
+  bodySpaceUsed, buildCost, splitElec, capOf, chipPressure, event, extractCoef, facEff, facName, fmt, gestating, gravityOf, popSplit, resZero, solarFactor,
   researchNeed, spaceFree, thawingCount, upkeepOf,
 } from './model';
 import { leapMul, leapPlan, startLeap, startThaw, startWombs } from './people';
@@ -28,6 +28,7 @@ const PRODUCERS: Record<Need, string[]> = {
   fuel: ['fuelplant'],
   ffuel: ['ffuelplant', 'he3col'],
   goods: ['goodsplant'],
+  parts: ['partsfab'],
   chip: ['chipfab'],
   energy: ['solar', 'spacesolar', 'fission', 'fusion', 'swarm'],
   housing: ['housing'],
@@ -41,7 +42,7 @@ const PRODUCERS: Record<Need, string[]> = {
 };
 
 const CAT_OF: Record<Need, keyof SimState['policy']> = {
-  food: 'welfare', goods: 'derived', housing: 'welfare', childcare: 'welfare', medical: 'welfare',
+  food: 'welfare', goods: 'derived', parts: 'derived', housing: 'welfare', childcare: 'welfare', medical: 'welfare',
   vol: 'basic', n2: 'basic', base: 'basic', rare: 'basic', fis: 'basic',
   alloy: 'derived', prop: 'derived', fuel: 'derived', ffuel: 'derived', chip: 'derived',
   energy: 'energy', drones: 'derived', androids: 'derived', observatory: 'project', habitat: 'project', wombs: 'welfare',
@@ -58,7 +59,7 @@ interface Balance {
   energyPending: number;
   surfaceEnergy: Record<string, number>;
   /** 도약 준비: 연구 조건을 채웠으면 도약 월 비용을 수요에 미리 넣어 생산을 늘린다(시작 조건은 이 몫을 빼고 본다) */
-  prep: { alloy: number; chip: number; energy: number };
+  prep: { alloy: number; chip: number; parts: number; energy: number };
 }
 
 export function balance(s: SimState): Balance {
@@ -118,9 +119,11 @@ export function balance(s: SimState): Balance {
     const uk = upkeepOf(FAC[f.type], b);
     demand.alloy += uk.alloy * f.cap;
     demand.chip += uk.chip * f.cap;
+    demand.parts += uk.parts * f.cap;
   }
   demand.base += s.drones * 0.05 + s.androids * 0.2;
-  demand.chip += s.drones * 0.5 + s.androids * 3;
+  demand.chip += s.drones * PARTS.droneChip + s.androids * 3;
+  demand.parts += s.drones * PARTS.droneParts;
   // 사람
   const sp = popSplit(s);
   const t = thawingCount(s);
@@ -130,15 +133,18 @@ export function balance(s: SimState): Balance {
   if (s.tech.leap) {
     demand.alloy += s.tech.leap.cost.alloy;
     demand.chip += s.tech.leap.cost.chip;
+    demand.parts += s.tech.leap.cost.parts ?? 0;
   }
-  const prep = { alloy: 0, chip: 0, energy: 0 };
+  const prep = { alloy: 0, chip: 0, parts: 0, energy: 0 };
   if (s.tech.level < 3 && !s.tech.leap && s.research >= researchNeed(s, Math.max(RESEARCH.packetFloor, leapMul(s)))) {
     const L = leapPlan(s);
     prep.alloy = L.cost.alloy;
     prep.chip = L.cost.chip;
+    prep.parts = L.cost.parts;
     prep.energy = L.energy;
     demand.alloy += prep.alloy;
     demand.chip += prep.chip;
+    demand.parts += prep.parts;
     energyDemand += prep.energy;
   }
   return { demand, supply, energyDemand, energySupply, energyPending, surfaceEnergy, prep };
@@ -271,7 +277,7 @@ function demandCenters(s: SimState): Partial<Record<ResId, Place>> {
 // ---------------------------------------------------------------- 점수
 
 /** 운영 비용 환산값: 상시 에너지 1 = 태양광 설비 약 0.2, 자원 1단위의 재료 가치 */
-const RES_VALUE: Record<ResId, number> = { base: 0.05, vol: 0.05, rare: 0.5, fis: 1, n2: 0.1, alloy: 0.5, prop: 0.2, fuel: 2, ffuel: 5, goods: 0.005, chip: 0.2, food: 0.005 };
+const RES_VALUE: Record<ResId, number> = { base: 0.05, vol: 0.05, rare: 0.5, fis: 1, n2: 0.1, alloy: 0.5, prop: 0.2, fuel: 2, ffuel: 5, goods: 0.005, parts: 0.06, chip: 0.2, food: 0.005 };
 
 interface Cand {
   need: Need;
@@ -350,7 +356,9 @@ function scoreCand(s: SimState, need: Need, fac: string, l: Loc2, gap: number, b
   if (outPer <= 0) return undefined;
   // 비용
   const em = ENV[l.env];
-  let cost = def.cost[0] * em.base * price(s, 'base', def.cost[0]) + def.cost[1] * em.alloy * price(s, 'alloy', def.cost[1]) + (def.cost[2] / 10) * em.chip * price(s, 'chip', def.cost[2]);
+  // 점수용 건설비: 부품은 1/20, 첨단은 1/10로 친다(부품 분리 전과 일반 시설의 값이 같다)
+  const el = splitElec(def.cost[2], def.adv, l.env);
+  let cost = def.cost[0] * em.base * price(s, 'base', def.cost[0]) + def.cost[1] * em.alloy * price(s, 'alloy', def.cost[1]) + (el.parts / 20) * price(s, 'parts', el.parts) + (el.chip / 10) * price(s, 'chip', el.chip);
   if (s.kits[fac] > 0) {
     cost *= 0.1;
     factors.push({ name: '꾸러미', value: s.kits[fac] });
@@ -375,7 +383,8 @@ function scoreCand(s: SimState, need: Need, fac: string, l: Loc2, gap: number, b
   if (!l.base && l.kind) {
     const bd = BASES[l.kind];
     const kitOk = s.kitBases.includes(l.kind) || (l.loc === 'surface' && l.body === s.world.home && s.kitBases.some((k) => k === 'settlement' || k === 'outpost'));
-    baseCost = (bd.cost[0] * em.base + bd.cost[1] * em.alloy + (bd.cost[2] / 10) * em.chip) * (kitOk ? 0.1 : 1);
+    const bel = splitElec(bd.cost[2], false, l.env);
+    baseCost = (bd.cost[0] * em.base + bd.cost[1] * em.alloy + bel.parts / 20 + bel.chip / 10) * (kitOk ? 0.1 : 1);
     const crewDv = (s.world.systems[sys]?.dvHub ?? 0) + (body?.dv[1] ?? 0);
     baseCost += 20 * crewDv;
     factors.push({ name: `새 ${bd.name}`, value: fmt(baseCost) });
@@ -544,10 +553,12 @@ export function operate(s: SimState): void {
   }
   for (const st of s.sites) if (st.phase === 'build' && st.laborGot < 1) firstShort += st.labor * (1 - st.laborGot);
   const supCap = (Object.values(s.aiBase).reduce((a, b) => a + b, 0) + capOf(s, 'medical') * 0 + sp.adults * 0.3) * s.world.era.droneSpan;
-  // 기계의 첨단 부품 유지비는 칩 생산(또는 비축)의 60%까지만 쓴다
-  const otherChip = bal.demand.chip - s.drones * 0.5 - s.androids * 3;
+  // 기계의 첨단 부품·부품 유지비는 각 생산(또는 비축)의 60%까지만 쓴다(부품 분리 뒤 드론은 주로 부품을 쓴다)
+  const otherChip = bal.demand.chip - s.drones * PARTS.droneChip - s.androids * 3;
   const chipForMachines = Math.max(bal.supply.chip * OP.machineChipShare, s.stock.chip / 120) - Math.max(0, otherChip - bal.supply.chip * (1 - OP.machineChipShare));
-  const chipCapDrones = Math.max(0, chipForMachines - s.androids * 3) / 0.5;
+  const otherParts = bal.demand.parts - s.drones * PARTS.droneParts;
+  const partsForMachines = Math.max(bal.supply.parts * OP.machineChipShare, s.stock.parts / 120) - Math.max(0, otherParts - bal.supply.parts * (1 - OP.machineChipShare));
+  const chipCapDrones = Math.min(Math.max(0, chipForMachines - s.androids * 3) / PARTS.droneChip, Math.max(0, partsForMachines) / PARTS.droneParts);
   const chipOk = s.drones < chipCapDrones;
   if (firstShort > 0 && chipOk && s.drones < supCap) s.op.wantDrones = Math.min(firstShort / 4 + 5, supCap - s.drones, chipCapDrones - s.drones);
   else if (s.op.wantDrones > 0 && !chipOk) s.op.wantDrones = 0;
@@ -569,8 +580,8 @@ export function operate(s: SimState): void {
     const months = s.stock[r] / dem;
     let urg = months < 3 ? 3 : months < 12 ? 2 : months < 36 ? 1 : 0.3;
     // 사슬의 핵심 자원(연료·칩·합금)은 공급이 수요보다 적으면 더 일찍 서두른다
-    if (['fuel', 'ffuel', 'chip', 'alloy'].includes(r) && sup < dem) urg = Math.max(urg, months < 24 ? 3 : months < 60 ? 2 : 1);
-    if ((r === 'chip' || r === 'alloy') && s.op.upkeepShort > 0) urg = 3;
+    if (['fuel', 'ffuel', 'chip', 'parts', 'alloy'].includes(r) && sup < dem) urg = Math.max(urg, months < 24 ? 3 : months < 60 ? 2 : 1);
+    if ((r === 'chip' || r === 'parts' || r === 'alloy') && s.op.upkeepShort > 0) urg = 3;
     if (r === 'food' && s.shortage.food > 0.02) urg = 3;
     pushNeed(r, gap, urg, `수요 ${fmt(dem)}/월, 공급 ${fmt(sup)}/월, 비축 ${months.toFixed(1)}개월`);
   }
@@ -633,27 +644,28 @@ export function operate(s: SimState): void {
       ],
       final: best.score,
     };
-    const env = ENV[best.l.env];
-    const per = { base: def.cost[0] * env.base, alloy: def.cost[1] * env.alloy, chip: def.cost[2] * env.chip };
+    const pc = buildCost(def, { env: best.l.env });
+    const per = { base: pc.base ?? 0, alloy: pc.alloy ?? 0, parts: pc.parts ?? 0, chip: pc.chip ?? 0 };
     const freeNow = (r: ResId) => s.stock[r] - outstanding[r] - 3 * Math.max(0, s.lastFlow[r].use - s.lastFlow[r].prod);
     // 한 번에 다 살 수 없으면 살 수 있는 만큼만(최소 1)
     let nAff = best.n;
-    for (const r of ['base', 'alloy', 'chip'] as const) if (per[r] > 0) nAff = Math.min(nAff, Math.floor(Math.max(0, freeNow(r) * 0.6) / per[r]));
+    for (const r of ['base', 'alloy', 'parts', 'chip'] as const) if (per[r] > 0) nAff = Math.min(nAff, Math.floor(Math.max(0, freeNow(r) * 0.6) / per[r]));
     if (nAff < best.n) {
-      for (const r of ['base', 'alloy', 'chip'] as const) {
+      for (const r of ['base', 'alloy', 'parts', 'chip'] as const) {
         const short = per[r] * best.n - Math.max(0, freeNow(r));
         if (short > 0) s.op.blocked[r] = Math.max(s.op.blocked[r] ?? 0, short);
       }
       if (nAff >= 1 && best.l.base) best = { ...best, n: nAff };
     }
-    const need = { base: per.base * best.n, alloy: per.alloy * best.n, chip: per.chip * best.n };
+    const need = { base: per.base * best.n, alloy: per.alloy * best.n, parts: per.parts * best.n, chip: per.chip * best.n };
     if (!best.l.base && best.l.kind) {
       const kitOk = kitBaseOk(best.l.kind, best.l.loc, best.l.body);
       if (!kitOk) {
-        const bd = BASES[best.l.kind];
-        need.base += bd.cost[0] * env.base;
-        need.alloy += bd.cost[1] * env.alloy;
-        need.chip += bd.cost[2] * env.chip;
+        const bc = buildCost(BASES[best.l.kind], { env: best.l.env });
+        need.base += bc.base ?? 0;
+        need.alloy += bc.alloy ?? 0;
+        need.parts += bc.parts ?? 0;
+        need.chip += bc.chip ?? 0;
       }
     }
     const kit = (s.kits[best.fac] ?? 0) > 0;
@@ -862,22 +874,24 @@ export function operate(s: SimState): void {
     const surA = bal.supply.alloy - (bal.demand.alloy - bal.prep.alloy);
     const surC = bal.supply.chip - (bal.demand.chip - bal.prep.chip);
     const surE = bal.energySupply - (bal.energyDemand - bal.prep.energy);
+    const surP = bal.supply.parts - (bal.demand.parts - bal.prep.parts);
     const okAlloy = surA >= L.cost.alloy * 1.5;
     const okChip = surC >= L.cost.chip * 1.5;
+    const okParts = surP >= L.cost.parts * 1.5;
     const okE = surE >= L.energy * 1.5;
-    s.op.surplusMonths.alloy = okAlloy && okChip && okE ? (s.op.surplusMonths.alloy ?? 0) + 1 : 0;
+    s.op.surplusMonths.alloy = okAlloy && okChip && okParts && okE ? (s.op.surplusMonths.alloy ?? 0) + 1 : 0;
     // 연구 조건(8-13): 연구가 기준(간소화 패킷 배율 적용) 이상이어야 한다. 도약에 쓰지 않는다
     const needR = researchNeed(s, Math.max(RESEARCH.packetFloor, L.mul));
     const okR = s.research >= needR;
-    const okRes = (s.op.surplusMonths.alloy ?? 0) >= 12 && s.stock.alloy >= L.cost.alloy * 6 && s.stock.chip >= L.cost.chip * 6;
+    const okRes = (s.op.surplusMonths.alloy ?? 0) >= 12 && s.stock.alloy >= L.cost.alloy * 6 && s.stock.chip >= L.cost.chip * 6 && s.stock.parts >= L.cost.parts * 6;
     if (okRes && !okR && s.m % 12 === 0) {
       s.decisions.push({ m: s.m, what: `기술 도약 대기 T${s.tech.level}→T${s.tech.level + 1}`, why: `자원 조건은 충족, 연구 ${fmt(s.research)} / 기준 ${fmt(needR)}` });
     }
     if (okRes && okR) {
-      const why = `연구 ${fmt(s.research)} ≥ ${fmt(needR)}, 잉여 12개월(합금 ${fmt(surA)} ≥ ${fmt(L.cost.alloy)}×1.5, 첨단 ${fmt(surC)} ≥ ${fmt(L.cost.chip)}×1.5, 에너지 ${fmt(surE)} ≥ ${fmt(L.energy)}×1.5), 비축 6개월분`;
-      const what = `기술 도약 시작 T${s.tech.level}→T${s.tech.level + 1}(${L.months}개월, 월 합금 ${fmt(L.cost.alloy)}·첨단 ${fmt(L.cost.chip)}·에너지 ${fmt(L.energy)})`;
+      const why = `연구 ${fmt(s.research)} ≥ ${fmt(needR)}, 잉여 12개월(합금 ${fmt(surA)} ≥ ${fmt(L.cost.alloy)}×1.5, 부품 ${fmt(surP)} ≥ ${fmt(L.cost.parts)}×1.5, 첨단 ${fmt(surC)} ≥ ${fmt(L.cost.chip)}×1.5, 에너지 ${fmt(surE)} ≥ ${fmt(L.energy)}×1.5), 비축 6개월분`;
+      const what = `기술 도약 시작 T${s.tech.level}→T${s.tech.level + 1}(${L.months}개월, 월 합금 ${fmt(L.cost.alloy)}·부품 ${fmt(L.cost.parts)}·첨단 ${fmt(L.cost.chip)}·에너지 ${fmt(L.energy)})`;
       startLeap(s, why);
-      s.decisions.push({ m: s.m, what, why, trace: { factors: [{ name: '시설·거점 건설비(합금/첨단)', value: `${fmt(L.value.alloy)} / ${fmt(L.value.chip)}` }, { name: '기간', value: `${L.months}개월` }] } });
+      s.decisions.push({ m: s.m, what, why, trace: { factors: [{ name: '시설·거점 건설비(합금/부품/첨단)', value: `${fmt(L.value.alloy)} / ${fmt(L.value.parts)} / ${fmt(L.value.chip)}` }, { name: '기간', value: `${L.months}개월` }] } });
     }
   }
   if (s.decisions.length > 4000) s.decisions.splice(0, s.decisions.length - 4000);

@@ -216,7 +216,7 @@ export interface SimState {
   tech: {
     level: 1 | 2 | 3;
     /** cost·energy는 시작 때 정해 고정한 월 비용 */
-    leap?: { to: 2 | 3; startM: number; months: number; progress: number; cost: { alloy: number; chip: number }; energy: number };
+    leap?: { to: 2 | 3; startM: number; months: number; progress: number; cost: { alloy: number; parts?: number; chip: number }; energy: number };
   };
   modifiers: Modifier[];
   explored: Record<string, boolean>;

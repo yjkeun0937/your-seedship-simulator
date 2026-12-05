@@ -1,6 +1,6 @@
 // 한 달의 경제: 관리력 배치(10-3), 에너지와 저장(4-4), 유지보수(7-1), 생산(8장), 사람의 소비(11-7), 수송(7-2), 비축 상한(4-6).
 
-import { BASES, CHAIN_ORDER, FAC, RES_IDS, RES_MASS, type ResId } from './data';
+import { BASES, CHAIN_ORDER, FAC, PARTS, RES_IDS, RES_MASS, type ResId } from './data';
 import {
   aiCap, capOf, chipPressure, event, extractCoef, facEff, gestating, locKey, modMul, popSplit, resZero, solarFactor, systemOf, thawingCount, upkeepOf,
 } from './model';
@@ -97,7 +97,7 @@ export function allocateLabor(s: SimState): void {
         const use = s.lastFlow[r as ResId].use;
         if (use > 0 && s.stock[r as ResId] < use * 6) pri = Math.min(pri, 1.2);
         // 칩 압박 중 칩 공장은 1차 일자리보다 먼저 사람을 받는다. 비축이 0이면 지난달 소비도 0이라 위 조건이 안 걸리므로 따로 본다
-        if (r === 'chip' && chip.tight) pri = Math.min(pri, 1.2);
+        if ((r === 'chip' && chip.chipTight) || (r === 'parts' && chip.partsTight)) pri = Math.min(pri, 1.2);
         if (s.stock[r as ResId] >= s.cap[r as ResId] * 0.98) need *= Math.min(1, use / Math.max(1, s.lastFlow[r as ResId].prod));
       }
       jobs.push({ base, f, need, job: d.job, care: !!d.care, pri, sys });
@@ -290,11 +290,11 @@ export function energyStep(s: SimState, net: Net): void {
 // ---------------------------------------------------------------- 유지보수
 
 /** 유지보수 우선순위: 사슬 아래·생존 시설이 먼저 자재를 받는다 */
-const UPKEEP_FIRST = ['n2col', 'icemine', 'mine', 'raremine', 'chipfab', 'smelter', 'housing', 'greenhouse', 'hydro', 'openfarm', 'shipreactor', 'solar', 'spacesolar', 'fission', 'fusion', 'swarm', 'childcare', 'medical', 'fuelplant', 'fismine', 'ffuelplant', 'he3col'];
+const UPKEEP_FIRST = ['n2col', 'icemine', 'mine', 'raremine', 'partsfab', 'chipfab', 'smelter', 'housing', 'greenhouse', 'hydro', 'openfarm', 'shipreactor', 'solar', 'spacesolar', 'fission', 'fusion', 'swarm', 'childcare', 'medical', 'fuelplant', 'fismine', 'ffuelplant', 'he3col'];
 
 export function upkeepStep(s: SimState, net: Net): void {
   const control = new Set(s.bases.filter((b) => b.fac.control).map((b) => systemOf(s, b)));
-  const items: { b: Base; f: Facility; a: number; c: number; pri: number }[] = [];
+  const items: { b: Base; f: Facility; a: number; p: number; c: number; pri: number }[] = [];
   for (const base of s.bases) {
     // 궤도 관제 센터(8-12)와 용암 동굴(탐사 발견) 같은 유지보수 모디파이어
     const ctl = ((base.env === 'E6' || base.env === 'E7') && control.has(systemOf(s, base)) ? 0.8 : 1) * modMul(s, 'upkeep', base.body);
@@ -303,12 +303,13 @@ export function upkeepStep(s: SimState, net: Net): void {
       const i = UPKEEP_FIRST.indexOf(f.type);
       // 쉬는 몫은 유지비가 없다(10-3). 연구소처럼 upkeepIdle인 시설은 쉬어도 낸다
       const act = FAC[f.type].upkeepIdle ? 1 : f.active;
-      items.push({ b: base, f, a: u.alloy * f.cap * act * ctl, c: u.chip * f.cap * act * ctl, pri: FAC[f.type].research ? 200 : i < 0 ? 100 : i });
+      items.push({ b: base, f, a: u.alloy * f.cap * act * ctl, p: u.parts * f.cap * act * ctl, c: u.chip * f.cap * act * ctl, pri: FAC[f.type].research ? 200 : i < 0 ? 100 : i });
     }
   }
   items.sort((x, y) => x.pri - y.pri);
   let alloy = s.stock.alloy;
   let chip = s.stock.chip;
+  let parts = s.stock.parts;
   let shortN = 0;
   let worst = 1;
   // 일하지 않는 기계는 보관 상태라 유지비가 20%만 든다
@@ -317,16 +318,20 @@ export function upkeepStep(s: SimState, net: Net): void {
   const workA = Math.min(s.androids, s.laborUse.android + s.sites.reduce((a, x) => a + x.crew.a, 0));
   const effD = workD + (s.drones - workD) * 0.2;
   const effA = workA + (s.androids - workA) * 0.2;
-  const machineChip = effD * 0.5 + effA * 3;
+  const machineChip = effD * PARTS.droneChip + effA * 3;
+  const machineParts = effD * PARTS.droneParts;
   const machineBase = effD * 0.05 + effA * 0.2;
   let machinesDone = false;
   const doMachines = () => {
     machinesDone = true;
     const cr = machineChip > 0 ? Math.min(1, chip / machineChip) : 1;
+    const pr = machineParts > 0 ? Math.min(1, parts / machineParts) : 1;
     const br = machineBase > 0 ? Math.min(1, s.stock.base / machineBase) : 1;
-    const r = Math.min(cr, br);
+    const r = Math.min(cr, pr, br);
     chip -= machineChip * r;
+    parts -= machineParts * r;
     take(s, net, s.bases[0]?.id ?? 'ship', 'chip', machineChip * r);
+    take(s, net, s.bases[0]?.id ?? 'ship', 'parts', machineParts * r);
     take(s, net, s.bases[0]?.id ?? 'ship', 'base', machineBase * r);
     if (r < 1) s.op.droneIdle = Math.min(0.9, 1 - r);
     else s.op.droneIdle = Math.max(0, s.op.droneIdle - 0.2);
@@ -335,11 +340,14 @@ export function upkeepStep(s: SimState, net: Net): void {
     if (!machinesDone && it.pri >= 100) doMachines();
     const ga = Math.min(it.a, alloy);
     const gc = Math.min(it.c, chip);
+    const gp = Math.min(it.p, parts);
     alloy -= ga;
     chip -= gc;
+    parts -= gp;
     take(s, net, it.b.id, 'alloy', ga);
     take(s, net, it.b.id, 'chip', gc);
-    const r = Math.min(it.a > 0 ? ga / it.a : 1, it.c > 0 ? gc / it.c : 1);
+    take(s, net, it.b.id, 'parts', gp);
+    const r = Math.min(it.a > 0 ? ga / it.a : 1, it.c > 0 ? gc / it.c : 1, it.p > 0 ? gp / it.p : 1);
     if (r < 0.999) {
       it.f.active *= 0.5 + 0.5 * r;
       it.f.limit = 'upkeep';

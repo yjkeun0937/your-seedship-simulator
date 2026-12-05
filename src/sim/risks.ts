@@ -182,9 +182,12 @@ export function risksStep(s: SimState): void {
         });
         if (res.length) out.push(`${base.name}(${SEV_NAME[sev]}): ${res.join(', ')}`);
       }
-      const repair = Math.min(s.stock.chip, 20 * exposed.length);
+      // 수리: 거점마다 부품 20 + 첨단 10(우주의 방사선 손상 전자 부품)
+      const repair = Math.min(s.stock.chip, 10 * exposed.length);
+      const repairP = Math.min(s.stock.parts, 20 * exposed.length);
       s.stock.chip -= repair;
-      if (exposed.length) event(s, 'risk', `강한 항성 플레어 — ${out.join(' / ') || '노출 거점 경미 피해'}. 수리에 첨단 부품 ${fmt(repair)}`, { trace: tr });
+      s.stock.parts -= repairP;
+      if (exposed.length) event(s, 'risk', `강한 항성 플레어 — ${out.join(' / ') || '노출 거점 경미 피해'}. 수리에 부품 ${fmt(repairP)}·첨단 부품 ${fmt(repair)}`, { trace: tr });
       else event(s, 'risk', '강한 항성 플레어. 대기 아래 거점은 통신 장애만 겪었다', { trace: tr });
     }
   }
@@ -267,7 +270,7 @@ export function risksStep(s: SimState): void {
 
 // ---------------------------------------------------------------- 지구 링크(15-2)
 
-const TECH_TARGETS = ['mine', 'smelter', 'greenhouse', 'hydro', 'chipfab', 'goodsplant', 'propplant', 'solar', 'fission', 'icemine', 'dronefab'];
+const TECH_TARGETS = ['mine', 'smelter', 'greenhouse', 'hydro', 'chipfab', 'partsfab', 'goodsplant', 'propplant', 'solar', 'fission', 'icemine', 'dronefab'];
 
 export function earthStep(s: SimState): void {
   if (s.m % 12 !== 6) return;

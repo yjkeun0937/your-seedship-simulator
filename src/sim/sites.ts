@@ -2,7 +2,7 @@
 
 import { BASES, ENV, FAC, RESEARCH, RES_IDS, type BaseKind, type Res, type ResId } from './data';
 import {
-  addMod, buildCost, buildLabor, buildMonths, event, facName, fmt, spaceFree,
+  addMod, buildCost, splitElec, buildLabor, buildMonths, event, facName, fmt, spaceFree,
 } from './model';
 import { addResearch } from './research';
 import { OP } from './tuning';
@@ -110,7 +110,9 @@ export function startSpace(s: SimState, base: Base, add: number, reason: string)
   if (amt < 100 || base.kind === 'ship' || base.kind === 'swarm') return undefined;
   const [eb, ea, ec] = ENV[base.env].expand;
   const u = amt / 100;
-  const need: Res = { base: eb * u, alloy: ea * u, chip: ec * u };
+  // 확장비의 세 번째 열도 전자 부품(c)이다. 우주 거점은 첨단을 더 쓴다(PARTS)
+  const el = splitElec(ec, false, base.env);
+  const need: Res = { base: eb * u, alloy: ea * u, parts: (el.parts / ENV[base.env].chip) * u, chip: (el.chip / ENV[base.env].chip) * u };
   const st: Site = {
     id: `s${s.nextId++}`, kind: 'space', base: base.id, cap: amt, need, got: {}, phase: 'gather', travelLeft: 0,
     monthsTotal: 3, monthsLeft: 3, labor: Math.max(2, Math.round(u * 2)), laborGot: 0, crew: empty(), reason, startM: s.m,
@@ -147,7 +149,7 @@ const KIND_NAME: Record<BaseKind, string> = {
 export function sitesStep(s: SimState, take: (r: ResId, amt: number, baseId: string) => void): void {
   const done: Site[] = [];
   const reserve: Partial<Record<ResId, number>> = {};
-  for (const r of RES_IDS) reserve[r] = s.lastFlow[r].use * (r === 'alloy' || r === 'chip' || r === 'base' || r === 'food' || r === 'goods' || r === 'vol' || r === 'n2' ? 3 : 1);
+  for (const r of RES_IDS) reserve[r] = s.lastFlow[r].use * (r === 'alloy' || r === 'chip' || r === 'parts' || r === 'base' || r === 'food' || r === 'goods' || r === 'vol' || r === 'n2' ? 3 : 1);
   for (const st of [...s.sites].sort((a, b) => (b.pri ?? 1) - (a.pri ?? 1) || a.startM - b.startM)) {
     if (st.phase === 'travel') {
       st.travelLeft -= 1;
@@ -237,11 +239,14 @@ export function startExplore(s: SimState, body: string, reason: string): boolean
   const drones = b.type.startsWith('ast') ? 5 : b.parent ? 10 : 20;
   const free = s.drones - s.missions.reduce((a, m) => a + m.drones, 0) - s.sites.reduce((a, x) => a + x.crew.d, 0);
   if (free < drones + 10) return false;
-  const need = { alloy: 100, chip: 200 };
+  // 탐사선: 부품 300 + 첨단 50(부품 분리 전에는 첨단 200)
+  const need = { alloy: 100, parts: 300, chip: 50 };
   const dv = travelDv(s.world, s.world.home, body) + (b.giant ? 0 : b.dv[1]);
   const prop = (10 + 0.5 * drones) * k(dv, s.world.era.ve[1]);
-  if (s.stock.alloy < need.alloy + 50 || s.stock.chip < need.chip + 100 || s.stock.prop < prop) return false;
+  if (s.stock.alloy < need.alloy + 50 || s.stock.parts < need.parts + 150 || s.stock.chip < need.chip + 25 || s.stock.prop < prop) return false;
   s.stock.alloy -= need.alloy;
+  s.stock.parts -= need.parts;
+  s.flow.parts.use += need.parts;
   s.stock.chip -= need.chip;
   s.stock.prop -= prop;
   s.flow.alloy.use += need.alloy;

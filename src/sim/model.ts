@@ -1,6 +1,6 @@
 // 공통 계산: 효율, 모디파이어, 비용, 공간, 인구 묶음.
 
-import { BASES, ENV, FAC, GRADE_COEF, RESEARCH, TIER_COEF, UPKEEP_RATE, type BaseKind, type FacDef, type Res, type ResId } from './data';
+import { BASES, ENV, FAC, GRADE_COEF, PARTS, RESEARCH, SPACE_ENV, TIER_COEF, UPKEEP_RATE, type BaseKind, type EnvGrade, type FacDef, type Res, type ResId } from './data';
 import type { Base, Modifier, SimState } from './types';
 import type { GradeKey } from './world';
 
@@ -120,9 +120,19 @@ export function solarFactor(s: SimState, base: Base, def: FacDef): number {
 
 // ---------------------------------------------------------------- 비용(7-1, 8-0)
 
-export function buildCost(def: { cost: [number, number, number]; costExtra?: Res }, base: { env: keyof typeof ENV }, n = 1): Res {
+/** 전자 부품 열 c(용량 1, 환경 배율 적용 전)를 부품·첨단으로 나눈다(PARTS) */
+export function splitElec(c: number, adv: boolean | undefined, env: keyof typeof ENV): { parts: number; chip: number } {
+  const em = ENV[env].chip;
+  const space = SPACE_ENV.includes(env as EnvGrade) ? PARTS.spaceChip : 0;
+  const parts = (adv ? PARTS.advParts : PARTS.general) * c * em;
+  const chip = ((adv ? PARTS.advChip : 0) + space) * c * em;
+  return { parts, chip };
+}
+
+export function buildCost(def: { cost: [number, number, number]; costExtra?: Res; adv?: boolean }, base: { env: keyof typeof ENV }, n = 1): Res {
   const em = ENV[base.env];
-  const c: Res = { base: def.cost[0] * em.base * n, alloy: def.cost[1] * em.alloy * n, chip: def.cost[2] * em.chip * n };
+  const e = splitElec(def.cost[2], def.adv, base.env);
+  const c: Res = { base: def.cost[0] * em.base * n, alloy: def.cost[1] * em.alloy * n, parts: e.parts * n, chip: e.chip * n };
   // 다른 파생 자원(연구소의 소비재 등)은 기반 광물 환경 배율을 쓴다
   for (const [r, v] of Object.entries(def.costExtra ?? {}) as [ResId, number][]) c[r] = (c[r] ?? 0) + v * em.base * n;
   return c;
@@ -136,25 +146,34 @@ export function buildLabor(cost: [number, number, number]): number {
   return Math.max(2, Math.round((cost[0] + cost[1] + cost[2] / 10) / 40));
 }
 
-export function upkeepOf(def: FacDef, base: Base): { alloy: number; chip: number } {
+export function upkeepOf(def: FacDef, base: Base): { alloy: number; parts: number; chip: number } {
   const em = ENV[base.env];
   const rate = def.upkeepRate ?? UPKEEP_RATE;
-  return { alloy: def.cost[1] * em.alloy * rate * em.upkeep, chip: def.cost[2] * em.chip * rate * em.upkeep };
+  const e = splitElec(def.cost[2], def.adv, base.env);
+  return { alloy: def.cost[1] * em.alloy * rate * em.upkeep, parts: e.parts * rate * em.upkeep, chip: e.chip * rate * em.upkeep };
 }
 
 /**
- * 칩 압박: 칩 비축이 '버티는 데 드는 칩(시설 유지보수 + 기계 유지비)' 6개월분보다 적거나,
- * 지난달 순소모로 6개월 안에 바닥나거나, 유지보수가 이미 모자라면 참이다.
- * 압박 중에는 칩 공장을 일손·전력에서 앞세우고, 탐사·드론 생산·새 거점 같은 미룰 수 있는 칩 지출을 미룬다.
+ * 칩 압박: 첨단 부품이나 부품의 비축이 '버티는 데 드는 양(시설 유지보수 + 기계 유지비)' 6개월분보다 적거나,
+ * 지난달 순소모로 6개월 안에 바닥나거나, 유지보수가 이미 모자라면 참이다(부품 분리 뒤에는 둘 중 하나라도).
+ * 압박 중에는 그 공장을 일손·전력에서 앞세우고, 탐사·드론 생산·새 거점 같은 미룰 수 있는 지출을 미룬다.
  */
-export function chipPressure(s: SimState): { tight: boolean; load: number; months: number; drain: number } {
-  let load = s.drones * 0.5 + s.androids * 3;
-  for (const b of s.bases) for (const f of Object.values(b.fac)) load += upkeepOf(FAC[f.type], b).chip * f.cap;
+export function chipPressure(s: SimState): { tight: boolean; load: number; months: number; drain: number; chipTight: boolean; partsTight: boolean; partsLoad: number } {
+  let load = s.drones * PARTS.droneChip + s.androids * 3;
+  let partsLoad = s.drones * PARTS.droneParts;
+  for (const b of s.bases) for (const f of Object.values(b.fac)) {
+    const u = upkeepOf(FAC[f.type], b);
+    load += u.chip * f.cap;
+    partsLoad += u.parts * f.cap;
+  }
   const drain = Math.max(0, s.lastFlow.chip.use - s.lastFlow.chip.prod);
+  const pDrain = Math.max(0, s.lastFlow.parts.use - s.lastFlow.parts.prod);
   const months = s.stock.chip / Math.max(1, load);
   // 비축 상한이 '최대 생산 6개월분'이므로 기준도 6개월 안쪽으로 둔다(12개월로 두면 큰 정착지는 늘 압박으로 읽힌다)
-  const tight = s.stock.chip < load * 6 || (drain > 0 && s.stock.chip / drain < 6) || s.op.upkeepShort > 0;
-  return { tight, load, months, drain };
+  const chipTight = s.stock.chip < load * 6 || (drain > 0 && s.stock.chip / drain < 6);
+  const partsTight = s.stock.parts < partsLoad * 6 || (pDrain > 0 && s.stock.parts / pDrain < 6);
+  const tight = chipTight || partsTight || s.op.upkeepShort > 0;
+  return { tight, load, months, drain, chipTight, partsTight, partsLoad };
 }
 
 export function baseDef(kind: BaseKind) {
@@ -246,7 +265,7 @@ export const fmt = (v: number) => {
   return a >= 10 ? v.toFixed(0) : v.toFixed(2);
 };
 
-export const resZero = (): Record<ResId, number> => ({ base: 0, vol: 0, rare: 0, fis: 0, n2: 0, alloy: 0, prop: 0, fuel: 0, ffuel: 0, goods: 0, chip: 0, food: 0 });
+export const resZero = (): Record<ResId, number> => ({ base: 0, vol: 0, rare: 0, fis: 0, n2: 0, alloy: 0, prop: 0, fuel: 0, ffuel: 0, goods: 0, parts: 0, chip: 0, food: 0 });
 
 export function event(s: SimState, kind: import('./types').CodeEvent['kind'], text: string, extra: Partial<import('./types').CodeEvent> = {}) {
   const ev = { id: `e${s.nextId++}`, m: s.m, kind, text, ...extra };

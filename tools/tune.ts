@@ -13,6 +13,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runSim } from '../src/sim/sim';
 import { OP_DEFAULT, setOp, type OpParams } from '../src/sim/tuning';
+import { RES_IDS } from '../src/sim/data';
+const FOOD_I = RES_IDS.indexOf('food');
 
 const args = process.argv.slice(2);
 const opt = (k: string, d?: string) => {
@@ -70,7 +72,7 @@ function evaluate(p: OpParams, scen: [number, number][]): { f: number; parts: st
     const dead = s.ended?.kind === '전멸' || end < 1;
     const growth = Math.abs(Math.log10(Math.max(1, at(100)) / TARGET100[year])) * 10;
     const crises = s.events.filter((e) => e.kind === 'alert').length / years;
-    const foodM = series.filter((x, i) => i > 0 && x.stock[11] < 1).length / series.length;
+    const foodM = series.filter((x, i) => i > 0 && x.stock[FOOD_I] < 1).length / series.length;
     const decline = peak > 0 ? Math.max(0, 1 - end / peak) : 1;
     const v = (dead ? 100 : 0) + growth + crises * 30 + foodM * 30 + decline * 10;
     f += v;

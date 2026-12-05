@@ -57,8 +57,11 @@ describe('연구소', () => {
     const s = initState({ seed: 1, year: 2050, system: 'keiron' });
     const c = buildCost(FAC.lab, { env: 'E2' });
     expect(c.goods).toBe(500);
-    expect(c.chip).toBe(600);
-    expect(upkeepOf(FAC.lab, { ...s.bases[0], env: 'E2' }).chip).toBeCloseTo(6);
+    // 부품 분리(v0.11): 연구소는 고급 시설이라 전자 부품 600 → 부품 600 + 첨단 300
+    expect(c.parts).toBe(600);
+    expect(c.chip).toBe(300);
+    expect(upkeepOf(FAC.lab, { ...s.bases[0], env: 'E2' }).chip).toBeCloseTo(3);
+    expect(upkeepOf(FAC.lab, { ...s.bases[0], env: 'E2' }).parts).toBeCloseTo(6);
   });
   it('연구소를 모두 잃으면 연구가 10% 깎인다', () => {
     const s = initState({ seed: 1, year: 2070, system: 'keiron' });
