@@ -13,10 +13,10 @@ describe('운영자 조정값(OP)', () => {
     setOp({});
     expect(OP.marginBase).toBe(OP_DEFAULT.marginBase);
   });
-  it('공간 확장 비율은 작은 거점일수록 크고(최대 0.5), 큰 거점은 0.1까지 줄어든다', () => {
-    expect(spaceFracOf(500)).toBeCloseTo(0.5);
-    expect(spaceFracOf(8000)).toBeCloseTo(0.25);
-    expect(spaceFracOf(1e6)).toBeCloseTo(0.1);
+  it('공간 확장 비율은 작은 거점일수록 크고(최대 0.64), 큰 거점은 0.05까지 줄어든다(v0.11 튜닝값)', () => {
+    expect(spaceFracOf(500)).toBeCloseTo(0.64, 2);
+    expect(spaceFracOf(8000)).toBeCloseTo(0.32, 2);
+    expect(spaceFracOf(1e6)).toBeCloseTo(0.05);
   });
   it('공간 확장 site 하나는 최대 spaceMax다', () => {
     const s = initState({ seed: 1, year: 2070, system: 'keiron' });

@@ -53,22 +53,25 @@ export interface OpParams {
   crisisFood: number;
 }
 
+// v0.11 마지막 튜닝(2026-12-06, 이야기 엔진 켬·성향 확률 선택자, 24회): 검증 13판 목표값 1.254 → 0.886으로 채택(기획자 결정).
+// 바뀐 값: marginRisk, growPerSite, spaceTrigger, spaceFrac, spaceFracSmall, machineChipShare, concentrationLimit,
+// concentrationPenalty, laborSlack, popPerNewBase. 판 결과가 작은 차이에 크게 흔들려 검증한 값을 반올림하지 않고 그대로 둔다
 export const OP_DEFAULT: OpParams = {
   marginBase: 0.4,
-  marginRisk: 0.3,
-  growPerSite: 0.2,
+  marginRisk: 0.4,
+  growPerSite: 0.08,
   growMin: 2,
-  spaceTrigger: 0.85,
-  spaceFrac: 0.1,
-  spaceFracSmall: 0.5,
+  spaceTrigger: 0.7974668554130103,
+  spaceFrac: 0.05,
+  spaceFracSmall: 0.6401200984297017,
   spaceRef: 2000,
   spaceMin: 300,
   spaceMax: 20000,
   energyValue: 0.2,
-  machineChipShare: 0.6,
-  concentrationLimit: 0.6,
-  concentrationPenalty: 0.7,
-  laborSlack: 1.5,
+  machineChipShare: 0.5891840699098353,
+  concentrationLimit: 0.6334230623050265,
+  concentrationPenalty: 0.8770593613224593,
+  laborSlack: 2.3491003201815728,
   crisisFood: 0.02,
   foodBirthResponse: 1,
   capStart: 0.7,
@@ -81,7 +84,7 @@ export const OP_DEFAULT: OpParams = {
   // 식량 시설 효율은 세 시대 모두 상한(시대 e × 1.6)이었다(1.6 / 1.92 / 2.4)
   capFoodShare: 0.489,
   capFoodEffMul: 1.6,
-  popPerNewBase: 60,
+  popPerNewBase: 25.451422913986697,
   transportShortMax: 0.1,
 };
 

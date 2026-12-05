@@ -301,7 +301,8 @@ function evaluate(s: SimState, rec: SegmentRecord): void {
   const end = metric(s, d.goal.metric, target);
   const start = d.goal.start;
   const counts = ['explored', 'bases', 'targetExplored', 'targetBase', 'accidents', 'crisis', 'leap'].includes(d.goal.metric);
-  const tol = counts ? 0.5 : Math.max(Math.abs(start) * 0.05, 1e-3);
+  // '그대로' 기준: 지표 변화 2% 안(v0.11 기획자 결정, 예전 5%)
+  const tol = counts ? 0.5 : Math.max(Math.abs(start) * 0.02, 1e-3);
   const diff = (end - start) * (d.goal.better === 'up' ? 1 : -1);
   let result: '좋아짐' | '그대로' | '나빠짐' = diff > tol ? '좋아짐' : diff < -tol ? '나빠짐' : '그대로';
   // 실행형 판정 실패는 결과와 상관없이 나빠짐

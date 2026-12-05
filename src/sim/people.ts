@@ -147,7 +147,8 @@ export function societyStep(s: SimState): void {
   const cohT = Math.max(0.1, 0.78 - 0.3 * so.polarization - 0.03 * Math.max(0, systems - 1) + (so.morale - 0.6) * 0.2 + societyAdd(s, 'cohesion'));
   so.cohesion += (cohT - so.cohesion) * 0.02;
   const legT = 0.68 + (so.morale - 0.6) * 0.2 + societyAdd(s, 'legitimacy');
-  so.legitimacy += (legT - so.legitimacy) * 0.01;
+  // 정당성은 장기 신뢰라 천천히 돌아온다(월 0.3%, v0.11 기획자 결정. 예전 1%면 선택 평가의 ±가 쌓이지 않았다)
+  so.legitimacy += (legT - so.legitimacy) * 0.003;
   const r = rng(s.seed, '여론', s.m);
   const polT = 0.15 + (so.morale < 0.45 ? 0.2 : 0) + sh.food * 0.3 + societyAdd(s, 'polarization');
   so.polarization += (polT - so.polarization) * 0.02 + (r() - 0.5) * 0.004;
