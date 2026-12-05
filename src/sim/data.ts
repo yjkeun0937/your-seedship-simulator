@@ -283,7 +283,7 @@ export const RESEARCH = {
   /** 시대 시작값(지구에서 가져온 지식) */
   start: { 2050: 5000, 2070: 20000, 2090: 200000 } as Record<EraYear, number>,
   /** 긴급 출발 준비 기간(년)별 시작값 보존율 */
-  emergencyKeep: { 1: 0.5, 2: 0.75, 3: 0.9, 5: 0.95 } as Record<number, number>,
+  emergencyKeep: { 1: 0.5, 3: 0.9, 5: 0.95 } as Record<number, number>,
   /** 보너스 b = bonusK × log2(1 + R / bonusRef) */
   bonusK: 0.02,
   bonusRef: 20000,
@@ -293,6 +293,9 @@ export const RESEARCH = {
   guardMax: 0.5,
   /** 연구 인원 목표(성인 비율): 다음 기준 전 / 기준 넘음·T3. 보존↔확장 성향으로 0.75~1.25배 */
   staffShare: { below: 0.04, above: 0.02 },
+  /** 작은 정착지의 연구소 투입 배율: 깨어 있는 인구 ÷ smallPop(하한 smallMin, 상한 1). 산출은 그대로 */
+  smallPop: 5000,
+  smallMin: 0.25,
   /** 쓰고 남은 AI 용량 1당 연구/월(× 시대 e) */
   aiPerUnit: 0.1,
   /** 연구소를 잃은 비율 × 이 값만큼 연구가 깎인다 */

@@ -2,7 +2,7 @@
 // 연구소 산출은 생산 단계(economy.ts)에서 더한다.
 
 import { RESEARCH } from './data';
-import { researchBonus } from './model';
+import { popSplit, researchBonus } from './model';
 import type { SimState } from './types';
 
 /** 이번 달 연구 내역을 비운다(달 처음) */
@@ -31,6 +31,11 @@ export function labLoss(s: SimState, lost: number, total: number): number {
   s.research -= v;
   s.researchMonth.loss += v;
   return v;
+}
+
+/** 작은 정착지의 연구소 투입 배율(8-13): 깨어 있는 인구 ÷ 5,000, 0.25~1. 산출은 줄이지 않는다 */
+export function labInputMul(s: SimState): number {
+  return Math.min(1, Math.max(RESEARCH.smallMin, popSplit(s).awake / RESEARCH.smallPop));
 }
 
 /** 연구에 더한다(지구 자료, 탐사 발견) */

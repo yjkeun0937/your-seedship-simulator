@@ -7,7 +7,7 @@ import {
   researchNeed, spaceFree, thawingCount, upkeepOf,
 } from './model';
 import { leapMul, leapPlan, startLeap, startThaw, startWombs } from './people';
-import { researchGate } from './research';
+import { labInputMul, researchGate } from './research';
 import { startBuild, startExplore, startNewBase, startRelocate, startSpace } from './sites';
 import { gravityBirthMult } from './data';
 import type { Base, Loc, SimState, TraceFactor } from './types';
@@ -73,13 +73,14 @@ export function balance(s: SimState): Balance {
     const prod = s.lastFlow[r].prod;
     if (use > prod) fuelMonths[r] = s.stock[r] / Math.max(1e-6, use - prod);
   }
+  const labMul = labInputMul(s);
   const add = (base: Base, type: string, cap: number, pending = false) => {
     const d = FAC[type];
     const eff = facEff(s, base, type);
     for (const [r, v] of Object.entries(d.inputs ?? {}) as [ResId, number][]) {
       if (type === 'dronefab' && s.op.wantDrones <= 0) continue;
       if (type === 'androidfab' && s.op.wantAndroids <= 0) continue;
-      demand[r] += (v * cap) / eff;
+      demand[r] += (v * cap * (d.research ? labMul : 1)) / eff;
     }
     for (const [r, v] of Object.entries(d.outputs ?? {}) as [ResId, number][]) supply[r] += v * cap * eff * extractCoef(s, base, d);
     if (d.energy) energyDemand += (d.energy * cap) / eff;

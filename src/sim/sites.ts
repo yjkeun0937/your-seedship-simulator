@@ -96,9 +96,13 @@ export function startNewBase(
   return st;
 }
 
+/** 공간 확장 site 하나의 최대 크기. 큰 거점이 '공간 50%'를 한 번에 넓히려다 건설 관리력(공간 100당 2)을 못 채워 멈추고,
+ * 거점당 하나뿐인 공간 site 자리를 막아 농장 재건까지 막던 교착을 끊는다. 더 필요하면 다음 site로 넓힌다 */
+export const SPACE_SITE_MAX = 20000;
+
 export function startSpace(s: SimState, base: Base, add: number, reason: string): Site | undefined {
   const room = base.maxSpace - base.space;
-  let amt = Math.min(add, room);
+  let amt = Math.min(add, room, SPACE_SITE_MAX);
   if (base.loc === 'surface') {
     const body = s.world.bodies[base.body];
     const used = s.bases.filter((b) => b.body === base.body && b.loc === 'surface').reduce((a, b) => a + b.space, 0);

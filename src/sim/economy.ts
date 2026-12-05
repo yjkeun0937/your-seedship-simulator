@@ -4,6 +4,7 @@ import { BASES, CHAIN_ORDER, FAC, RES_IDS, RES_MASS, type ResId } from './data';
 import {
   aiCap, capOf, chipPressure, event, extractCoef, facEff, gestating, locKey, modMul, popSplit, resZero, solarFactor, systemOf, thawingCount, upkeepOf,
 } from './model';
+import { labInputMul as labInputMulOf } from './research';
 import type { Base, Facility, SimState } from './types';
 import { ENV } from './data';
 
@@ -353,6 +354,7 @@ export function upkeepStep(s: SimState, net: Net): void {
 // ---------------------------------------------------------------- 생산
 
 export function productionStep(s: SimState, net: Net): void {
+  const labInputMul = labInputMulOf(s);
   const byType = new Map<string, [Base, Facility][]>();
   for (const base of s.bases) for (const f of Object.values(base.fac)) {
     const arr = byType.get(f.type) ?? [];
@@ -384,17 +386,18 @@ export function productionStep(s: SimState, net: Net): void {
         if (maxOut > 0) run = Math.min(run, want / maxOut);
         f.limit = 'cap';
       }
-      // 투입
+      // 투입. 연구소는 작은 정착지에서 투입을 줄인다(8-13)
       const ins = Object.entries(d.inputs ?? {}) as [ResId, number][];
+      const inMul = d.research ? labInputMul : 1;
       let ratio = 1;
       for (const [r, v] of ins) {
-        const need = (v * f.cap * run) / eff;
+        const need = (v * inMul * f.cap * run) / eff;
         if (need > 0) ratio = Math.min(ratio, s.stock[r] / need);
       }
       ratio = Math.max(0, Math.min(1, ratio));
       if (ratio < 0.999) f.limit = 'input';
       run *= ratio;
-      for (const [r, v] of ins) take(s, net, base.id, r, (v * f.cap * run) / eff);
+      for (const [r, v] of ins) take(s, net, base.id, r, (v * inMul * f.cap * run) / eff);
       for (const [r, v] of outs) give(s, net, base.id, r, v * f.cap * run * eff * ex);
       if (d.drones) {
         const n = d.drones * f.cap * run * eff;
