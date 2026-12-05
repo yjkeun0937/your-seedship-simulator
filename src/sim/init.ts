@@ -6,6 +6,7 @@ import { resZero } from './model';
 import { rng, between } from './rng';
 import type { Base, Facility, SimState } from './types';
 import { buildWorld } from './world';
+import { estimateCapacity } from './capacity';
 
 export interface SimOptions {
   seed: number;
@@ -123,5 +124,7 @@ export function initState(opt: SimOptions): SimState {
       duration: 'permanent', label: `긴급 출발(준비 ${em}년)`, startM: 0,
     });
   }
+  // 수용 한계 어림(11-8): 시작 시설의 식량 공간 비율과 공간당 식량으로 이 항성계의 최대 인구를 정한다
+  s.capacity = estimateCapacity(s);
   return s;
 }

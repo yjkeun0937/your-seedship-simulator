@@ -183,6 +183,8 @@ export interface MonthSummary {
   propellant: number;
   /** 연구 누적, 이번 달 연구소·AI 산출, 연구 보너스 b */
   research: [number, number, number, number];
+  /** 수용 한계: 지금 최대 인구, 출산 배율 */
+  capacity: [number, number];
 }
 
 export interface SimState {
@@ -191,6 +193,8 @@ export interface SimState {
   m: number;
   /** 긴급 출발 준비 기간(년). 없으면 정상 출발 */
   emergency?: number;
+  /** 수용 한계 어림(11-8, 시작 때 한 번) */
+  capacity?: import('./capacity').Capacity;
   /** 연구 누적값(8-13). 쓰지 않는다 */
   research: number;
   /** 이번 달 연구 증감 내역 */
@@ -238,7 +242,7 @@ export interface SimState {
   op: {
     surplusMonths: Partial<Record<ResId, number>>; lastExploreM: number; thawPlan: number; wantDrones: number; wantAndroids: number; transportPenalty: number; droneIdle: number;
     /** 위기 상태: 정전량, 유지보수 부족, 위기 지속 개월 */
-    energyCut: number; upkeepShort: number; crisisMonths: number; crisis: boolean; chipTight?: boolean; energyPlan?: number; foodNoRoom?: number;
+    energyCut: number; upkeepShort: number; crisisMonths: number; crisis: boolean; chipTight?: boolean; energyPlan?: number; foodNoRoom?: number; seedshipPush?: boolean; deathAvg?: number; capF?: number;
     /** 자재가 모자라 막힌 양(다음 달 그 자재의 생산을 늘린다) */
     blocked: Partial<Record<ResId, number>>;
   };

@@ -423,6 +423,16 @@ export function operate(s: SimState): void {
   if (chip.tight && !s.op.chipTight) event(s, 'policy', `칩 압박: 비축 ${fmt(s.stock.chip)}(버티는 데 월 ${fmt(chip.load)}, 순소모 월 ${fmt(chip.drain)}) — 탐사·드론 생산·새 거점을 미루고 칩 공장을 앞세운다`);
   s.op.chipTight = chip.tight;
   const ax = so.axes;
+  // 수용 한계(11-8): 최대 인구에 가까워지면 출산(인공자궁 포함)을 줄이고, 사업(씨앗선) 비중을 올린다
+  const capF = s.op.capF ?? 1;
+  s.op.seedshipPush = capF < 1;
+  if (s.m === 0 && s.capacity) {
+    const c = s.capacity;
+    s.decisions.push({
+      m: 0, what: `수용 한계 어림: 최대 인구 ${fmt(c.maxPop)}명`, why: '판 시작 때 시작 시설의 식량 공간 비율과 공간당 식량으로 정한다(11-8)',
+      trace: { factors: [{ name: '쓸 수 있는 공간', value: fmt(c.space) }, { name: '식량 공간 비율', value: c.foodShare.toFixed(2) }, { name: '공간당 식량/월', value: c.foodPerSpace.toFixed(2) }, { name: '출산 감소 시작', value: `${Math.round(OP.capStart * 100)}%` }] },
+    });
+  }
   // 방침(10-2)
   const raw = {
     welfare: 0.25 + (1 - ax.expand) * 0.15,
@@ -430,7 +440,7 @@ export function operate(s: SimState): void {
     derived: 0.2,
     energy: 0.15,
     expand: 0.1 + ax.expand * 0.15,
-    project: 0.05 + ax.expand * 0.1,
+    project: 0.05 + ax.expand * 0.1 + (s.op.seedshipPush ? 0.1 : 0),
   };
   const tot = Object.values(raw).reduce((a, b) => a + b, 0);
   for (const k of Object.keys(raw) as (keyof typeof raw)[]) s.policy[k] = raw[k] / tot;
@@ -483,7 +493,8 @@ export function operate(s: SimState): void {
       (bal.supply.food - bal.demand.food) / 70,
       (bal.supply.goods - bal.demand.goods + s.stock.goods / 60) / 70,
     );
-    let want = Math.floor(Math.max(0, childSlack) * caution);
+    // 인공자궁은 자연 출산보다 먼저 줄인다(배율의 제곱): 기세(아동·태아)가 커서 한계를 넘어서는 것을 막는다
+    let want = Math.floor(Math.max(0, childSlack) * caution * capF * capF);
     for (const b of womBases) {
       const free = Math.floor(b.fac.womb!.cap * 4 - s.gest.filter((g) => g.base === b.id).reduce((a, g) => a + g.n, 0));
       const n = Math.min(free, want);
@@ -599,6 +610,7 @@ export function operate(s: SimState): void {
   let started = 0;
   // 확장 다면 검토용: 남는 운영 관리력(사람 + 감독 가능한 드론 × 4 + 안드로이드 × 4)과 이번 달 새로 약속한 전력
   let opBudget = spare;
+  const stalled = s.sites.filter((x) => x.phase === 'build' && x.kind !== 'newbase' && x.laborGot < 0.3).length;
   let energyCommitted = 0;
   const gathering = s.sites.filter((x) => x.phase === 'gather').length;
   const maxGather = 3 + Math.floor(s.bases.length / 2);
@@ -723,6 +735,8 @@ export function operate(s: SimState): void {
     }
     const labor = Math.max(2, Math.round((def.cost[0] + def.cost[1] + def.cost[2] / 10) / 40)) * n;
     if (labor > laborBudget && nd.urgency < 3 && started > 0) return 'stop';
+    // 일손이 없어 멈춘 공사가 쌓이면 새 공사를 열지 않는다(자재만 묶이고 아무것도 완공되지 않는 교착). 생존 공사는 6곳까지
+    if (stalled >= (nd.urgency >= 3 ? 6 : 3)) return 'stop';
     const st = startBuild(s, base, best.fac, n, checks.length ? `${why} (검토: ${checks.join(', ')})` : why);
     if (!st) return 'next';
     if (['resource', 'industry', 'energy', 'bio', 'science', 'obs', 'transport'].includes(def.cat)) opBudget -= def.labor * n;

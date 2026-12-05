@@ -35,3 +35,24 @@ describe('점진적 확장', () => {
     expect(Math.max(...ns)).toBeLessThan(1000);
   });
 });
+
+describe('수용 한계(11-8)', () => {
+  it('판 시작 때 시작 시설의 식량 공간 비율로 최대 인구를 어림한다', async () => {
+    const { estimateCapacity } = await import('../src/sim/capacity');
+    const s = initState({ seed: 1, year: 2090, system: 'keiron' });
+    const c = estimateCapacity(s);
+    expect(c.foodShare).toBeGreaterThan(0.3);
+    expect(c.foodShare).toBeLessThan(0.7);
+    expect(c.maxPop).toBeCloseTo((c.space * c.foodShare * c.foodPerSpace) / 100);
+    expect(s.capacity?.maxPop).toBeCloseTo(c.maxPop);
+  });
+  it('한계의 70% 아래에서는 출산을 줄이지 않고, 넘으면 최근 사망을 따라 출생 목표를 잡는다', async () => {
+    const { capacityBirthFactor } = await import('../src/sim/capacity');
+    const s = initState({ seed: 1, year: 2090, system: 'keiron' });
+    const mp = s.capacity!.maxPop;
+    expect(capacityBirthFactor(s, mp * 0.5, 100)).toBe(1);
+    s.op.deathAvg = 50;
+    // 비율 1.0: 목표 = 사망 × (1 + 3 × (0.9 − 1.0)) = 35 → 기대 출생 100의 0.35배
+    expect(capacityBirthFactor(s, mp, 100)).toBeCloseTo(0.35);
+  });
+});

@@ -34,6 +34,13 @@ export interface OpParams {
   transportShortMax: number;
   /** 공간 한계로 농장을 더 못 지을 때 출산을 줄이는 반응(1 켬, 0 끔) */
   foodBirthResponse: number;
+  /** 수용 한계(11-8): 최대 인구의 capStart부터 출생 목표 = 최근 사망 × (1 + capGain × (capTarget − 비율)), 사망의 capMin~2배 */
+  capStart: number;
+  capTarget: number;
+  capGain: number;
+  capMin: number;
+  /** 수용 한계를 효율이 오른 만큼 키울지(1) 시작 값으로 고정할지(0) */
+  capacityDynamic: number;
   /** 위기로 보는 식량 부족률 */
   crisisFood: number;
 }
@@ -56,6 +63,11 @@ export const OP_DEFAULT: OpParams = {
   laborSlack: 1.5,
   crisisFood: 0.02,
   foodBirthResponse: 1,
+  capStart: 0.7,
+  capTarget: 0.9,
+  capGain: 3,
+  capMin: 0.3,
+  capacityDynamic: 0,
   popPerNewBase: 60,
   transportShortMax: 0.1,
 };

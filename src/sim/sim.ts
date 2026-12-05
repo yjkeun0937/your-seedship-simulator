@@ -7,6 +7,7 @@ import {
 import { initState, type SimOptions } from './init';
 import { event, gestating, modActive, popSplit, researchBonus, thawingCount } from './model';
 import { researchStep, resetResearchMonth } from './research';
+import { maxPopNow } from './capacity';
 import { operate } from './operator';
 import { peopleStep, societyStep, techStep } from './people';
 import { earthStep, risksStep } from './risks';
@@ -84,6 +85,7 @@ export function summarize(s: SimState): MonthSummary {
     bases: s.bases.length,
     bodies,
     sites: s.sites.length,
+    capacity: [Math.round(maxPopNow(s)), Math.round((s.op.capF ?? 1) * 1000) / 1000],
     research: [Math.round(s.research), r1(s.researchMonth.lab), r1(s.researchMonth.ai), Math.round(researchBonus(s) * 1000) / 1000],
     propellant: r1(s.transport.prop),
   };

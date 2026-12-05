@@ -108,7 +108,8 @@ export function allocateLabor(s: SimState): void {
     if (st.phase !== 'build' || st.kind === 'newbase') return;
     const base = s.bases.find((b) => b.id === st.base);
     if (!base) return;
-    jobs.push({ base, f: { type: '_site', cap: 1, active: 0, labor: { h: 0, d: 0, a: 0, ai: 0 } }, need: st.labor, job: 1, care: false, pri: 5, sys: systemOf(s, base), siteIdx: i });
+    // 생존이 걸린 공사(긴급도 3 이상)는 일반 시설보다 먼저 일손을 받는다. 일손이 모자란 정착지에서 농장 공사가 영영 멈추지 않게
+    jobs.push({ base, f: { type: '_site', cap: 1, active: 0, labor: { h: 0, d: 0, a: 0, ai: 0 } }, need: st.labor, job: 1, care: false, pri: (st.pri ?? 1) >= 3 ? 1.8 : 5, sys: systemOf(s, base), siteIdx: i });
   });
   jobs.sort((a, b) => a.pri - b.pri || (a.base.id === 'ship' ? -1 : 0));
 

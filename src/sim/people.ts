@@ -5,6 +5,7 @@ import { addMod, buildCost, capOf, event, fmt, gravityOf, modAdd, modMul, popSpl
 import { between, binomial, poisson, rng } from './rng';
 import type { SimState } from './types';
 import { OP } from './tuning';
+import { capacityBirthFactor } from './capacity';
 
 /** 곰페르츠 연간 사망 위험 */
 function hazard(age: number, lifeExp: number): number {
@@ -54,7 +55,12 @@ export function peopleStep(s: SimState): void {
   const foodRatio = foodNeed > 0 ? s.lastFlow.food.prod / foodNeed : 1;
   const foodMonths = foodNeed > 0 ? s.stock.food / foodNeed : 99;
   const foodF = foodMonths >= 24 || !(s.op.foodNoRoom ?? 0) || !OP.foodBirthResponse ? 1 : Math.max(0.3, Math.min(1, (foodRatio - 0.9) / 0.2 + 0.3));
-  const exp = (sp.women * 2.2) / 25 / 12 * (1 - famine) * Math.min(housingF, foodF);
+  // 수용 한계(11-8): 최대 인구에 가까워지면 출산을 조금씩 줄인다(최근 사망을 따라 출생 목표를 잡는다)
+  s.op.deathAvg = (s.op.deathAvg ?? deaths + deathsFam) * 0.9 + (deaths + deathsFam) * 0.1;
+  const exp0 = (sp.women * 2.2) / 25 / 12 * (1 - famine) * Math.min(housingF, foodF);
+  const capF = capacityBirthFactor(s, sp.awake, exp0);
+  s.op.capF = capF;
+  const exp = exp0 * capF;
   const born = poisson(r, exp);
   c[0] += born;
   p.vital.born += born;
