@@ -16,7 +16,7 @@ const geo = (a: number[]) => Math.exp(a.reduce((x, y) => x + Math.log(Math.max(1
 const f1 = (v: number) => (Number.isFinite(v) ? v.toFixed(1) : '-');
 
 const rows: Record<string, unknown>[] = [];
-const all = { mWidth: [] as number[], mCrisis: [] as number[], mNormal: [] as number[], leg: [] as number[], refl: [] as number[], polGen: [] as number[], polOther: [] as number[], cohSmall: [] as number[], cohLarge: [] as number[],
+const all = { wCrisis: [] as number[], wCalm: [] as number[], comfort: [] as number[], evals: {} as Record<string, number>, mWidth: [] as number[], mCrisis: [] as number[], mNormal: [] as number[], leg: [] as number[], refl: [] as number[], polGen: [] as number[], polOther: [] as number[], cohSmall: [] as number[], cohLarge: [] as number[],
   extreme: 0, lowMoraleRuns: 0, cards: {} as Record<string, number>, cardRuns: [] as number[], streak3: [] as number[], pop: [] as number[], crisis: [] as number[], dead: 0, baseMove: [] as number[], mem: {} as Record<string, number> };
 for (const year of years) for (const seed of seeds) {
   const M: number[] = [];
@@ -29,6 +29,7 @@ for (const year of years) for (const seed of seeds) {
     lowRun = Math.max(lowRun, low);
     if (Object.values(so.axes).some((v) => Math.abs(v) >= 90)) extreme = true;
     if (s.m % 12 === 0) {
+      if (s.social?.comfort && s.m > 0) all.comfort.push(s.social.comfort.ratio);
       all.leg.push(so.legitimacy);
       const c = s.people.cohorts; const yrs = Math.floor(s.m / 12);
       let ad = 0, lo = 0; for (let a = 18; a < c.length; a++) { ad += c[a]; if (a < yrs) lo += c[a]; }
@@ -47,6 +48,7 @@ for (const year of years) for (const seed of seeds) {
   if (lowRun > 6) all.lowMoraleRuns++;
   const width = pct(M, 0.9) - pct(M, 0.1);
   all.mWidth.push(width);
+  (crisis >= 24 ? all.wCrisis : all.wCalm).push(width);
   const so = st.social!;
   const nCards = Object.entries(so.stats.cards).reduce((a, [k, v]) => a + (k === 'plain' ? 0 : v), 0);
   for (const [k, v] of Object.entries(so.stats.cards)) all.cards[k] = (all.cards[k] ?? 0) + v;
@@ -55,7 +57,10 @@ for (const year of years) for (const seed of seeds) {
   all.streak3.push(s3);
   for (const [k, v] of Object.entries(so.stats.mem)) all.mem[k] = (all.mem[k] ?? 0) + v;
   const segs = st.story?.segments ?? [];
-  for (const g of segs) if (g.directive) all.refl.push(g.directive.reflection);
+  for (const g of segs) {
+    if (g.directive) all.refl.push(g.directive.reflection);
+    if (g.evaluation) all.evals[g.evaluation.result] = (all.evals[g.evaluation.result] ?? 0) + 1;
+  }
   const move = Object.keys(so.found).map((k) => Math.abs(st.society.axes[k as 'expand'] - so.found[k as 'expand'] - so.offset[k as 'expand'])).reduce((a, b) => Math.max(a, b), 0);
   all.baseMove.push(move);
   rows.push({ year, seed, pop: Math.round(pop), crisis, end: st.ended?.kind ?? '', 사기폭: +width.toFixed(1), 사기: +st.society.morale.toFixed(0), 결속: +st.society.cohesion.toFixed(0), 정당성: +st.society.legitimacy.toFixed(0), 양극화: +st.society.polarization.toFixed(0),
@@ -66,7 +71,9 @@ const cardTot = Object.values(all.cards).reduce((a, b) => a + b, 0);
 const lines = [
   `판 ${rows.length}개${noStory ? '(이야기 엔진 끔)' : '(성향 확률 선택자)'}`,
   `인구 기하평균 ${Math.round(geo(all.pop))} · 위기 개월 평균 ${f1(avg(all.crisis))} · 전멸 ${all.dead}`,
-  `사기 판 안 10~90% 폭: 평균 ${f1(avg(all.mWidth))}, 최소 ${f1(Math.min(...all.mWidth))} (바람: 25 이상)`,
+  `사기 판 안 10~90% 폭: 위기 판(위기 24개월 이상) ${f1(avg(all.wCrisis))}(${all.wCrisis.length}판, 바람 25 이상) · 평온한 판 ${f1(avg(all.wCalm))}(${all.wCalm.length}판, 바람 10 이상)`,
+  `쾌적함 비율(해마다): p10/p50/p90 ${f1(pct(all.comfort, 0.1) * 100)}/${f1(pct(all.comfort, 0.5) * 100)}/${f1(pct(all.comfort, 0.9) * 100)}%`,
+  `방침 평가: ${Object.entries(all.evals).map(([k, v]) => `${k} ${v}`).join(', ')}`,
   `사기 평균: 위기 달 ${f1(avg(all.mCrisis))} / 평상시 ${f1(avg(all.mNormal))} (바람: 15 이상 차이)`,
   `결속: 작은 정착지 ${f1(avg(all.cohSmall))} / 큰 정착지(3만+) ${f1(avg(all.cohLarge))} (바람: 작은 쪽이 높음)`,
   `정당성 p10/p50/p90 ${f1(pct(all.leg, 0.1))}/${f1(pct(all.leg, 0.5))}/${f1(pct(all.leg, 0.9))} (바람: 45~80 안팎) · 반영률 100% 미만 선택 ${f1(all.refl.filter((x) => x < 0.999).length / Math.max(1, all.refl.length) * 100)}% (바람: 30% 이상)`,

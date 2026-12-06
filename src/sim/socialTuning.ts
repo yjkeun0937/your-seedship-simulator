@@ -4,8 +4,10 @@
 export const SOCIAL = {
   // ---- 사기(2-1)
   morale: {
-    base: 55,
+    base: 50,
     rate: 0.07,
+    /** 쾌적함(v0.11.2): + 계수 × clamp(쾌적함 ÷ 보정한 사람, 0, 1) */
+    comfort: 12,
     short: { food: 40, housing: 20, goods: 15, childcare: 10 },
     /** 생활 수준: 소비재 충족률 − 기대 수준(±0.5로 자름) × 계수. 기대 수준은 매달 1%씩 충족률을 따라간다 */
     living: 20,

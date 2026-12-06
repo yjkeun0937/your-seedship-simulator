@@ -7,7 +7,7 @@ import type { Trace } from '../types';
 export type PrioCat = 'food' | 'parts' | 'energy' | 'life' | 'safety' | 'explore' | 'newbase';
 
 /** 운영자 손잡이(연속 보정) */
-export type OpKnob = 'caution' | 'wombTarget' | 'researchShare' | 'labChipMonths' | 'margin' | 'holdDrones' | 'holdNewBase';
+export type OpKnob = 'caution' | 'wombTarget' | 'researchShare' | 'labChipMonths' | 'margin' | 'holdDrones' | 'holdNewBase' | 'comfort';
 
 /** 사람이 원인인 사건(5-5). 자연 사건은 방침으로 바뀌지 않는다 */
 export type HumanRisk = 'lifesupport' | 'disease' | 'exploreLoss' | 'protest';

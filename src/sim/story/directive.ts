@@ -111,7 +111,7 @@ export const PRIO_NEEDS: Record<PrioCat, string[]> = {
   food: ['food'],
   parts: ['parts', 'chip', 'alloy'],
   energy: ['energy'],
-  life: ['housing', 'childcare', 'medical'],
+  life: ['housing', 'childcare', 'medical', 'amenity'],
   safety: ['observatory', 'medical'],
   explore: [],
   newbase: [],

@@ -5,6 +5,7 @@ import { FAC, type ResId, type Sev } from './data';
 import { capOf, event, modAdd, popSplit } from './model';
 import { guardChance } from './research';
 import { lossAt } from './risks';
+import { liveWeight } from './economy';
 import { rng } from './rng';
 import { SOCIAL } from './socialTuning';
 import { societyAdd } from './story/directive';
@@ -50,6 +51,8 @@ export interface SocialState {
   cardLast: Record<string, number>;
   seenRisk: Record<string, boolean>;
   flags: { firstBirth?: boolean; localAdult?: boolean; famine: number; famineAct?: boolean; quietM: number; popMs: number; silent?: boolean; massM: number };
+  /** 쾌적함(v0.11.2): 이번 달 산출, 보정한 사람(필요), 비율. 쌓이지 않는다 */
+  comfort?: { prod: number; need: number; ratio: number };
   /** 검증용 집계: 결말 카드(평범한 수습 포함) */
   stats: { cards: Record<string, number>; mem: Record<string, number> };
   /** 이번 달 구조 항(추적·화면 '왜?'용) */
@@ -433,6 +436,14 @@ function androidCareShare(s: SimState): number {
   return tot > 0 ? a / tot : 0;
 }
 
+/** 쾌적함: 쾌적 시설 산출(가동분) ÷ 거주지 종류로 보정한 사람 수. 사람은 비용 없이 바로 옮겨 다니므로(게임적 허용) 정착지 전체로 센다 */
+export function comfortOf(s: SimState): { prod: number; need: number; ratio: number } {
+  const prod = capOf(s, 'comfort');
+  let need = 0;
+  for (const b of s.bases) need += b.residents * liveWeight(s, b);
+  return { prod, need, ratio: need > 0 ? prod / need : 0 };
+}
+
 function laborShortFrac(s: SimState): number {
   let need = 0, miss = 0;
   for (const b of s.bases) for (const f of Object.values(b.fac)) {
@@ -485,8 +496,11 @@ export function societyStep(s: SimState): void {
   const occ = awake / Math.max(1, capOf(s, 'housing') * 20);
   const growth = st.popHist.length > 1 ? st.popHist[st.popHist.length - 1] / Math.max(1, st.popHist[0]) - 1 : 0;
   const acc = st.accHist.reduce((a, b) => a + b, 0) / awake;
+  const cf = comfortOf(s);
+  st.comfort = cf;
   const mt: Record<string, number> = {
     기본: M.base,
+    쾌적: M.comfort * clamp(cf.ratio, 0, 1),
     부족: -(M.short.food * sh.food + M.short.housing * sh.housing + M.short.goods * sh.goods + M.short.childcare * sh.childcare) * buf,
     생활: M.living * clamp(q - st.expect, -0.5, 0.5),
     환경: -M.harsh * harsh,

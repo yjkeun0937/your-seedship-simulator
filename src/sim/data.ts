@@ -107,6 +107,8 @@ export interface FacDef {
   housing?: number;
   childcare?: number;
   medical?: number;
+  /** 쾌적함 산출(v0.11.2): 한 달에 이만큼의 '보정한 사람'을 쾌적하게 한다. 쌓이지 않는다 */
+  comfort?: number;
   ai?: number;
   drones?: number;
   androids?: number;
@@ -167,7 +169,7 @@ export const FAC: Record<string, FacDef> = Object.fromEntries(
     F({ id: 'mirror', name: '궤도 거울·차광막', cat: 'terra', tier: 3, adv: true, cost: [0, 1000, 500], months: 30, labor: 1, job: 2, energy: 0, where: 'space', manual: true }),
     // 8-6 생활
     F({ id: 'housing', name: '거주 시설', cat: 'life', tier: 1, cost: [80, 30, 50], months: 3, labor: 1, job: 1, energy: 40, inputs: { vol: 2, n2: 0.2 }, housing: 20, where: 'any' }),
-    F({ id: 'amenity', name: '쾌적 시설', cat: 'life', tier: 1, cost: [60, 20, 0], months: 2, labor: 1, job: 1, energy: 20, where: 'any' }),
+    F({ id: 'amenity', name: '쾌적 시설', cat: 'life', tier: 1, cost: [60, 20, 0], months: 2, labor: 1, job: 1, energy: 20, comfort: 50, where: 'any' }),
     F({ id: 'medical', name: '의료 시설', cat: 'life', tier: 1, cost: [60, 40, 200], months: 4, labor: 4, job: 3, energy: 100, inputs: { goods: 200 }, medical: 500, where: 'any' }),
     // 8-7 보육·교육
     F({ id: 'childcare', name: '보육 시설', cat: 'care', tier: 1, cost: [60, 20, 50], months: 2, labor: 3, job: 3, care: true, energy: 30, inputs: { goods: 300 }, childcare: 20, where: 'any' }),

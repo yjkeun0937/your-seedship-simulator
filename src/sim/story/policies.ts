@@ -142,8 +142,8 @@ export const POLICIES: PolicyDef[] = [
     feasible: () => ({}), room: (s) => prioRoom(s, 'energy'),
   },
   {
-    id: 'life', name: '생활 개선', kind: 'directive', hint: '주거·보육·의료를 앞세운다',
-    affinity: { expand: -2 }, effects: [{ ch: 'prio', cat: 'life' }, { ch: 'society', key: 'morale', a: 4 }],
+    id: 'life', name: '생활 개선', kind: 'directive', hint: '주거·보육·의료·쾌적 시설을 앞세운다',
+    affinity: { expand: -2 }, effects: [{ ch: 'prio', cat: 'life' }, { ch: 'society', key: 'morale', a: 4 }, { ch: 'knob', knob: 'comfort', k: 0.3 }],
     goal: { metric: 'morale', better: 'up' }, trace: { expand: -0.02 },
     feasible: () => ({}), room: (s) => prioRoom(s, 'life'),
   },

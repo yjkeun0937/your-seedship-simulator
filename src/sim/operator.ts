@@ -10,13 +10,13 @@ import { leapMul, leapPlan, startLeap, startThaw, startWombs } from './people';
 import { labInputMul, researchGate } from './research';
 import { OP, spaceFracOf } from './tuning';
 import { PRIO_NEEDS, catOfNeed, chipReserveOk, knob, needMul, prioBlocked, prioCats, prioHit, rareBody, wNow } from './story/directive';
-import { ax01 } from './social';
+import { ax01, comfortOf } from './social';
 import { siteCost, startBuild, startExplore, startNewBase, startRelocate, startSpace } from './sites';
 import { gravityBirthMult } from './data';
 import type { Base, Loc, SimState, TraceFactor } from './types';
 import type { SimBody } from './world';
 
-type Need = ResId | 'energy' | 'housing' | 'childcare' | 'medical' | 'drones' | 'androids' | 'observatory' | 'habitat' | 'wombs';
+type Need = ResId | 'energy' | 'housing' | 'childcare' | 'medical' | 'amenity' | 'drones' | 'androids' | 'observatory' | 'habitat' | 'wombs';
 
 const PRODUCERS: Record<Need, string[]> = {
   food: ['greenhouse', 'hydro', 'openfarm', 'synth'],
@@ -36,6 +36,7 @@ const PRODUCERS: Record<Need, string[]> = {
   housing: ['housing'],
   childcare: ['childcare'],
   medical: ['medical'],
+  amenity: ['amenity'],
   drones: ['dronefab'],
   androids: ['androidfab'],
   observatory: ['observatory'],
@@ -44,7 +45,7 @@ const PRODUCERS: Record<Need, string[]> = {
 };
 
 const CAT_OF: Record<Need, keyof SimState['policy']> = {
-  food: 'welfare', goods: 'derived', parts: 'derived', housing: 'welfare', childcare: 'welfare', medical: 'welfare',
+  food: 'welfare', goods: 'derived', parts: 'derived', housing: 'welfare', childcare: 'welfare', medical: 'welfare', amenity: 'welfare',
   vol: 'basic', n2: 'basic', base: 'basic', rare: 'basic', fis: 'basic',
   alloy: 'derived', prop: 'derived', fuel: 'derived', ffuel: 'derived', chip: 'derived',
   energy: 'energy', drones: 'derived', androids: 'derived', observatory: 'project', habitat: 'project', wombs: 'welfare',
@@ -342,8 +343,8 @@ function scoreCand(s: SimState, need: Need, fac: string, l: Loc2, gap: number, b
       factors.push({ name: '발전 집중', value: `${Math.round((here / bal.energySupply) * 100)}%` });
     }
   } else if (need === 'housing') outPer = (def.housing ?? 0);
-  else if (need === 'childcare' || need === 'medical') {
-    outPer = (need === 'childcare' ? def.childcare : def.medical) ?? 0;
+  else if (need === 'childcare' || need === 'medical' || need === 'amenity') {
+    outPer = (need === 'childcare' ? def.childcare : need === 'medical' ? def.medical : def.comfort) ?? 0;
     // 사람이 사는 곳에
     const share = l.base ? l.base.residents / Math.max(1, s.bases.reduce((a, b) => a + b.residents, 0)) : 0;
     quality = 0.2 + share;
@@ -628,6 +629,13 @@ export function operate(s: SimState): void {
   const wombSoon = s.people.dormant <= 0 ? Math.min(s.bases.reduce((a, b) => a + (b.fac.womb?.cap ?? 0) * 4, 0), s.people.embryos.earth + s.people.embryos.local) * 0.5 : 0;
   pushNeed('housing', (people + soonThaw + gest + births10 + wombSoon) * 1.05 - housingCap, s.shortage.housing > 0 ? 3 : 1.5, `사람 ${Math.round(people)}, 곧 해동 ${soonThaw}, 정원 ${housingCap}`);
   pushNeed('childcare', sp.children + gest + births10 + wombSoon - ccCap, s.shortage.childcare > 0 ? 3 : 1.5, `아동 ${Math.round(sp.children)}, 태아 ${gest}, 정원 ${ccCap}`);
+  // 쾌적 시설(v0.11.2): 보정한 사람의 OP.comfortTarget(기본 90%)만큼 쾌적함을 둔다. 생존 다음이라 긴급도는 낮다
+  if (people > 50) {
+    const cf = comfortOf(s);
+    const pend = s.sites.filter((x) => x.fac === 'amenity').reduce((a, x) => a + x.cap, 0) * (FAC.amenity.comfort ?? 0);
+    const want = cf.need * OP.comfortTarget * (1 + knob(s, 'comfort'));
+    pushNeed('amenity', want - cf.prod - pend, cf.ratio < 0.5 ? 1 : 0.6, `쾌적함 ${fmt(cf.prod)} / 보정한 사람 ${fmt(cf.need)}(${Math.round(cf.ratio * 100)}%)`);
+  }
   if (people > 200) pushNeed('medical', people - capOf(s, 'medical') - s.sites.filter((x) => x.fac === 'medical').length * 500, 0.8, `인구 ${Math.round(people)}`);
   // 드론 공장이 플레어 등으로 깎여 1기 몫이 안 되면(용량 0.1 같은 잔해) 없는 것으로 본다
   const droneFabCap = s.bases.reduce((a, b) => a + (b.fac.dronefab?.cap ?? 0), 0);

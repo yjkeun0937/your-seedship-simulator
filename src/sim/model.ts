@@ -221,7 +221,7 @@ export function gestating(s: SimState): number {
   return s.gest.reduce((a, g) => a + g.n, 0);
 }
 
-export function capOf(s: SimState, key: 'housing' | 'childcare' | 'medical' | 'wombs'): number {
+export function capOf(s: SimState, key: 'housing' | 'childcare' | 'medical' | 'wombs' | 'comfort'): number {
   let v = 0;
   for (const b of s.bases) for (const f of Object.values(b.fac)) {
     const d = FAC[f.type];

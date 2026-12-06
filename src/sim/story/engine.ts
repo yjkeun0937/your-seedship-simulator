@@ -326,6 +326,9 @@ const facCount = (b: Base) => Object.values(b.fac).reduce((a, f) => a + f.cap, 0
 
 // ---------------------------------------------------------------- 기간 끝 평가와 흔적(5-9)
 
+/** 평가의 '나빠짐' 기준(지표가 이만큼 넘게 나빠지면) */
+export const EVAL_BAD_TOL = 0.01;
+
 function evaluate(s: SimState, rec: SegmentRecord): void {
   const d = s.story!.directive;
   if (!d) return;
@@ -333,10 +336,11 @@ function evaluate(s: SimState, rec: SegmentRecord): void {
   const end = metric(s, d.goal.metric, target);
   const start = d.goal.start;
   const counts = ['explored', 'bases', 'targetExplored', 'targetBase', 'accidents', 'crisis', 'leap'].includes(d.goal.metric);
-  // '그대로' 기준: 지표 변화 2% 안(v0.11 기획자 결정, 예전 5%)
+  // '그대로' 기준: 좋아짐은 지표가 2% 넘게 좋아질 때(v0.11). 나빠짐은 v0.11.2부터 1% 넘게 나빠질 때(예전 2%, 기획자: 실패를 조금 더)
   const tol = counts ? 0.5 : Math.max(Math.abs(start) * 0.02, 1e-3);
+  const tolBad = counts ? 0.5 : Math.max(Math.abs(start) * EVAL_BAD_TOL, 1e-3);
   const diff = (end - start) * (d.goal.better === 'up' ? 1 : -1);
-  let result: '좋아짐' | '그대로' | '나빠짐' = diff > tol ? '좋아짐' : diff < -tol ? '나빠짐' : '그대로';
+  let result: '좋아짐' | '그대로' | '나빠짐' = diff > tol ? '좋아짐' : diff < -tolBad ? '나빠짐' : '그대로';
   // 실행형 판정 실패는 결과와 상관없이 나빠짐
   if (rec.judge && !rec.judge.success) result = '나빠짐';
   // 정당성은 값에 바로 더하지 않고 '성과 기억'으로 남긴다(v0.11.1: 좋아짐 +3, 나빠짐 −5 × 무게 배율, 10년 감쇠)

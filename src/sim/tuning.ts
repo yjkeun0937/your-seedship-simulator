@@ -51,6 +51,8 @@ export interface OpParams {
   capFoodEffMul: number;
   /** 위기로 보는 식량 부족률 */
   crisisFood: number;
+  /** 쾌적 시설 목표: 보정한 사람 대비 쾌적함(v0.11.2) */
+  comfortTarget: number;
 }
 
 // v0.11 마지막 튜닝(2026-12-06, 이야기 엔진 켬·성향 확률 선택자, 24회): 검증 13판 목표값 1.254 → 0.886으로 채택(기획자 결정).
@@ -73,6 +75,7 @@ export const OP_DEFAULT: OpParams = {
   concentrationPenalty: 0.8770593613224593,
   laborSlack: 2.3491003201815728,
   crisisFood: 0.02,
+  comfortTarget: 0.9,
   foodBirthResponse: 1,
   capStart: 0.7,
   capTarget: 0.9,

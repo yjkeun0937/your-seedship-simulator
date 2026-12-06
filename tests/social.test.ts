@@ -6,6 +6,7 @@ import {
 } from '../src/sim/social';
 import { SOCIAL } from '../src/sim/socialTuning';
 import { situational } from '../src/sim/story/engine';
+import { sitesStep } from '../src/sim/sites';
 
 const fresh = () => initState({ system: 'keiron', year: 2070, seed: 1 });
 
@@ -118,5 +119,38 @@ describe('선택 확률의 상황 친화도', () => {
       expect(s.society[k]).toBeLessThanOrEqual(100);
     }
     expect(Object.keys(s.social!.terms!.morale)).toContain('생활');
+  });
+});
+
+describe('v0.11.2: 쾌적함, 위기를 푸는 공사, 평가', () => {
+  it('쾌적함은 쾌적 시설 산출 ÷ 거주지로 보정한 사람이고, 사기 항에 비율만큼 더한다', async () => {
+    const { comfortOf } = await import('../src/sim/social');
+    const s = runSim({ system: 'keiron', year: 2070, seed: 1, months: 36 }).state;
+    const cf = comfortOf(s);
+    expect(cf.need).toBeGreaterThan(0);
+    const base = s.bases.find((b) => b.kind !== 'ship')!;
+    delete base.fac.amenity;
+    const before = comfortOf(s).prod;
+    base.fac.amenity = { type: 'amenity', cap: 10, active: 1, labor: { h: 10, d: 0, a: 0, ai: 0 } } as never;
+    expect(comfortOf(s).prod).toBeCloseTo(before + 500);
+    stepMonth(s);
+    expect(s.social!.terms!.morale['쾌적']).toBeCloseTo(SOCIAL.morale.comfort * Math.min(1, s.social!.comfort!.ratio), 5);
+  });
+
+  it('위기에도 모자란 자원을 만드는 시설의 공사는 자재를 모은다', () => {
+    const s = runSim({ system: 'keiron', year: 2070, seed: 1, months: 24 }).state;
+    const base = s.bases.find((b) => b.kind !== 'ship')!;
+    s.op.crisis = true;
+    s.stock.n2 = 0;
+    s.lastFlow.n2.use = 100;
+    const mk = (fac: string) => ({ id: `t${fac}`, kind: 'build', base: base.id, fac, cap: 1, need: { base: 10 }, got: {}, phase: 'gather', travelLeft: 0, monthsLeft: 1, laborGot: 0, startM: s.m, pri: 1, crew: { h: 0, d: 0, a: 0 } });
+    s.sites = [mk('n2col'), mk('lab')] as never;
+    s.stock.base = 1e6;
+    sitesStep(s, (r, amt) => { s.stock[r] -= amt; });
+    const n2 = s.sites.find((x) => x.fac === 'n2col');
+    const lab = s.sites.find((x) => x.fac === 'lab');
+    // 질소 수집기 공사는 자재를 모아 건설 단계로 넘어갔거나 끝났고, 연구소 공사는 그대로 모으기 단계
+    expect(!n2 || n2.phase !== 'gather').toBe(true);
+    if (lab) expect(lab.got.base ?? 0).toBe(0);
   });
 });

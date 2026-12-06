@@ -453,6 +453,15 @@ export function productionStep(s: SimState, net: Net): void {
 
 // ---------------------------------------------------------------- 사람의 소비와 거주
 
+/** 거주지 종류에 따른 생활 보정(소비재 필요와 쾌적함 필요에 같이 쓴다): 환경 계수, 개척선 1.5, 거주 위성 1.0, 방사선대 표면 +0.5 */
+export function liveWeight(s: SimState, b: Base): number {
+  let live = ENV[b.env].live;
+  if (b.kind === 'ship') live = 1.5;
+  if (b.kind === 'habitat') live = 1.0;
+  if (s.world.bodies[b.body]?.radiation && b.loc === 'surface') live += 0.5;
+  return live;
+}
+
 export function peopleConsumption(s: SimState, net: Net): void {
   const sp = popSplit(s);
   const thaw = thawingCount(s);
@@ -461,15 +470,9 @@ export function peopleConsumption(s: SimState, net: Net): void {
   const totalH = houses.reduce((a, b) => a + b, 0);
   const people = sp.awake + thaw;
   s.bases.forEach((b, i) => (b.residents = totalH > 0 ? (people * houses[i]) / totalH : 0));
+  // 쾌적 시설은 v0.11.2부터 거점이 아니라 정착지 전체의 '쾌적함'으로 사기에 작용한다(social.ts). 소비재 필요의 지역 감면은 없앴다
   let liveW = 0;
-  for (const b of s.bases) {
-    let live = ENV[b.env].live;
-    if (b.kind === 'ship') live = 1.5;
-    if (b.kind === 'habitat') live = 1.0;
-    if (s.world.bodies[b.body]?.radiation && b.loc === 'surface') live += 0.5;
-    live = Math.max(0.8, live - 0.1 * (b.fac.amenity?.cap ?? 0) * (b.fac.amenity?.active ?? 0));
-    liveW += live * b.residents;
-  }
+  for (const b of s.bases) liveW += liveWeight(s, b) * b.residents;
   const live = people > 0 ? liveW / people : 1;
   // 배급제 방침(5-8): 필요 자체를 줄인다. 부족률은 이 배급된 필요로 계산한다(결정 6 ①)
   const foodNeed = ((sp.adults + thaw) * 100 + sp.children * 70 + sp.elders * 90) * needMul(s, 'food');

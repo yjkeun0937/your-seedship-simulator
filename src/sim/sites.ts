@@ -181,6 +181,16 @@ export function sitesStep(s: SimState, take: (r: ResId, amt: number, baseId: str
   const done: Site[] = [];
   const reserve: Partial<Record<ResId, number>> = {};
   for (const r of RES_IDS) reserve[r] = s.lastFlow[r].use * (r === 'alloy' || r === 'chip' || r === 'parts' || r === 'base' || r === 'food' || r === 'goods' || r === 'vol' || r === 'n2' ? 3 : 1);
+  // 위기를 푸는 공사(v0.11.2): 모자란 자원을 만드는 시설의 공사는 위기에도 자재를 모으고, 비축 예비분의 70%까지 쓴다.
+  // 없으면 '위기 → 일반 공사 자재 모으기 중지 → 모자란 자원(질소·부품)을 만들 시설을 못 지음 → 위기'의 잠김이 생긴다(2090-6 시드의 80년 기근)
+  const scarce = new Set<string>(RES_IDS.filter((r) => s.lastFlow[r].use > 0 && s.stock[r] < (reserve[r] ?? 0)));
+  if (s.shortage.food > 0) scarce.add('food');
+  const relieves = (st: Site) => {
+    const d = st.fac ? FAC[st.fac] : undefined;
+    if (!d) return false;
+    if (s.op.energyCut > 0 && d.cat === 'energy') return true;
+    return Object.keys(d.outputs ?? {}).some((r) => scarce.has(r));
+  };
   for (const st of [...s.sites].sort((a, b) => (b.pri ?? 1) - (a.pri ?? 1) || a.startM - b.startM)) {
     if (st.phase === 'travel') {
       st.travelLeft -= 1;
@@ -188,21 +198,32 @@ export function sitesStep(s: SimState, take: (r: ResId, amt: number, baseId: str
       continue;
     }
     if (st.phase === 'gather') {
-      // 위기에는 긴급 site만 자재를 모은다
-      if (s.op.crisis && (st.pri ?? 1) < 3) continue;
+      // 위기에는 긴급 site와 위기를 푸는 공사만 자재를 모은다
+      const relief = relieves(st);
+      if (s.op.crisis && (st.pri ?? 1) < 3 && !relief) {
+        st.stallM = (st.stallM ?? 0) + 1;
+        continue;
+      }
       let complete = true;
+      let got = 0;
       for (const r of Object.keys(st.need) as ResId[]) {
         const rem = (st.need[r] ?? 0) - (st.got[r] ?? 0);
         if (rem <= 1e-6) continue;
-        const avail = Math.max(0, s.stock[r] - (reserve[r] ?? 0));
+        const avail = Math.max(0, s.stock[r] - (reserve[r] ?? 0) * (relief ? 0.3 : 1));
         const t = Math.min(rem, avail);
         if (t > 0) {
           take(r, t, st.base ?? 'ship');
           st.got[r] = (st.got[r] ?? 0) + t;
+          got += t;
         }
         if (rem - t > 1e-6) complete = false;
       }
-      if (complete) st.phase = 'build';
+      // 자재를 하나도 못 모은 달도 멈춘 달로 센다(모으기 단계에서 영영 멈춘 공사도 취소되게)
+      st.stallM = got > 0 ? 0 : (st.stallM ?? 0) + 1;
+      if (complete) {
+        st.phase = 'build';
+        st.stallM = 0;
+      }
       continue;
     }
     // 건설
@@ -226,7 +247,7 @@ export function sitesStep(s: SimState, take: (r: ResId, amt: number, baseId: str
   }
   if (stale.length) {
     s.sites = s.sites.filter((x) => !stale.includes(x));
-    s.decisions.push({ m: s.m, what: `멈춘 공사 ${stale.length}곳 취소(자재 80% 회수)`, why: `${STALL_CANCEL_M}개월 동안 일손을 거의 못 받음: ${stale.map((x) => (x.fac ? facName(x.fac) : x.kind)).join(', ')}` });
+    s.decisions.push({ m: s.m, what: `멈춘 공사 ${stale.length}곳 취소(자재 80% 회수)`, why: `${STALL_CANCEL_M}개월 동안 일손이나 자재를 거의 못 받음: ${stale.map((x) => (x.fac ? facName(x.fac) : x.kind)).join(', ')}` });
   }
   // 시운전 남은 달
   for (const b of s.bases) for (const f of Object.values(b.fac)) if (f.commission) f.commission -= 1;
