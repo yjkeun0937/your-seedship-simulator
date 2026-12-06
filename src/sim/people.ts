@@ -1,12 +1,12 @@
 // 사람(11장), 사회 지표(14장), 기술 도약(8-11).
 
 import { BASES, FAC, LEAP, LEAP_ENERGY_SHARE, LEAP_SHARE, RESEARCH, gravityBirthMult } from './data';
-import { addMod, buildCost, capOf, event, fmt, gravityOf, modAdd, modMul, popSplit, researchBonus, thawingCount } from './model';
+import { addMod, buildCost, capOf, event, fmt, gravityOf, modMul, popSplit, researchBonus, thawingCount } from './model';
 import { between, binomial, poisson, rng } from './rng';
 import type { SimState } from './types';
-import { societyAdd } from './story/directive';
 import { OP } from './tuning';
 import { capacityBirthFactor } from './capacity';
+import { leapDone } from './social';
 
 /** 곰페르츠 연간 사망 위험 */
 function hazard(age: number, lifeExp: number): number {
@@ -135,29 +135,8 @@ export function startWombs(s: SimState, baseId: string, n: number): void {
   s.gest.push({ base: baseId, doneM: s.m + 10, n: take });
 }
 
-// ---------------------------------------------------------------- 사회(14장)
-
-export function societyStep(s: SimState): void {
-  const so = s.society;
-  const sh = s.shortage;
-  // 방침의 사회 목표 몫(5-6)은 값이 아니라 목표에 더한다
-  const target = Math.max(0, Math.min(1, 0.7 - 0.4 * sh.food - 0.2 * sh.housing - 0.2 * sh.goods - 0.1 * sh.childcare + modAdd(s, 'morale') + societyAdd(s, 'morale')));
-  so.morale += (target - so.morale) * 0.07;
-  const systems = new Set(s.bases.map((b) => s.world.bodies[b.body]?.system ?? 'star')).size;
-  const cohT = Math.max(0.1, 0.78 - 0.3 * so.polarization - 0.03 * Math.max(0, systems - 1) + (so.morale - 0.6) * 0.2 + societyAdd(s, 'cohesion'));
-  so.cohesion += (cohT - so.cohesion) * 0.02;
-  const legT = 0.68 + (so.morale - 0.6) * 0.2 + societyAdd(s, 'legitimacy');
-  // 정당성은 장기 신뢰라 천천히 돌아온다(월 0.3%, v0.11 기획자 결정. 예전 1%면 선택 평가의 ±가 쌓이지 않았다)
-  so.legitimacy += (legT - so.legitimacy) * 0.003;
-  const r = rng(s.seed, '여론', s.m);
-  const polT = 0.15 + (so.morale < 0.45 ? 0.2 : 0) + sh.food * 0.3 + societyAdd(s, 'polarization');
-  so.polarization += (polT - so.polarization) * 0.02 + (r() - 0.5) * 0.004;
-  for (const k of ['expand', 'risk', 'consensus', 'ai'] as const) {
-    so.axes[k] = Math.max(0.05, Math.min(0.95, so.axes[k] + (r() - 0.5) * 0.004 * (1 + so.polarization)));
-  }
-  if (sh.food > 0.1) so.axes.risk = Math.max(0.05, so.axes.risk - 0.002);
-  for (const k of ['morale', 'cohesion', 'legitimacy', 'polarization'] as const) so[k] = Math.max(0, Math.min(1, so[k]));
-}
+// 사회 단계는 v0.11.1부터 social.ts(societyStep)
+export { societyStep } from './social';
 
 // ---------------------------------------------------------------- 기술 도약(8-11)
 
@@ -220,6 +199,7 @@ export function techStep(s: SimState): void {
     s.tech.level = lp.to;
     s.tech.leap = undefined;
     event(s, 'leapEnd', `기술 도약 완료: T${lp.to} 시설을 제 효율로 쓸 수 있다`);
+    leapDone(s);
   }
 }
 

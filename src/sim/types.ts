@@ -59,6 +59,8 @@ export interface Site {
   labor: number;
   /** 이번 달 받은 관리력 비율 */
   laborGot: number;
+  /** 공사 일손 중 사람 몫(사기 → 건설 속도, v0.11.1) */
+  hShare?: number;
   /** 새 거점 인력(이동 중에도 묶인다) */
   crew: { h: number; d: number; a: number };
   reason: string;
@@ -147,7 +149,7 @@ export interface CodeEvent {
   m: number;
   kind:
     | 'policy' | 'complete' | 'newbase' | 'thaw' | 'thawEnd' | 'birth' | 'birthFail' | 'podLoss' | 'shortage' | 'blackout' | 'risk' | 'earth'
-    | 'explore' | 'discovery' | 'leap' | 'leapEnd' | 'relocate' | 'alert' | 'milestone' | 'capture' | 'ending' | 'choice' | 'judge';
+    | 'explore' | 'discovery' | 'leap' | 'leapEnd' | 'relocate' | 'alert' | 'milestone' | 'capture' | 'ending' | 'choice' | 'judge' | 'social';
   text: string;
   ref?: string;
   data?: Record<string, number | string>;
@@ -241,6 +243,8 @@ export interface SimState {
   monthEvents: CodeEvent[];
   vitalMonth: [number, number, number, number];
   nextId: number;
+  /** 사회 상태 내부(v0.11.1: 기대 수준, 사회 기억, 성향 기준점·오프셋) */
+  social?: import('./social').SocialState;
   ended?: { kind: string; m: number };
   /** 자동 운영자 내부 기억 */
   op: {

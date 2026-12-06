@@ -14,12 +14,12 @@ export const FATIGUE = 0.7;
 
 /** 정당성 → 반영률(결정 3, 연속): 0.4 이하 50%, 0.7 이상 100% */
 export function reflectionOf(legitimacy: number): number {
-  return 0.5 + 0.5 * Math.max(0, Math.min(1, (legitimacy - 0.4) / 0.3));
+  return 0.5 + 0.5 * Math.max(0, Math.min(1, (legitimacy - 40) / 30));
 }
 
-/** 합의 성향의 표결 지연(10-2): 합의 축이 0.5를 넘는 만큼 최대 6개월 */
+/** 합의 성향의 표결 지연(10-2): 합의 축(−100~+100)이 양수인 만큼 최대 6개월 */
 export function voteDelay(consensus: number): number {
-  return Math.round(Math.max(0, consensus - 0.5) * 2 * 6);
+  return Math.round((Math.max(0, consensus) / 100) * 6);
 }
 
 export function directiveOf(s: SimState): Directive | undefined {

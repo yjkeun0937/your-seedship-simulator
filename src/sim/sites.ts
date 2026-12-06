@@ -11,6 +11,7 @@ import type { Base, Loc, Site, SimState } from './types';
 import { EXPLORE_TIER_MULT } from './data';
 import { travelDv, travelMonths, k } from './world';
 import { riskMul } from './story/directive';
+import { lifeFound, moraleOut } from './social';
 
 const empty = (): Site['crew'] => ({ h: 0, d: 0, a: 0 });
 
@@ -205,7 +206,7 @@ export function sitesStep(s: SimState, take: (r: ResId, amt: number, baseId: str
       continue;
     }
     // 건설
-    const prog = st.kind === 'newbase' ? 1 : st.laborGot;
+    const prog = st.kind === 'newbase' ? 1 : st.laborGot * moraleOut(s, st.hShare ?? 0);
     st.monthsLeft -= prog;
     if (st.monthsLeft <= 1e-6) done.push(st);
     // 교착 풀기(v0.11): 일손을 거의 못 받은 달을 센다
@@ -383,6 +384,7 @@ function discover(s: SimState, body: string): void {
   if (b.type === 'icemoonIn' && r() < 0.03) {
     b.microbes = true;
     found.push('얼음 아래 바다의 생명 흔적');
+    lifeFound(s, b.name);
     rp += F.life;
   }
   addResearch(s, rp, 'discovery');

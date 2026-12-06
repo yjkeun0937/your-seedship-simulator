@@ -12,7 +12,8 @@
     "sample": "python3 tools/make_sample.py",
     "sim": "vite-node tools/sim.ts --",
     "tune": "vite-node tools/tune.ts --",
-    "story": "vite-node tools/storyReport.ts --"
+    "story": "vite-node tools/storyReport.ts --",
+    "social": "vite-node tools/socialReport.ts --"
   },
   "devDependencies": {
     "typescript": "^5.9.3",

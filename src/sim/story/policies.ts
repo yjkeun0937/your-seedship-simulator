@@ -143,14 +143,14 @@ export const POLICIES: PolicyDef[] = [
   },
   {
     id: 'life', name: '생활 개선', kind: 'directive', hint: '주거·보육·의료를 앞세운다',
-    affinity: { expand: -2 }, effects: [{ ch: 'prio', cat: 'life' }, { ch: 'society', key: 'morale', a: 0.04 }],
+    affinity: { expand: -2 }, effects: [{ ch: 'prio', cat: 'life' }, { ch: 'society', key: 'morale', a: 4 }],
     goal: { metric: 'morale', better: 'up' }, trace: { expand: -0.02 },
     feasible: () => ({}), room: (s) => prioRoom(s, 'life'),
   },
   {
     id: 'ration', name: '배급제', kind: 'directive', hint: '식량·소비재를 덜 쓰고 불만을 감수한다',
     affinity: { risk: -1, consensus: -1 },
-    effects: [{ ch: 'need', res: 'food', k: -0.2, flat: true }, { ch: 'need', res: 'goods', k: -0.2, flat: true }, { ch: 'society', key: 'morale', a: -0.075, flat: true }, { ch: 'society', key: 'polarization', a: 0.06, flat: true }],
+    effects: [{ ch: 'need', res: 'food', k: -0.2, flat: true }, { ch: 'need', res: 'goods', k: -0.2, flat: true }, { ch: 'society', key: 'morale', a: -7.5, flat: true }, { ch: 'society', key: 'polarization', a: 6, flat: true }],
     goal: { metric: 'fgMonths', better: 'up' }, trace: { risk: -0.02 },
     feasible: (s) => {
       const fm = s.stock.food / Math.max(1, s.lastFlow.food.use);
@@ -185,9 +185,9 @@ export const POLICIES: PolicyDef[] = [
   },
   {
     id: 'consensus', name: '합의 회복', kind: 'directive', hint: '논의를 넓혀 갈등을 줄인다',
-    affinity: { consensus: 2 }, effects: [{ ch: 'risk', risk: 'protest', k: -0.5 }, { ch: 'society', key: 'polarization', a: -0.06 }, { ch: 'society', key: 'legitimacy', a: 0.04 }],
+    affinity: { consensus: 2 }, effects: [{ ch: 'risk', risk: 'protest', k: -0.5 }, { ch: 'society', key: 'polarization', a: -6 }, { ch: 'society', key: 'legitimacy', a: 4 }],
     goal: { metric: 'polarization', better: 'down' }, trace: { consensus: 0.03 },
-    feasible: (s) => (s.society.polarization > 0.2 || s.society.legitimacy < 0.65 ? {} : false),
+    feasible: (s) => (s.society.polarization > 20 || s.society.legitimacy < 65 ? {} : false),
   },
   // ---- 실행형
   {

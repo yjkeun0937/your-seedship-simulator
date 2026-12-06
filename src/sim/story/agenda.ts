@@ -1,5 +1,6 @@
 // ① 의제 생성(3장): 상태 압력 × 시급 × 대기 회복 + 작은 무작위. 최고가 0.15 미만이면 평시 의제.
 
+import { SOCIAL } from '../socialTuning';
 import { chipPressure, popSplit, spaceFree } from '../model';
 import { rng } from '../rng';
 import type { SimState, Trace } from '../types';
@@ -88,8 +89,9 @@ export const AGENDAS: AgendaDef[] = [
     id: 'social', label: '사회 불안', question: '의사결정에 대한 불만이 쌓이고 있다.', wait: 48, options: ['consensus', 'life'],
     pressure: (s) => {
       const so = s.society;
-      const P = clamp(Math.max((0.5 - so.legitimacy) * 4, (so.polarization - 0.35) * 4, (0.5 - so.morale) * 3));
-      return { P, U: 1.5, why: `정당성 ${so.legitimacy.toFixed(2)}, 양극화 ${so.polarization.toFixed(2)}, 사기 ${so.morale.toFixed(2)}` };
+      const P = clamp(Math.max((50 - so.legitimacy) / 25, (so.polarization - 35) / 25, (50 - so.morale) / 33, (SOCIAL.cohesion.split - so.cohesion) / SOCIAL.cohesion.split));
+      const split = so.cohesion < SOCIAL.cohesion.split ? `, 결속 ${so.cohesion.toFixed(0)}(분열·자치 요구)` : '';
+      return { P, U: 1.5, why: `정당성 ${so.legitimacy.toFixed(0)}, 양극화 ${so.polarization.toFixed(0)}, 사기 ${so.morale.toFixed(0)}${split}` };
     },
   },
   {

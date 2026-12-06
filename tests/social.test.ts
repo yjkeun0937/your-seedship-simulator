@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest';
+import { initState } from '../src/sim/init';
+import { runSim, stepMonth } from '../src/sim/sim';
+import {
+  activeMemories, addMemory, ax01, cohesionSoftChance, defyChoice, humanShare, leaderResult, memSum, moraleMul, moraleOut, provenRight, resolveDisaster, streakEvent,
+} from '../src/sim/social';
+import { SOCIAL } from '../src/sim/socialTuning';
+import { situational } from '../src/sim/story/engine';
+
+const fresh = () => initState({ system: 'keiron', year: 2070, seed: 1 });
+
+describe('사회 상태 v0.11.1: 단위와 영향', () => {
+  it('시작값은 0~100, 성향은 −40~+40', () => {
+    const s = fresh();
+    for (const k of ['morale', 'cohesion', 'legitimacy', 'polarization'] as const) expect(s.society[k]).toBeGreaterThan(1);
+    for (const v of Object.values(s.society.axes)) expect(Math.abs(v)).toBeLessThanOrEqual(40);
+    s.society.axes.expand = 0;
+    expect(ax01(s, 'expand')).toBe(0.5);
+  });
+
+  it('사기 → 생산성: 0이면 0.9, 50이면 1, 100이면 1.1, 사람 몫에만', () => {
+    const s = fresh();
+    s.society.morale = 0;
+    expect(moraleMul(s)).toBeCloseTo(0.9);
+    s.society.morale = 100;
+    expect(moraleMul(s)).toBeCloseTo(1.1);
+    s.society.morale = 30;
+    expect(moraleOut(s, 0)).toBe(1);
+    expect(moraleOut(s, 1)).toBeCloseTo(0.96);
+    expect(moraleOut(s, 0.5)).toBeCloseTo(0.98);
+    // 사람 1 + 드론 0.25(일손 1) → 사람 몫 0.5
+    expect(humanShare({ type: 'mine', labor: { h: 1, d: 0.25, a: 0, ai: 0 } })).toBeCloseTo(0.5);
+  });
+
+  it('결속의 피해 낮춤은 연속: 50 → 0%, 78 → 28%, 95 → 40%(상한)', () => {
+    const s = fresh();
+    s.society.cohesion = 50;
+    expect(cohesionSoftChance(s)).toBe(0);
+    s.society.cohesion = 78;
+    expect(cohesionSoftChance(s)).toBeCloseTo(0.28);
+    s.society.cohesion = 95;
+    expect(cohesionSoftChance(s)).toBe(SOCIAL.cohesion.softMax);
+  });
+});
+
+describe('사회 기억', () => {
+  it('한 지표에 걸린 기억 합은 ±25를 넘지 않는다', () => {
+    const s = fresh();
+    for (let i = 0; i < 5; i++) addMemory(s, { card: 't', label: '시험', years: 5, decay: 'flat', effects: { cohesion: 10 } });
+    expect(memSum(s, 'cohesion')).toBe(25);
+  });
+
+  it('연속형: 2년 안에 또 잘 막으면 다음 단계로 바뀌고, 앞 기억은 끝난다', () => {
+    const s = fresh();
+    streakEvent(s, 'disaster', true);
+    expect(activeMemories(s).map((m) => m.card)).toContain('disaster+1');
+    s.m += 8;
+    streakEvent(s, 'disaster', true);
+    const act = activeMemories(s).map((m) => m.card);
+    expect(act).toContain('disaster+2');
+    expect(act).not.toContain('disaster+1');
+    expect(memSum(s, 'cohesion')).toBeCloseTo(4);
+    // 반대 결과는 나쁜 연속 1단계
+    s.m += 3;
+    streakEvent(s, 'disaster', false);
+    expect(activeMemories(s).map((m) => m.card)).toContain('disaster-1');
+  });
+
+  it('지도부 성과는 비대칭: 좋아짐 +3, 나빠짐 −5(× 무게)', () => {
+    const s = fresh();
+    leaderResult(s, '좋아짐', 1, '탐사 확대');
+    expect(memSum(s, 'legitimacy')).toBeCloseTo(3);
+    leaderResult(s, '나빠짐', 1.5, '탐사 확대');
+    expect(memSum(s, 'legitimacy')).toBeCloseTo(3 - 7.5);
+  });
+
+  it('민심을 거스른 결정: p 30% 미만만, 성공하면 결과로 증명으로 바뀐다', () => {
+    const s = fresh();
+    expect(defyChoice(s, 0.4, 'x')).toBeUndefined();
+    const id = defyChoice(s, 0.1, '무리한 도약')!;
+    expect(memSum(s, 'legitimacy')).toBeCloseTo(-4);
+    provenRight(s, id, '무리한 도약');
+    expect(memSum(s, 'legitimacy')).toBeCloseTo(2);
+  });
+});
+
+describe('재해와 결말 카드', () => {
+  it('중대 이상 재해는 결말 카드를 거치고, 카드의 피해 배율이 기록된다', () => {
+    const s = runSim({ system: 'keiron', year: 2070, seed: 1, months: 60 }).state;
+    const base = s.bases.find((b) => b.kind !== 'ship' && Object.keys(b.fac).length > 3)!;
+    let cards = 0;
+    for (let i = 0; i < 40; i++) {
+      s.m += 25; // 카드 간격을 넘긴다
+      const res = resolveDisaster(s, Math.random, base, 'major', { factors: [] }, 'crust', { facs: () => 0 });
+      if (res.card) cards++;
+      if (res.card && res.card !== 'plain') expect(res.out.some((x) => x.startsWith('결말'))).toBe(true);
+    }
+    expect(cards).toBeGreaterThan(0);
+    expect(Object.keys(s.social!.stats.cards).length).toBeGreaterThan(1);
+  });
+});
+
+describe('선택 확률의 상황 친화도', () => {
+  it('굶주린 사회는 생활 개선에 점수를 더한다(상한 1)', () => {
+    const s = fresh();
+    s.society.morale = 25;
+    expect(situational(s, 'life').v).toBeCloseTo(0.75);
+    s.society.morale = 0;
+    expect(situational(s, 'life').v).toBe(1);
+    expect(situational(s, 'explore').v).toBe(0);
+  });
+
+  it('한 해 돌려도 지표가 범위를 지키고 구조 항이 남는다', () => {
+    const s = fresh();
+    for (let i = 0; i < 24; i++) stepMonth(s);
+    for (const k of ['morale', 'cohesion', 'legitimacy', 'polarization'] as const) {
+      expect(s.society[k]).toBeGreaterThanOrEqual(0);
+      expect(s.society[k]).toBeLessThanOrEqual(100);
+    }
+    expect(Object.keys(s.social!.terms!.morale)).toContain('생활');
+  });
+});

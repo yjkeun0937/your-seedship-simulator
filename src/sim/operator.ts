@@ -10,6 +10,7 @@ import { leapMul, leapPlan, startLeap, startThaw, startWombs } from './people';
 import { labInputMul, researchGate } from './research';
 import { OP, spaceFracOf } from './tuning';
 import { PRIO_NEEDS, catOfNeed, chipReserveOk, knob, needMul, prioBlocked, prioCats, prioHit, rareBody, wNow } from './story/directive';
+import { ax01 } from './social';
 import { siteCost, startBuild, startExplore, startNewBase, startRelocate, startSpace } from './sites';
 import { gravityBirthMult } from './data';
 import type { Base, Loc, SimState, TraceFactor } from './types';
@@ -435,7 +436,8 @@ export function operate(s: SimState): void {
   const chip = chipPressure(s);
   if (chip.tight && !s.op.chipTight) event(s, 'policy', `칩 압박: 비축 ${fmt(s.stock.chip)}(버티는 데 월 ${fmt(chip.load)}, 순소모 월 ${fmt(chip.drain)}) — 탐사·드론 생산·새 거점을 미루고 칩 공장을 앞세운다`);
   s.op.chipTight = chip.tight;
-  const ax = so.axes;
+  // 성향은 −100~+100(v0.11.1). 운영자 손잡이는 예전 0~1 식을 그대로 쓰도록 바꿔 읽는다
+  const ax = { expand: ax01(s, 'expand'), risk: ax01(s, 'risk'), consensus: ax01(s, 'consensus'), ai: ax01(s, 'ai') };
   // 수용 한계(11-8): 최대 인구에 가까워지면 출산(인공자궁 포함)을 줄이고, 사업(씨앗선) 비중을 올린다
   const capF = s.op.capF ?? 1;
   s.op.seedshipPush = capF < 1;
@@ -575,7 +577,7 @@ export function operate(s: SimState): void {
   if (chip.tight) s.op.wantDrones = 0;
   // 부품 자립 방침: 드론 증산을 미룬다
   if (knob(s, 'holdDrones') > 0) s.op.wantDrones = 0;
-  if (upperShort > 0 && idleA < OP_IDLE_BUILD && s.androids * 3 < chipForMachines * 0.3 && (s.tech.level >= 2 || ax.ai > 0.6)) s.op.wantAndroids = Math.min(upperShort / 4 + 1, 20);
+  if (upperShort > 0 && idleA < OP_IDLE_BUILD && s.androids * 3 < chipForMachines * 0.3 && (s.tech.level >= 2 || so.axes.ai > 20)) s.op.wantAndroids = Math.min(upperShort / 4 + 1, 20);
   else s.op.wantAndroids = 0;
   // 노는 드론 재활용: 30% 넘게 노는 달이 12개월 이어지면 노는 비율 15%까지, 한 달에 전체의 10%씩 해체해 자재 절반을 돌려받는다
   // (드론 1기 = 합금 5 + 부품 30 + 첨단 2 → 합금 2.5 + 부품 15 + 첨단 1). 부품·첨단이 바닥났을 때 되찾는 길이기도 하다
@@ -630,7 +632,7 @@ export function operate(s: SimState): void {
   // 드론 공장이 플레어 등으로 깎여 1기 몫이 안 되면(용량 0.1 같은 잔해) 없는 것으로 본다
   const droneFabCap = s.bases.reduce((a, b) => a + (b.fac.dronefab?.cap ?? 0), 0);
   if ((s.op.wantDrones > 0 || firstShort > 20) && droneFabCap < 1 && !s.sites.some((x) => x.fac === 'dronefab')) pushNeed('drones', 1, 2, `1차 관리력 부족 ${Math.round(firstShort)}`);
-  if (s.op.wantAndroids > 0 && s.bases.reduce((a, b) => a + (b.fac.androidfab?.cap ?? 0), 0) < 1 && !s.sites.some((x) => x.fac === 'androidfab')) pushNeed('androids', 1, 1.5, `2·3차 관리력 부족 ${Math.round(upperShort)}`);
+  if (s.op.wantAndroids > 0 && s.bases.reduce((a, b) => a + (b.fac.androidfab?.cap ?? 0), 0) < 1 && !s.sites.some((x) => x.fac === 'androidfab')) pushNeed('androids', 1, 1.5 + 0.3 * Math.max(0, so.axes.ai / 100), `2·3차 관리력 부족 ${Math.round(upperShort)}`);
   if (s.world.era.year !== 2050 && s.people.dormant <= 0) {
     const devices = s.bases.reduce((a, b) => a + (b.fac.womb?.cap ?? 0) * 4, 0) + s.sites.reduce((a, x) => a + (x.fac === 'womb' ? x.cap * 4 : 0), 0);
     const emb = s.people.embryos.earth + s.people.embryos.local;
@@ -724,7 +726,7 @@ export function operate(s: SimState): void {
         // 처음 두 거점(꾸러미 거점과 그다음)은 사람 수로 막지 않는다. 막으면 개척선에 갇힌다
         // 새 거점 개척 방침의 우선권 달(5-4): 거점당 인구 60 → 35명, 수송 부족 기준 10 → 20%
         const pn = prioHit(s, 'newbase');
-        if (nBases >= 2 && perBase < (pn ? 35 : OP.popPerNewBase) && nd.urgency < 3) return 'next';
+        if (nBases >= 2 && perBase < (pn ? 35 : OP.popPerNewBase * (1 - 0.2 * s.society.axes.expand / 100)) && nd.urgency < 3) return 'next';
         if (s.transport.short > (pn ? 0.2 : OP.transportShortMax) && nd.need !== 'prop') return 'next';
       }
       newBodies.add(`${best.l.loc}:${best.l.body}`);
@@ -901,7 +903,7 @@ export function operate(s: SimState): void {
   if (!crisis && !chip.tight && s.op.energyCut <= 0) {
     const sp = popSplit(s);
     const below = s.research < researchNeed(s, Math.max(RESEARCH.packetFloor, leapMul(s)));
-    const share = (below ? RESEARCH.staffShare.below : RESEARCH.staffShare.above) * (0.75 + 0.5 * so.axes.expand) * (1 + knob(s, 'researchShare'));
+    const share = (below ? RESEARCH.staffShare.below : RESEARCH.staffShare.above) * (1 + 0.25 * so.axes.expand / 100) * (1 + knob(s, 'researchShare'));
     const targetCap = (sp.adults * share) / FAC.lab.labor;
     const haveCap = s.bases.reduce((a, b) => a + (b.fac.lab?.cap ?? 0), 0) + s.sites.filter((x) => x.fac === 'lab').reduce((a, x) => a + x.cap, 0);
     const gap = targetCap - haveCap;

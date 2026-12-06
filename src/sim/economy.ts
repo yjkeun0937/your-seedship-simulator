@@ -8,6 +8,7 @@ import { labInputMul as labInputMulOf } from './research';
 import type { Base, Facility, SimState } from './types';
 import { ENV } from './data';
 import { needMul } from './story/directive';
+import { humanShare, moraleOut } from './social';
 
 type Net = Map<string, Record<ResId, number>>;
 
@@ -170,7 +171,7 @@ export function allocateLabor(s: SimState): void {
       rem -= useAi(rem);
       rem -= useA(rem, 4);
       rem -= useH(rem);
-    } else if (j.f.type === 'lab' && s.society.axes.ai > 0.6) {
+    } else if ((j.f.type === 'lab' || j.f.type === 'childcare') && s.society.axes.ai > 20) {
       // 인간 ↔ AI 성향이 AI 쪽이면 연구소에 안드로이드를 먼저 둔다
       rem -= useA(rem, 2);
       rem -= useH(rem);
@@ -179,7 +180,10 @@ export function allocateLabor(s: SimState): void {
       rem -= useA(rem, j.care ? 2 : 4);
     }
     const got = Math.max(0, Math.min(1, (j.need - Math.max(0, rem)) / j.need));
-    if (j.siteIdx !== undefined) s.sites[j.siteIdx].laborGot = got;
+    if (j.siteIdx !== undefined) {
+      s.sites[j.siteIdx].laborGot = got;
+      s.sites[j.siteIdx].hShare = humanShare(j.f);
+    }
     else {
       const full = FAC[j.f.type].labor * j.f.cap;
       j.f.active = Math.min(1, (j.need - Math.max(0, rem)) / full);
@@ -390,6 +394,8 @@ export function productionStep(s: SimState, net: Net): void {
       if (run <= 0 || f.cap <= 0) continue;
       const eff = facEff(s, base, type);
       const ex = extractCoef(s, base, d);
+      // 사기 → 사람 몫 생산성(v0.11.1): 산출에만 곱한다(투입은 그대로)
+      const mo = moraleOut(s, humanShare(f));
       if (d.drones) {
         const max = d.drones * f.cap * run * eff;
         run *= max > 0 ? Math.min(1, s.op.wantDrones / max) : 0;
@@ -419,7 +425,7 @@ export function productionStep(s: SimState, net: Net): void {
       run *= ratio;
       for (const [r, v] of ins) take(s, net, base.id, r, (v * inMul * f.cap * run) / eff);
       for (const [r, v] of outs) {
-        const amt = v * f.cap * run * eff * ex;
+        const amt = v * f.cap * run * eff * ex * mo;
         give(s, net, base.id, r, amt);
         // 자기 생산물로 낸 유지보수 몫을 이번 산출에서 뺀다(upkeepStep의 selfDebt)
         const owe = f.selfDebt?.[r] ?? 0;
@@ -436,7 +442,7 @@ export function productionStep(s: SimState, net: Net): void {
         s.op.wantAndroids = Math.max(0, s.op.wantAndroids - n);
       }
       if (d.research) {
-        const v = d.research * f.cap * run * eff;
+        const v = d.research * f.cap * run * eff * mo;
         s.research += v;
         s.researchMonth.lab += v;
       }

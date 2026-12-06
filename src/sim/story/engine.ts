@@ -3,7 +3,9 @@
 
 import { FAC, RES_NAME, type ResId } from '../data';
 import { addMod, chipPressure, event, fmt, popSplit } from '../model';
-import { cohesionSoften, lossAt, pickSev } from '../risks';
+import { pickSev } from '../risks';
+import { activeMemories, cohesionSoftenC, defyChoice, judgeSuccess, leaderResult, provenRight, pushAxis, resolveDisaster } from '../social';
+import { SOCIAL } from '../socialTuning';
 import { rng } from '../rng';
 import type { Base, CodeEvent, SimState, Trace } from '../types';
 import { AGENDAS, PEACE, pickAgenda, type AgendaDef } from './agenda';
@@ -12,8 +14,6 @@ import { POLICY, metric, type PolicyDef } from './policies';
 import type { AxisKey, Directive, JudgeCat, JudgeRecord, OptionView, SegmentRecord, Situation, StoryOptions, StoryState, Weight } from './types';
 
 export const JUDGE_P: Record<JudgeCat, number> = { 거의확실: 0.95, 유력: 0.75, 반반: 0.5, 희박: 0.2, 기적: 0.05 };
-/** 성향 축 되돌림(월) */
-export const AXIS_RETURN = 0.006;
 const WEIGHT_MUL: Record<Weight, number> = { 사소: 0.5, 중요: 1, 중대: 1.5, 비가역: 2 };
 const NEED_NAME: Record<string, string> = {
   ...RES_NAME, energy: '전력', housing: '주거', childcare: '보육', medical: '의료', drones: '드론', androids: '안드로이드', observatory: '관측소', habitat: '회전 거주구', wombs: '인공자궁',
@@ -38,10 +38,7 @@ export function storyMonth(s: SimState, lastBirths: number): void {
   st.births.push(lastBirths);
   if (st.births.length > 36) st.births.shift();
   if (s.m % 12 === 0) st.popYear.push(popSplit(s).awake);
-  // 세대 교체(14-2 여론): 선택의 흔적이 쌓인 성향 축은 출발 때 값으로 천천히 돌아온다(월 0.6%).
-  // 없으면 흔적 → 성향 확률 → 같은 선택 → 흔적의 순환으로 축이 끝(0.05·0.95)까지 몰렸다(v0.11 검증에서 발견)
-  st.axes0 ??= { ...s.society.axes };
-  for (const k of ['expand', 'risk', 'consensus', 'ai'] as AxisKey[]) s.society.axes[k] += (st.axes0[k] - s.society.axes[k]) * AXIS_RETURN;
+  // v0.11의 '출발값 되돌림(월 0.6%)'은 v0.11.1에서 성향 오프셋 감쇠(월 2%)와 세대 기준점으로 바뀌었다(social.ts)
   // 지난달 우선권이 막혔으면 센다
   if (st.prio?.hit && st.prio.blocked) st.segPrio.blocked++;
   // 첫 구간 시작(선택 없음)
@@ -130,9 +127,9 @@ export function buildChoice(s: SimState, seg: number): { agenda: NonNullable<Seg
     rest.sort((a, b) => dot(a.p.affinity, chosen[0].p.affinity) - dot(b.p.affinity, chosen[0].p.affinity) || b.score - a.score);
     chosen.push(rest[0]);
   }
-  // 성향 확률(8장): s_i = Σ 친화도 × (축 − 0.5) × 2, p ∝ e^(1.5 s)
+  // 성향 확률(8장): s_i = Σ 친화도 × 축 ÷ 100 + 상황 점수(v0.11.1, 상한 +1), p ∝ e^(1.5 s)
   const ax = s.society.axes;
-  const sc = chosen.map((c) => (Object.entries(c.p.affinity) as [AxisKey, number][]).reduce((v, [k, a]) => v + a * (ax[k] - 0.5) * 2, 0));
+  const sc = chosen.map((c) => (Object.entries(c.p.affinity) as [AxisKey, number][]).reduce((v, [k, a]) => v + (a * ax[k]) / 100, 0) + situational(s, c.p.id).v);
   const ex = sc.map((v) => Math.exp(1.5 * v));
   const tot = ex.reduce((a, b) => a + b, 0);
   const pr = pick.def.pressure(s);
@@ -152,6 +149,31 @@ export function buildChoice(s: SimState, seg: number): { agenda: NonNullable<Seg
     question: `${def.question}${pr.why && def !== PEACE ? ` (${pr.why})` : ''}`,
     weight, options, situation: situationOf(s, options),
   };
+}
+
+/** 상황 친화도(사회 개선 기획 6장): 사회 상태가 맞는 선택안에 점수를 더한다(상한 +1) */
+export function situational(s: SimState, policy: string): { v: number; tags: string[] } {
+  const so = s.society;
+  const mem = new Set(activeMemories(s).map((m) => m.card));
+  const tags: string[] = [];
+  let v = 0;
+  if (['life', 'ration', 'food'].includes(policy) && so.morale < 40) {
+    v += Math.min(1, (40 - so.morale) / 20);
+    tags.push('살림');
+  }
+  if (['safety', 'cleanup!'].includes(policy) && (s.op.crisis || mem.has('disaster-2') || mem.has('disaster-3'))) {
+    v += 0.5;
+    tags.push('안전');
+  }
+  if (policy === 'consensus' && (so.legitimacy < 45 || so.polarization > 35)) {
+    v += 0.5;
+    tags.push('화합');
+  }
+  if (['explore', 'newbase', 'leap!', 'explore!', 'settle!'].includes(policy) && (mem.has('disaster+3') || mem.has('era'))) {
+    v += 0.3;
+    tags.push('도전');
+  }
+  return { v: Math.min(1, v), tags };
 }
 
 /** 선택 시점의 상황 표시(4-5) */
@@ -196,18 +218,21 @@ function applyChoice(s: SimState, rec: SegmentRecord, opt: OptionView, months: n
   const p = POLICY[opt.policy];
   const so = s.society;
   const reflection = reflectionOf(so.legitimacy);
-  // 반발(14-2): 정당성 0.4 미만이면 선택 때 반발이 인다(합의 회복 방침 중이면 덜하다)
-  if (so.legitimacy < 0.4 && rng(s.seed, '반발', st.seg)() < 0.8 * riskMul(s, 'protest')) {
-    addMod(s, { source: 'event', target: { kind: 'morale' }, op: 'add', value: -0.03, duration: { months: 12, startM: s.m }, label: '결정에 대한 반발' });
-    so.polarization = Math.min(1, so.polarization + 0.05);
-    event(s, 'policy', `결정에 대한 반발: 정당성 ${so.legitimacy.toFixed(2)} — 사기 −0.03(12개월), 양극화 +0.05`);
+  // 반발(14-2): 정당성 40 미만이면 선택 때 반발이 인다(합의 회복 방침 중이면 덜하다)
+  if (so.legitimacy < 40 && rng(s.seed, '반발', st.seg)() < 0.8 * riskMul(s, 'protest')) {
+    addMod(s, { source: 'event', target: { kind: 'morale' }, op: 'add', value: -3, duration: { months: 12, startM: s.m }, label: '결정에 대한 반발' });
+    so.polarization = Math.min(100, so.polarization + 5);
+    event(s, 'policy', `결정에 대한 반발: 정당성 ${so.legitimacy.toFixed(0)} — 사기 −3(12개월), 양극화 +5`);
   }
+  // 민심을 거스른 결정(결정 6): 고른 안의 가능성이 30% 미만
+  const defy = defyChoice(s, opt.p, opt.label);
+  st.defy = defy ? { memId: defy, label: opt.label } : undefined;
   const streak = st.last?.policy === p.id ? st.last.streak + 1 : 0;
   st.last = { policy: p.id, streak };
   const trace: Trace = {
     factors: [
-      { name: '정당성', value: so.legitimacy.toFixed(2) },
-      { name: '반영률', value: `${Math.round(reflection * 100)}%`, how: '0.5 + 0.5 × clamp((정당성 − 0.4) ÷ 0.3)' },
+      { name: '정당성', value: so.legitimacy.toFixed(0) },
+      { name: '반영률', value: `${Math.round(reflection * 100)}%`, how: '0.5 + 0.5 × clamp((정당성 − 40) ÷ 30)' },
       { name: '연속 선택', value: streak, how: streak ? `× ${FATIGUE}^${streak}` : '' },
       { name: '선택자', value: st.opt.chooser },
     ],
@@ -259,18 +284,24 @@ function rollJudge(s: SimState, p: PolicyDef, opt: OptionView, reflection: numbe
 
 function applyJudge(s: SimState, j: JudgeRecord): void {
   j.applied = true;
-  if (j.success) return;
+  if (j.success) {
+    judgeSuccess(s, POLICY[j.policy]?.name ?? j.policy);
+    return;
+  }
   const r = rng(s.seed, '판정결과', j.id);
   const tr: Trace = { factors: [] };
-  const sev = cohesionSoften(s, r, pickSev(r, [0.6, 0.32, 0.08]), tr);
-  j.trace.factors.push(...tr.factors, { name: '피해 크기', value: sev });
+  const sev0 = pickSev(r, [0.6, 0.32, 0.08]);
+  // 도약 실패는 재해 처리(결속·결말 카드)를 거치고, 나머지는 결속으로만 낮춘다
+  let sev = j.policy === 'leap!' ? sev0 : cohesionSoftenC(s, r, sev0, tr);
   const frac = sev === 'minor' ? 0.15 : sev === 'major' ? 0.35 : 0.65;
   let out = '';
   if (j.policy === 'leap!') {
     const base = [...s.bases].filter((b) => b.kind !== 'ship').sort((a, b) => facCount(b) - facCount(a))[0];
-    if (base) out = `${base.name}: ${lossAt(s, r, base, sev, { facs: (t) => (FAC[t].cat === 'industry' ? 1 : 0) }).join(', ') || '피해 경미'}`;
-    s.society.legitimacy = Math.max(0, s.society.legitimacy - 0.03);
-    out += ', 정당성 −0.03';
+    if (base) {
+      const res = resolveDisaster(s, r, base, sev0, tr, 'judge', { facs: (t) => (FAC[t].cat === 'industry' ? 1 : 0) });
+      sev = res.sev;
+      out = `${base.name}: ${res.out.join(', ') || '피해 경미'}`;
+    }
   } else if (j.policy === 'explore!') {
     const ms = s.missions[s.missions.length - 1];
     const lost = Math.round((ms?.drones ?? 10) * frac);
@@ -283,9 +314,10 @@ function applyJudge(s: SimState, j: JudgeRecord): void {
       for (const k of Object.keys(site.got) as ResId[]) site.got[k] = (site.got[k] ?? 0) * (1 - frac);
       if (site.phase === 'build') site.phase = 'gather';
     }
-    addMod(s, { source: 'event', target: { kind: 'morale' }, op: 'add', value: -0.02, duration: { months: 12, startM: s.m }, label: '개척 사고' });
-    out = `새 거점 자재 ${Math.round(frac * 100)}% 손실, 사기 −0.02`;
+    addMod(s, { source: 'event', target: { kind: 'morale' }, op: 'add', value: -2, duration: { months: 12, startM: s.m }, label: '개척 사고' });
+    out = `새 거점 자재 ${Math.round(frac * 100)}% 손실, 사기 −2`;
   }
+  j.trace.factors.push(...tr.factors, { name: '피해 크기', value: sev });
   j.effect = out;
   event(s, 'judge', `판정 ${j.id} 결과(${sev === 'minor' ? '경미' : sev === 'major' ? '중대' : '치명'}): ${out}`, { trace: j.trace });
 }
@@ -307,17 +339,25 @@ function evaluate(s: SimState, rec: SegmentRecord): void {
   let result: '좋아짐' | '그대로' | '나빠짐' = diff > tol ? '좋아짐' : diff < -tol ? '나빠짐' : '그대로';
   // 실행형 판정 실패는 결과와 상관없이 나빠짐
   if (rec.judge && !rec.judge.success) result = '나빠짐';
-  const delta = (result === '좋아짐' ? 0.03 : result === '나빠짐' ? -0.03 : 0) * WEIGHT_MUL[d.weight];
-  s.society.legitimacy = Math.max(0, Math.min(1, s.society.legitimacy + delta));
+  // 정당성은 값에 바로 더하지 않고 '성과 기억'으로 남긴다(v0.11.1: 좋아짐 +3, 나빠짐 −5 × 무게 배율, 10년 감쇠)
+  const wm = WEIGHT_MUL[d.weight];
+  const delta = result === '좋아짐' ? 3 * wm : result === '나빠짐' ? -5 * wm : 0;
   const p = POLICY[d.policy];
+  leaderResult(s, result, wm, p?.name ?? d.policy);
+  const st = s.story!;
+  if (st.defy) {
+    if (result === '좋아짐') provenRight(s, st.defy.memId, st.defy.label);
+    st.defy = undefined;
+  }
+  // 방침의 흔적: 성향 오프셋을 민다(예전 0~1 단위 × 200)
   const traceAxes: Partial<Record<AxisKey, number>> = {};
   for (const [k, v] of Object.entries(p?.trace ?? {}) as [AxisKey, number][]) {
-    const dv = v * d.reflection;
-    s.society.axes[k] = Math.max(0.05, Math.min(0.95, s.society.axes[k] + dv));
-    traceAxes[k] = Math.round(dv * 1000) / 1000;
+    const dv = v * d.reflection * SOCIAL.axes.traceMul;
+    pushAxis(s, k, dv);
+    traceAxes[k] = Math.round(dv * 10) / 10;
   }
   rec.evaluation = { policy: d.policy, metric: d.goal.metric, start, end, result, legitimacyDelta: delta, traceAxes };
-  event(s, 'choice', `평가: ${p?.name ?? d.policy} — ${d.goal.metric} ${fmtV(start)} → ${fmtV(end)}, ${result}(정당성 ${delta >= 0 ? '+' : ''}${delta.toFixed(3)})`);
+  event(s, 'choice', `평가: ${p?.name ?? d.policy} — ${d.goal.metric} ${fmtV(start)} → ${fmtV(end)}, ${result}(성과 기억 정당성 ${delta >= 0 ? '+' : ''}${delta.toFixed(1)})`);
 }
 
 const fmtV = (v: number) => (Math.abs(v) >= 100 ? fmt(v) : v.toFixed(2));
@@ -335,7 +375,7 @@ function checkStable(s: SimState): void {
     if (!(a > 0) || Math.abs(b / a - 1) > 0.01) return;
   }
   const nb = s.bases.filter((b) => b.kind !== 'ship').length;
-  if (s.sites.length > nb || s.society.morale < 0.6) return;
+  if (s.sites.length > nb || s.society.morale < 60) return;
   st.stable = s.m;
   event(s, 'milestone', `안정 정착: 30년 동안 인구가 10년마다 ±1% 안에 머물렀다. '여기서 기록을 맺을까?' — 자동 결정: 계속`);
 }

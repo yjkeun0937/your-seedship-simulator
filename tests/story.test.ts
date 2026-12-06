@@ -23,13 +23,14 @@ describe('이야기 엔진: 방침 모디파이어(5장)', () => {
     expect(wAt(d, 2)).toBe(0);
     expect(wAt(d, 3)).toBeCloseTo(0.8);
     expect(wAt(d, 24)).toBeCloseTo(0.1, 3);
-    expect(voteDelay(1)).toBe(6);
-    expect(voteDelay(0.4)).toBe(0);
+    expect(voteDelay(100)).toBe(6);
+    expect(voteDelay(50)).toBe(3);
+    expect(voteDelay(-20)).toBe(0);
   });
   it('반영률: 연속 함수(결정 3)', () => {
-    expect(reflectionOf(0.35)).toBe(0.5);
-    expect(reflectionOf(0.55)).toBeCloseTo(0.75);
-    expect(reflectionOf(0.71)).toBe(1);
+    expect(reflectionOf(35)).toBe(0.5);
+    expect(reflectionOf(55)).toBeCloseTo(0.75);
+    expect(reflectionOf(71)).toBe(1);
     expect(BASE_STRENGTH).toBe(0.8);
   });
 });

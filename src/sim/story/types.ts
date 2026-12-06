@@ -136,6 +136,8 @@ export interface StoryState {
   segments: SegmentRecord[];
   /** 출발 때 성향 축(세대 교체에 따른 되돌림의 기준) */
   axes0?: Record<AxisKey, number>;
+  /** 이번 구간의 '민심을 거스른 결정' 기억(성공하면 '결과로 증명'으로 바뀐다) */
+  defy?: { memId: string; label: string };
   /** 최근 달별 출생(평가 지표, 36개월) */
   births: number[];
   /** 해마다 깨어 있는 인구(안정 정착 판정) */

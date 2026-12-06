@@ -67,7 +67,8 @@ export function initState(opt: SimOptions): SimState {
   for (const [k, v] of Object.entries(era.kit)) kits[k] = Math.round(v * emKit);
   const kitBases: BaseKind[] = [...era.kitBases];
 
-  const ax = () => Math.min(0.85, Math.max(0.15, 0.5 + between(r, -0.2, 0.2)));
+  // 성향은 −100~+100(0이 중립). 출발 문화는 −40~+40(v0.11.1)
+  const ax = () => Math.round(between(r, -40, 40) * 10) / 10;
   // 연구 시작값: 지구에서 가져온 지식. 긴급 출발은 준비 기간에 따라 덜 가져온다
   const research = RESEARCH.start[opt.year] * (em ? (RESEARCH.emergencyKeep[em] ?? 0.5) : 1);
   const s: SimState = {
@@ -96,11 +97,12 @@ export function initState(opt: SimOptions): SimState {
     androids: era.androids,
     aiBase: { [world.homeSystem]: era.ai },
     society: {
-      morale: em ? 0.55 : 0.65,
-      cohesion: em ? 0.9 : 0.75,
-      legitimacy: em ? 0.5 : 0.7,
+      // 사회 지표는 0~100(v0.11.1)
+      morale: em ? 55 : 65,
+      cohesion: em ? 90 : 75,
+      legitimacy: em ? 50 : 70,
       axes: { expand: ax(), risk: ax(), consensus: ax(), ai: ax() },
-      polarization: 0.15,
+      polarization: 15,
     },
     tech: { level: era.level },
     modifiers: [],
