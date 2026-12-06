@@ -4,7 +4,7 @@ import type { ResId } from '../data';
 import type { Trace } from '../types';
 
 /** 우선권 범주(5-4). 건설 범주는 운영자 필요(Need) 묶음, 탐사·새 거점은 따로 */
-export type PrioCat = 'food' | 'parts' | 'energy' | 'life' | 'safety' | 'explore' | 'newbase';
+export type PrioCat = 'food' | 'parts' | 'energy' | 'life' | 'leisure' | 'safety' | 'explore' | 'newbase';
 
 /** 운영자 손잡이(연속 보정) */
 export type OpKnob = 'caution' | 'wombTarget' | 'researchShare' | 'labChipMonths' | 'margin' | 'holdDrones' | 'holdNewBase' | 'comfort';
@@ -37,7 +37,8 @@ export interface Directive {
   tail: number;
   reflection: number;
   effects: DirectiveEffect[];
-  goal: { metric: string; start: number; better: 'up' | 'down' };
+  /** trend: 방침이 없었다면 기간 동안 변했을 양(직전 같은 길이의 변화, v0.11.3 '자연 추세 대비') */
+  goal: { metric: string; start: number; better: 'up' | 'down'; trend?: number };
   weight: Weight;
   trace: Trace;
 }
@@ -98,7 +99,7 @@ export interface SegmentRecord {
   situation?: Situation;
   directive?: { policy: string; w0: number; reflection: number; delayM: number; months: number };
   judge?: JudgeRecord;
-  evaluation?: { policy: string; metric: string; start: number; end: number; result: '좋아짐' | '그대로' | '나빠짐'; legitimacyDelta: number; traceAxes?: Partial<Record<AxisKey, number>> };
+  evaluation?: { policy: string; metric: string; start: number; end: number; trend?: number; score?: number; result: '좋아짐' | '그대로' | '나빠짐'; legitimacyDelta: number; traceAxes?: Partial<Record<AxisKey, number>> };
   /** 우선권 추첨 기록(달, w, 주사위, 쓰임) */
   prio?: { hits: number; months: number; blocked: number };
   /** 사건 고르기(9장): AI(v0.12)에 넘길 구간 요약 */
@@ -145,4 +146,10 @@ export interface StoryState {
   stable?: number;
   /** 이번 구간에 쓴 진행 중 기록 */
   cur?: SegmentRecord;
+  /** 평가 지표의 달별 값(최근 40개월, 자연 추세 계산) */
+  hist: Record<string, number[]>;
+  /** 새 거점 공사의 착공(처음 본 달, 예정 개월) */
+  newbaseStarts: { id: string; m: number; plan: number }[];
+  /** 새 거점 약속: 착공으로 얻은 '약속 이행' 기억과 지켜볼 공사 */
+  promises: { memId: string; sites: string[]; weightMul: number; late?: boolean }[];
 }

@@ -320,13 +320,14 @@ export function disasterAverted(s: SimState): void {
 
 // ---------------------------------------------------------------- 지도부 성과(4-2)와 선택
 
-export function leaderResult(s: SimState, result: '좋아짐' | '그대로' | '나빠짐', weightMul: number, policy: string): void {
+export function leaderResult(s: SimState, result: '좋아짐' | '그대로' | '나빠짐', weightMul: number, policy: string): string | undefined {
   const st = soc(s);
-  if (result === '그대로') return;
+  if (result === '그대로') return undefined;
+  let id: string;
   if (result === '좋아짐') {
     st.leader.good++;
     st.leader.bad = 0;
-    addMemory(s, { card: 'promise+', label: '약속 이행', years: 10, effects: { legitimacy: Math.round(3 * weightMul * 10) / 10 }, story: `'${policy}' 방침이 목표를 이뤘다` });
+    id = addMemory(s, { card: 'promise+', label: '약속 이행', years: 10, effects: { legitimacy: Math.round(3 * weightMul * 10) / 10 }, story: `'${policy}' 방침이 목표를 이뤘다` }).id;
     if (st.leader.good >= 3) {
       st.leader.good = 0;
       addMemory(s, { card: 'able', label: '유능한 지도부', years: 10, effects: { legitimacy: 6, cohesion: 2 }, story: '방침이 세 번 잇따라 성공했다' });
@@ -334,12 +335,31 @@ export function leaderResult(s: SimState, result: '좋아짐' | '그대로' | '�
   } else {
     st.leader.bad++;
     st.leader.good = 0;
-    addMemory(s, { card: 'promise-', label: '약속 불이행', years: 10, effects: { legitimacy: -Math.round(5 * weightMul * 10) / 10 }, story: `'${policy}' 방침이 목표를 이루지 못했다` });
+    id = addMemory(s, { card: 'promise-', label: '약속 불이행', years: 10, effects: { legitimacy: -Math.round(5 * weightMul * 10) / 10 }, story: `'${policy}' 방침이 목표를 이루지 못했다` }).id;
     if (st.leader.bad >= 3) {
       st.leader.bad = 0;
       addMemory(s, { card: 'shaky', label: '흔들리는 지도부', years: 10, effects: { legitimacy: -8, polarization: 5 }, story: '방침이 세 번 잇따라 실패했다' });
     }
   }
+  return id;
+}
+
+/**
+ * 새 거점 약속의 뒤탈(v0.11.3): 착공으로 얻은 '약속 이행' 기억을
+ * 늦은 완공(예정의 2배 넘게)이면 남은 값의 절반으로, 취소면 끝내고 '약속 불이행'(25% 크기)을 남긴다
+ */
+export function promiseLate(s: SimState, memId: string, where: string): void {
+  const m = soc(s).memories.find((x) => x.id === memId);
+  if (!m || s.m >= (m.endM ?? m.startM + m.months)) return;
+  if (m.effects.legitimacy) m.effects.legitimacy /= 2;
+  m.story += ` — ${where} 완공이 크게 늦어 기대가 꺾였다`;
+  event(s, 'social', `사회 기억 '${m.label}' 절반으로: ${where} 개척지 완공이 예정의 두 배 넘게 걸렸다`);
+}
+
+export function promiseBroken(s: SimState, memId: string, where: string, weightMul: number): void {
+  const m = soc(s).memories.find((x) => x.id === memId);
+  if (m && s.m < (m.endM ?? m.startM + m.months)) m.endM = s.m;
+  addMemory(s, { card: 'promise-', label: '약속 불이행(개척 취소)', years: 10, effects: { legitimacy: -Math.round(5 * weightMul * SOCIAL.brokenShare * 10) / 10 }, story: `착공했던 ${where} 개척지 공사가 취소되었다` });
 }
 
 /** 민심을 거스른 결정(결정 6): 고른 안의 p가 30% 미만 */

@@ -111,7 +111,9 @@ export const PRIO_NEEDS: Record<PrioCat, string[]> = {
   food: ['food'],
   parts: ['parts', 'chip', 'alloy'],
   energy: ['energy'],
-  life: ['housing', 'childcare', 'medical', 'amenity'],
+  life: ['housing', 'childcare', 'medical'],
+  // 여가 확충(v0.11.3): 쾌적 시설과 그 투입인 소비재
+  leisure: ['amenity', 'goods'],
   safety: ['observatory', 'medical'],
   explore: [],
   newbase: [],
@@ -124,6 +126,14 @@ export function catOfNeed(need: string): PrioCat | undefined {
 }
 
 const G: Record<string, number> = { S: 1.5, A: 1.2, B: 1, C: 0.6, D: 0.3, E: 0.1, '-': 0 };
+
+/** 새 거점을 세울 만한 천체(탐사함, 거대 행성·소행성대 아님, 거점·공사 없음), 공간이 큰 순 */
+export function settleTargets(s: SimState): string[] {
+  return Object.values(s.world.bodies)
+    .filter((b) => s.explored[b.id] && !b.giant && b.type !== 'belt' && !s.bases.some((x) => x.body === b.id) && !s.sites.some((x) => x.body === b.id))
+    .sort((a, b) => b.space - a.space)
+    .map((b) => b.id);
+}
 
 /** 희소 원소 천체(칩 압박 중 탐사 예외): 희소 등급 B 이상 */
 export function rareBody(s: SimState, id: string): boolean {

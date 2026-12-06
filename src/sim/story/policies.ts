@@ -1,12 +1,13 @@
 // 선택안 목록(4-4, 5-8, 6장): 방침형 12개 + 실행형 4개. 효과의 숫자는 모두 여기 있다(AI는 고르기만, v0.12).
 
+import { comfortOf } from '../social';
 import { RESEARCH } from '../data';
 import { chipPressure, popSplit, researchNeed } from '../model';
 import { balance } from '../operator';
 import { leapMul, leapPlan, startLeap } from '../people';
 import { startExplore, startNewBase } from '../sites';
 import type { SimState } from '../types';
-import { PRIO_NEEDS, chipReserveOk, rareBody } from './directive';
+import { PRIO_NEEDS, chipReserveOk, rareBody, settleTargets } from './directive';
 import type { AxisKey, DirectiveEffect, JudgeCat, PrioCat } from './types';
 
 export interface PolicyDef {
@@ -63,6 +64,8 @@ export function metric(s: SimState, name: string, target?: string): number {
     case 'targetBase': return target && s.bases.some((b) => b.body === target) ? 1 : 0;
     case 'leap': return s.tech.leap ? s.tech.leap.progress : s.tech.level;
     case 'crisis': return s.op.crisisMonths;
+    case 'comfort': return comfortOf(s).ratio;
+    case 'newbaseStarts': return s.story?.newbaseStarts.length ?? 0;
     default: return 0;
   }
 }
@@ -89,12 +92,6 @@ export function exploreTargets(s: SimState): { id: string; v: number }[] {
 }
 
 /** 거점을 세울 만한 탐사 완료 천체(거점 없음, 거대행성·항성 제외) */
-function settleTargets(s: SimState): string[] {
-  return Object.values(s.world.bodies)
-    .filter((b) => s.explored[b.id] && !b.giant && b.type !== 'belt' && !s.bases.some((x) => x.body === b.id) && !s.sites.some((x) => x.body === b.id))
-    .sort((a, b) => b.space - a.space)
-    .map((b) => b.id);
-}
 
 const freeDrones = (s: SimState) => s.drones - s.missions.reduce((a, m) => a + m.drones, 0) - s.sites.reduce((a, x) => a + x.crew.d, 0);
 
@@ -119,7 +116,7 @@ export const POLICIES: PolicyDef[] = [
   {
     id: 'newbase', name: '새 거점 개척', kind: 'directive', hint: '새 거점을 세우는 기준을 느슨하게 한다',
     affinity: { expand: 2, risk: 1 }, effects: [{ ch: 'prio', cat: 'newbase' }],
-    goal: { metric: 'bases', better: 'up' }, trace: { expand: 0.03 },
+    goal: { metric: 'newbaseStarts', better: 'up' }, trace: { expand: 0.03 },
     feasible: (s) => (settleTargets(s).length || s.bases.length < 6 ? {} : false),
     room: (s) => (chipPressure(s).tight ? { room: 0.4, note: '칩 압박 중에는 새 거점이 보류된다' } : { room: 1 }),
   },
@@ -142,10 +139,18 @@ export const POLICIES: PolicyDef[] = [
     feasible: () => ({}), room: (s) => prioRoom(s, 'energy'),
   },
   {
-    id: 'life', name: '생활 개선', kind: 'directive', hint: '주거·보육·의료·쾌적 시설을 앞세운다',
-    affinity: { expand: -2 }, effects: [{ ch: 'prio', cat: 'life' }, { ch: 'society', key: 'morale', a: 4 }, { ch: 'knob', knob: 'comfort', k: 0.3 }],
+    id: 'life', name: '생활 개선', kind: 'directive', hint: '주거·보육·의료를 앞세운다',
+    affinity: { expand: -2 }, effects: [{ ch: 'prio', cat: 'life' }, { ch: 'society', key: 'morale', a: 4 }],
     goal: { metric: 'morale', better: 'up' }, trace: { expand: -0.02 },
     feasible: () => ({}), room: (s) => prioRoom(s, 'life'),
+  },
+  {
+    // v0.11.3: 생활 개선(기본 생활)과 역할을 나눈 여가 방침. 결의가 생기면 결의 안건으로도 쓴다
+    id: 'leisure', name: '여가 확충', kind: 'directive', hint: '쾌적 시설을 늘리고 소비재를 넉넉히 둔다',
+    affinity: { expand: -1, consensus: 1 },
+    effects: [{ ch: 'prio', cat: 'leisure' }, { ch: 'knob', knob: 'comfort', k: 0.5 }, { ch: 'knob', knob: 'margin', k: 0.25, cat: 'leisure' }],
+    goal: { metric: 'comfort', better: 'up' }, trace: { expand: -0.01, consensus: 0.01 },
+    feasible: () => ({}), room: (s) => prioRoom(s, 'leisure'),
   },
   {
     id: 'ration', name: '배급제', kind: 'directive', hint: '식량·소비재를 덜 쓰고 불만을 감수한다',
@@ -167,7 +172,8 @@ export const POLICIES: PolicyDef[] = [
   {
     id: 'births-', name: '출산 조절', kind: 'directive', hint: '해동·출생을 늦춘다',
     affinity: { expand: -1, risk: -1 }, effects: [{ ch: 'knob', knob: 'caution', k: -0.5 }],
-    goal: { metric: 'childShort', better: 'down' }, trace: { expand: -0.02 },
+    // v0.11.3: 보육 부족률은 거의 늘 0이라 자연 추세 대비 평가가 안 돼(434번 중 412번 그대로) 출생 수(줄이기)로 본다
+    goal: { metric: 'births', better: 'down' }, trace: { expand: -0.02 },
     feasible: (s) => (popSplit(s).children > 0 ? {} : false),
   },
   {

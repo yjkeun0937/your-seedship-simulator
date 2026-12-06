@@ -169,7 +169,7 @@ export const FAC: Record<string, FacDef> = Object.fromEntries(
     F({ id: 'mirror', name: '궤도 거울·차광막', cat: 'terra', tier: 3, adv: true, cost: [0, 1000, 500], months: 30, labor: 1, job: 2, energy: 0, where: 'space', manual: true }),
     // 8-6 생활
     F({ id: 'housing', name: '거주 시설', cat: 'life', tier: 1, cost: [80, 30, 50], months: 3, labor: 1, job: 1, energy: 40, inputs: { vol: 2, n2: 0.2 }, housing: 20, where: 'any' }),
-    F({ id: 'amenity', name: '쾌적 시설', cat: 'life', tier: 1, cost: [60, 20, 0], months: 2, labor: 1, job: 1, energy: 20, comfort: 50, where: 'any' }),
+    F({ id: 'amenity', name: '쾌적 시설', cat: 'life', tier: 1, cost: [60, 20, 0], months: 2, labor: 1, job: 1, energy: 20, inputs: { goods: 200 }, comfort: 50, where: 'any' }),
     F({ id: 'medical', name: '의료 시설', cat: 'life', tier: 1, cost: [60, 40, 200], months: 4, labor: 4, job: 3, energy: 100, inputs: { goods: 200 }, medical: 500, where: 'any' }),
     // 8-7 보육·교육
     F({ id: 'childcare', name: '보육 시설', cat: 'care', tier: 1, cost: [60, 20, 50], months: 2, labor: 3, job: 3, care: true, energy: 30, inputs: { goods: 300 }, childcare: 20, where: 'any' }),
@@ -198,7 +198,8 @@ export const CHAIN_ORDER: string[] = [
   'greenhouse', 'hydro', 'openfarm', 'synth',
   'smelter', 'propplant', 'fuelplant', 'ffuelplant', 'goodsplant', 'partsfab', 'chipfab',
   'dronefab', 'androidfab', 'compute', 'plasma',
-  'housing', 'amenity', 'medical', 'childcare', 'education', 'observatory', 'defense', 'earthcomm',
+  // 쾌적 시설은 보육·의료 다음에 소비재를 받는다(v0.11.3: 모자라면 여가부터 줄어든다)
+  'housing', 'medical', 'childcare', 'amenity', 'education', 'observatory', 'defense', 'earthcomm',
   'shipyard', 'massdriver', 'elevator', 'radiator', 'control', 'atmoplant', 'ecoseed', 'mirror', 'womb',
   'lab',
 ];

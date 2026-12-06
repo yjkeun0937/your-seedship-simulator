@@ -59,6 +59,8 @@ export interface Site {
   labor: number;
   /** 이번 달 받은 관리력 비율 */
   laborGot: number;
+  /** 정전 중 비상 대체 자재를 썼다(v0.11.3) */
+  emergency?: boolean;
   /** 공사 일손 중 사람 몫(사기 → 건설 속도, v0.11.1) */
   hShare?: number;
   /** 새 거점 인력(이동 중에도 묶인다) */
@@ -245,6 +247,8 @@ export interface SimState {
   nextId: number;
   /** 사회 상태 내부(v0.11.1: 기대 수준, 사회 기억, 성향 기준점·오프셋) */
   social?: import('./social').SocialState;
+  /** 취소된 공사 id(최근 것, 이야기 엔진이 새 거점 약속의 뒤탈을 본다. v0.11.3) */
+  siteCancelled?: string[];
   ended?: { kind: string; m: number };
   /** 자동 운영자 내부 기억 */
   op: {

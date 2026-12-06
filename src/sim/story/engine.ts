@@ -4,7 +4,7 @@
 import { FAC, RES_NAME, type ResId } from '../data';
 import { addMod, chipPressure, event, fmt, popSplit } from '../model';
 import { pickSev } from '../risks';
-import { activeMemories, cohesionSoftenC, defyChoice, judgeSuccess, leaderResult, provenRight, pushAxis, resolveDisaster } from '../social';
+import { activeMemories, cohesionSoftenC, defyChoice, promiseBroken, promiseLate, judgeSuccess, leaderResult, provenRight, pushAxis, resolveDisaster } from '../social';
 import { SOCIAL } from '../socialTuning';
 import { rng } from '../rng';
 import type { Base, CodeEvent, SimState, Trace } from '../types';
@@ -20,7 +20,7 @@ const NEED_NAME: Record<string, string> = {
 };
 
 export function initStory(opt: StoryOptions): StoryState {
-  return { opt, seg: 0, segStart: 0, segEnd: 0, asked: {}, segPrio: { hits: 0, months: 0, blocked: 0 }, judges: [], segments: [], popYear: [], births: [] };
+  return { opt, seg: 0, segStart: 0, segEnd: 0, asked: {}, segPrio: { hits: 0, months: 0, blocked: 0 }, judges: [], segments: [], popYear: [], births: [], hist: {}, newbaseStarts: [], promises: [] };
 }
 
 function segLength(s: SimState, seg: number): number {
@@ -38,6 +38,13 @@ export function storyMonth(s: SimState, lastBirths: number): void {
   st.births.push(lastBirths);
   if (st.births.length > 36) st.births.shift();
   if (s.m % 12 === 0) st.popYear.push(popSplit(s).awake);
+  watchNewbase(s);
+  // 평가 지표의 달별 값(자연 추세)
+  for (const k of Object.keys(EVAL_BANDS)) {
+    const h = (st.hist[k] ??= []);
+    h.push(metric(s, k));
+    if (h.length > 40) h.shift();
+  }
   // v0.11의 '출발값 되돌림(월 0.6%)'은 v0.11.1에서 성향 오프셋 감쇠(월 2%)와 세대 기준점으로 바뀌었다(social.ts)
   // 지난달 우선권이 막혔으면 센다
   if (st.prio?.hit && st.prio.blocked) st.segPrio.blocked++;
@@ -157,7 +164,7 @@ export function situational(s: SimState, policy: string): { v: number; tags: str
   const mem = new Set(activeMemories(s).map((m) => m.card));
   const tags: string[] = [];
   let v = 0;
-  if (['life', 'ration', 'food'].includes(policy) && so.morale < 40) {
+  if (['life', 'leisure', 'ration', 'food'].includes(policy) && so.morale < 40) {
     v += Math.min(1, (40 - so.morale) / 20);
     tags.push('살림');
   }
@@ -241,7 +248,7 @@ function applyChoice(s: SimState, rec: SegmentRecord, opt: OptionView, months: n
     const delayM = Math.min(months - 1, voteDelay(so.axes.consensus));
     const d: Directive = {
       id: `dir${s.nextId++}`, policy: p.id, label: opt.label, startM: s.m, delayM, months, w0: BASE_STRENGTH * reflection * FATIGUE ** streak,
-      tail: TAIL, reflection, effects: p.effects, goal: { metric: p.goal.metric, start: metric(s, p.goal.metric), better: p.goal.better }, weight, trace,
+      tail: TAIL, reflection, effects: p.effects, goal: { metric: p.goal.metric, start: metric(s, p.goal.metric), better: p.goal.better, trend: trendOf(s, p.goal.metric, months) }, weight, trace,
     };
     trace.final = d.w0;
     st.directive = d;
@@ -260,7 +267,7 @@ function applyChoice(s: SimState, rec: SegmentRecord, opt: OptionView, months: n
   // 실행형 평가용 임시 방침(효과 없음, 세기 0)
   st.directive = {
     id: `act${s.nextId++}`, policy: p.id, label: opt.label, startM: s.m, delayM: 0, months, w0: 0, tail: TAIL, reflection, effects: [],
-    goal: { metric: p.goal.metric, start, better: p.goal.better }, weight, trace,
+    goal: { metric: p.goal.metric, start, better: p.goal.better, trend: opt.target ? undefined : trendOf(s, p.goal.metric, months) }, weight, trace,
   };
   (st.directive as Directive & { target?: string }).target = opt.target;
 }
@@ -326,8 +333,65 @@ const facCount = (b: Base) => Object.values(b.fac).reduce((a, f) => a + f.cap, 0
 
 // ---------------------------------------------------------------- 기간 끝 평가와 흔적(5-9)
 
-/** 평가의 '나빠짐' 기준(지표가 이만큼 넘게 나빠지면) */
-export const EVAL_BAD_TOL = 0.01;
+/**
+ * 자연 추세 대비 평가의 지표별 폭과 문턱(v0.11.3).
+ * 점수 = (끝 값 − (시작 값 + 추세)) × 방향 ÷ max(|시작 값|, floor)(개수 지표는 그대로).
+ * 점수 > good이면 좋아짐, < bad이면 나빠짐. 문턱은 tools/evalCalib.ts로 보정한다
+ */
+export const EVAL_BANDS: Record<string, { floor: number; good: number; bad: number; count?: boolean }> = {
+  explored: { floor: 1, good: 0, bad: -1, count: true },
+  foodMonths: { floor: 1, good: 0.88, bad: 0.73 },
+  partsMonths: { floor: 1, good: 0.77, bad: 0.12 },
+  energyMargin: { floor: 0.05, good: 24.6, bad: 15.8 },
+  morale: { floor: 10, good: 0.023, bad: -0.024 },
+  fgMonths: { floor: 1, good: 0.14, bad: -0.11 },
+  births: { floor: 1, good: 0.005, bad: -0.016 },
+  childShort: { floor: 0.02, good: 0.02, bad: -0.02 },
+  researchRate: { floor: 1, good: 0.004, bad: -0.0098 },
+  polarization: { floor: 5, good: 0.052, bad: -0.008 },
+  comfort: { floor: 0.1, good: 0.3, bad: 0.16 },
+  accidents: { floor: 1, good: 0, bad: -0.5, count: true },
+  newbaseStarts: { floor: 1, good: 0, bad: 0, count: true },
+};
+
+/** 직전 months개월 동안의 변화(기록이 짧으면 있는 만큼으로 늘려 어림) */
+function trendOf(s: SimState, k: string, months: number): number | undefined {
+  const h = s.story!.hist[k];
+  if (!h || h.length < 2) return undefined;
+  const now = h[h.length - 1];
+  if (h.length > months) return now - h[h.length - 1 - months];
+  return ((now - h[0]) * months) / (h.length - 1);
+}
+
+/** 새 거점 착공을 기록하고, 약속한 공사의 늦은 완공·취소를 살핀다(v0.11.3) */
+function watchNewbase(s: SimState): void {
+  const st = s.story!;
+  const seen = new Set(st.newbaseStarts.map((x) => x.id));
+  for (const x of s.sites) if (x.kind === 'newbase' && !seen.has(x.id)) st.newbaseStarts.push({ id: x.id, m: s.m, plan: Math.max(1, x.travelLeft + x.monthsLeft) });
+  if (!st.promises.length) return;
+  const live = new Set(s.sites.map((x) => x.id));
+  const cancelled = new Set(s.siteCancelled ?? []);
+  for (const pr of st.promises) {
+    for (const id of [...pr.sites]) {
+      const rec = st.newbaseStarts.find((x) => x.id === id);
+      const where = rec ? `${Math.floor(rec.m / 12)}년 착공` : '';
+      if (live.has(id)) {
+        // 아직 공사 중인데 예정의 두 배를 넘겼으면 늦은 완공으로 본다(한 번)
+        if (rec && !pr.late && s.m - rec.m > 2 * rec.plan) {
+          pr.late = true;
+          promiseLate(s, pr.memId, where);
+        }
+        continue;
+      }
+      pr.sites = pr.sites.filter((x) => x !== id);
+      if (cancelled.has(id)) {
+        promiseBroken(s, pr.memId, where, pr.weightMul);
+        pr.sites = [];
+      }
+    }
+  }
+  st.promises = st.promises.filter((p) => p.sites.length > 0);
+}
 
 function evaluate(s: SimState, rec: SegmentRecord): void {
   const d = s.story!.directive;
@@ -335,20 +399,40 @@ function evaluate(s: SimState, rec: SegmentRecord): void {
   const target = (d as Directive & { target?: string }).target;
   const end = metric(s, d.goal.metric, target);
   const start = d.goal.start;
-  const counts = ['explored', 'bases', 'targetExplored', 'targetBase', 'accidents', 'crisis', 'leap'].includes(d.goal.metric);
-  // '그대로' 기준: 좋아짐은 지표가 2% 넘게 좋아질 때(v0.11). 나빠짐은 v0.11.2부터 1% 넘게 나빠질 때(예전 2%, 기획자: 실패를 조금 더)
-  const tol = counts ? 0.5 : Math.max(Math.abs(start) * 0.02, 1e-3);
-  const tolBad = counts ? 0.5 : Math.max(Math.abs(start) * EVAL_BAD_TOL, 1e-3);
-  const diff = (end - start) * (d.goal.better === 'up' ? 1 : -1);
-  let result: '좋아짐' | '그대로' | '나빠짐' = diff > tol ? '좋아짐' : diff < -tolBad ? '나빠짐' : '그대로';
+  const sign = d.goal.better === 'up' ? 1 : -1;
+  let result: '좋아짐' | '그대로' | '나빠짐';
+  let score: number | undefined;
+  const band = EVAL_BANDS[d.goal.metric];
+  if (d.goal.metric === 'newbaseStarts') {
+    // 새 거점(v0.11.3): 기간 안에 착공했고 자연 추세(직전 같은 기간의 착공 수)보다 적지 않으면 좋아짐, 착공도 추세도 없으면 그대로, 추세보다 적으면 나빠짐
+    const n = end - start;
+    const tr = d.goal.trend ?? 0;
+    score = n - tr;
+    result = n >= 1 && n >= tr ? '좋아짐' : n < tr - 0.5 ? '나빠짐' : '그대로';
+  } else if (band && !target) {
+    // 자연 추세 대비(v0.11.3): 방침이 없었다면 변했을 양(직전 같은 길이의 변화)을 빼고, 지표별 폭으로 나눈 점수를 지표별 문턱과 견준다.
+    // 문턱은 18판 보정에서 좋아짐 40%·그대로 30%·나빠짐 30%가 되게 잡았다(기획자 결정 4:3:3)
+    const expected = start + (d.goal.trend ?? 0);
+    score = ((end - expected) * sign) / (band.count ? 1 : Math.max(Math.abs(start), band.floor));
+    result = score > band.good ? '좋아짐' : score < band.bad ? '나빠짐' : '그대로';
+  } else {
+    // 대상이 있는 실행형(지정 탐사·개척)과 도약: 이뤘으면 좋아짐, 아니면 그대로
+    const diff = (end - start) * sign;
+    result = diff > 0.5 ? '좋아짐' : diff < -0.5 ? '나빠짐' : '그대로';
+  }
   // 실행형 판정 실패는 결과와 상관없이 나빠짐
   if (rec.judge && !rec.judge.success) result = '나빠짐';
   // 정당성은 값에 바로 더하지 않고 '성과 기억'으로 남긴다(v0.11.1: 좋아짐 +3, 나빠짐 −5 × 무게 배율, 10년 감쇠)
   const wm = WEIGHT_MUL[d.weight];
   const delta = result === '좋아짐' ? 3 * wm : result === '나빠짐' ? -5 * wm : 0;
   const p = POLICY[d.policy];
-  leaderResult(s, result, wm, p?.name ?? d.policy);
+  const memId = leaderResult(s, result, wm, p?.name ?? d.policy);
   const st = s.story!;
+  // 새 거점 약속: 이번 기간에 착공한 공사를 지켜본다(늦은 완공·취소면 상쇄)
+  if (d.goal.metric === 'newbaseStarts' && result === '좋아짐' && memId) {
+    const sites = st.newbaseStarts.filter((x) => x.m >= d.startM).map((x) => x.id);
+    st.promises.push({ memId, sites, weightMul: wm });
+  }
   if (st.defy) {
     if (result === '좋아짐') provenRight(s, st.defy.memId, st.defy.label);
     st.defy = undefined;
@@ -360,8 +444,8 @@ function evaluate(s: SimState, rec: SegmentRecord): void {
     pushAxis(s, k, dv);
     traceAxes[k] = Math.round(dv * 10) / 10;
   }
-  rec.evaluation = { policy: d.policy, metric: d.goal.metric, start, end, result, legitimacyDelta: delta, traceAxes };
-  event(s, 'choice', `평가: ${p?.name ?? d.policy} — ${d.goal.metric} ${fmtV(start)} → ${fmtV(end)}, ${result}(성과 기억 정당성 ${delta >= 0 ? '+' : ''}${delta.toFixed(1)})`);
+  rec.evaluation = { policy: d.policy, metric: d.goal.metric, start, end, trend: d.goal.trend, score, result, legitimacyDelta: delta, traceAxes };
+  event(s, 'choice', `평가: ${p?.name ?? d.policy} — ${d.goal.metric} ${fmtV(start)} → ${fmtV(end)}${d.goal.trend !== undefined ? `(추세라면 ${fmtV(start + d.goal.trend)})` : ''}, ${result}(성과 기억 정당성 ${delta >= 0 ? '+' : ''}${delta.toFixed(1)})`);
 }
 
 const fmtV = (v: number) => (Math.abs(v) >= 100 ? fmt(v) : v.toFixed(2));

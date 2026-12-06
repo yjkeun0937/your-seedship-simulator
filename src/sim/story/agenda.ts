@@ -1,6 +1,7 @@
 // ① 의제 생성(3장): 상태 압력 × 시급 × 대기 회복 + 작은 무작위. 최고가 0.15 미만이면 평시 의제.
 
 import { SOCIAL } from '../socialTuning';
+import { comfortOf } from '../social';
 import { chipPressure, popSplit, spaceFree } from '../model';
 import { rng } from '../rng';
 import type { SimState, Trace } from '../types';
@@ -95,13 +96,22 @@ export const AGENDAS: AgendaDef[] = [
     },
   },
   {
+    // v0.11.3: 쾌적함이 모자라다
+    id: 'comfort', label: '여가 부족', question: '일하고 먹고 자는 것 말고는 할 것이 없다는 불만이 나온다.', wait: 48, options: ['leisure', 'life'],
+    pressure: (s) => {
+      const r = comfortOf(s).ratio;
+      const P = r < 0.7 ? clamp((0.9 - r) / 0.4) : s.society.morale < 50 && r < 0.9 ? clamp((0.9 - r) / 0.4 + 0.2) : 0;
+      return { P, U: 1, why: `쾌적함 ${Math.round(r * 100)}%, 사기 ${s.society.morale.toFixed(0)}` };
+    },
+  },
+  {
     id: 'earth', label: '지구 침묵', question: '지구와의 연락이 끊겼다.', wait: 120, options: ['life', 'consensus'],
     pressure: (s) => ({ P: s.earth.silentUntil > s.m ? 0.6 : 0, U: 1, why: '지구 링크 두절' }),
   },
 ];
 
 export const PEACE: AgendaDef = {
-  id: 'peace', label: '평시: 발전 방향', question: '큰 걱정은 없다. 앞으로 무엇에 힘을 쓸까?', wait: 0, options: ['explore', 'research', 'life', 'newbase', 'births+', 'energy'],
+  id: 'peace', label: '평시: 발전 방향', question: '큰 걱정은 없다. 앞으로 무엇에 힘을 쓸까?', wait: 0, options: ['explore', 'research', 'life', 'leisure', 'newbase', 'births+', 'energy'],
   pressure: () => ({ P: 0, U: 1, why: '급한 압력 없음' }),
 };
 

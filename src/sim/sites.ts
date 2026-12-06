@@ -29,6 +29,27 @@ function siteBase(s: SimState, st: Site): Base | undefined {
 const SUBST: Partial<Record<ResId, Res>> = { alloy: { base: 2 }, parts: { base: 1, alloy: 0.5 }, chip: { parts: 4 } };
 export const BOOT_MONTHS = 1.5;
 
+/** 남은 몫을 기반 물자로 바꾼 양(첨단 → 부품 4 → 기반 1 + 합금 0.5 → 기반 2) */
+const BASE_EQ: Partial<Record<ResId, number>> = { alloy: 2, parts: 2, chip: 8 };
+
+function emergencySubst(s: SimState, st: Site): void {
+  let add = 0;
+  const swapped: string[] = [];
+  for (const r of ['alloy', 'parts', 'chip'] as ResId[]) {
+    const rem = (st.need[r] ?? 0) - (st.got[r] ?? 0);
+    if (rem <= 1e-6 || s.stock[r] >= rem) continue;
+    st.need[r] = st.got[r] ?? 0;
+    add += rem * (BASE_EQ[r] ?? 0);
+    swapped.push(RES_NAME[r]);
+  }
+  if (!add) return;
+  st.need.base = (st.need.base ?? 0) + add;
+  st.emergency = true;
+  st.monthsLeft *= BOOT_MONTHS;
+  st.monthsTotal = (st.monthsTotal ?? st.monthsLeft) * BOOT_MONTHS;
+  s.decisions.push({ m: s.m, what: `비상 대체 자재: ${st.fac ? FAC[st.fac].name : ''} 공사의 ${swapped.join('·')} 몫을 기반 물자 ${Math.round(add)}로`, why: '정전 중 자재가 바닥나 발전소를 지을 수 없다' });
+}
+
 function hasProducer(s: SimState, r: ResId): boolean {
   for (const b of s.bases) for (const f of Object.values(b.fac)) if (f.cap >= 0.5 && FAC[f.type].outputs?.[r]) return true;
   return s.sites.some((x) => x.fac && FAC[x.fac]?.outputs?.[r]);
@@ -204,6 +225,9 @@ export function sitesStep(s: SimState, take: (r: ResId, amt: number, baseId: str
         st.stallM = (st.stallM ?? 0) + 1;
         continue;
       }
+      // 정전 중 발전소 공사의 비상 대체 자재(v0.11.3): 합금·부품·첨단이 바닥나 모을 수 없으면 그 몫을 기반 물자로 바꾸고 기간을 늘린다.
+      // 없으면 '정전 → 산업 정지 → 자재 0 → 발전소를 못 지음 → 정전'의 잠김(2070-6 시드 전멸)
+      if (s.op.energyCut > 0 && st.fac && FAC[st.fac].energyOut && !st.emergency) emergencySubst(s, st);
       let complete = true;
       let got = 0;
       for (const r of Object.keys(st.need) as ResId[]) {
@@ -239,6 +263,7 @@ export function sitesStep(s: SimState, take: (r: ResId, amt: number, baseId: str
   // '새 공사를 열지 않기'(공사 교착 방지)만으로는 이미 쌓인 공사가 풀리지 않아, 자재가 묶인 채 10년 넘게 멈춘 판이 있었다
   const stale = s.sites.filter((x) => (x.stallM ?? 0) >= STALL_CANCEL_M && (x.pri ?? 1) < 3);
   for (const st of stale) {
+    (s.siteCancelled ??= []).push(st.id);
     for (const r of Object.keys(st.got) as ResId[]) {
       const back = (st.got[r] ?? 0) * (st.kit ? 0 : 0.8);
       s.stock[r] += back;

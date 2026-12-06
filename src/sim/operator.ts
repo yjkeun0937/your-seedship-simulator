@@ -9,7 +9,7 @@ import {
 import { leapMul, leapPlan, startLeap, startThaw, startWombs } from './people';
 import { labInputMul, researchGate } from './research';
 import { OP, spaceFracOf } from './tuning';
-import { PRIO_NEEDS, catOfNeed, chipReserveOk, knob, needMul, prioBlocked, prioCats, prioHit, rareBody, wNow } from './story/directive';
+import { PRIO_NEEDS, catOfNeed, chipReserveOk, knob, needMul, prioBlocked, prioCats, prioHit, rareBody, settleTargets, wNow } from './story/directive';
 import { ax01, comfortOf } from './social';
 import { siteCost, startBuild, startExplore, startNewBase, startRelocate, startSpace } from './sites';
 import { gravityBirthMult } from './data';
@@ -315,6 +315,8 @@ function scoreCand(s: SimState, need: Need, fac: string, l: Loc2, gap: number, b
   let outPer = 0;
   let quality = 1;
   if (need === 'energy') {
+    // 정전 중에는 연료가 넉넉하지 않은 발전소를 고르지 않는다(v0.11.3: 연료 공장도 전력이 있어야 돌아 정전이 풀리지 않던 2070-6 시드)
+    if (s.op.energyCut > 0 && def.inputs && (Object.keys(def.inputs) as ResId[]).some((r) => s.stock[r] < Math.max(1000, s.lastFlow[r].use * 12))) return undefined;
     outPer = (def.energyOut ?? 0) * eff * solarFactor(s, fakeBase, def);
     if (def.solar) factors.push({ name: '별빛 계수', value: solarFactor(s, fakeBase, def).toFixed(2) });
     // 연료 공급 가능성
@@ -880,6 +882,22 @@ export function operate(s: SimState): void {
   const maxMissions = 1 + Math.floor(s.drones / 400);
   // 탐사 확대 방침의 우선권 달(5-4): 간격 3 → 1개월, 문턱 0.3 → 0.1, 동시 미션 +1.
   // 칩 압박 중에는 희소 원소 천체만, 칩 비축 조건을 채울 때만 탐사한다(기획자 결정: 칩 압박 중 탐사 예외)
+  // 새 거점 개척 방침의 우선권 달(v0.11.3): 필요가 새 자리를 고르지 않아도, 세우는 중인 새 거점이 없으면 가장 넓은 후보 천체에 기지를 착수한다.
+  // 없으면 방침이 거의 아무것도 착공하지 못했다(평가를 '착공'으로 바꾼 뒤 18판 662번 중 착공 20번)
+  if (prioHit(s, 'newbase') && !crisis && !s.sites.some((x) => x.kind === 'newbase')) {
+    const t = settleTargets(s)[0];
+    const nBases = s.bases.filter((b) => b.kind !== 'ship' && b.kind !== 'swarm').length;
+    if (!t) prioBlocked(s, '새 거점 후보 천체 없음');
+    else if (chip.tight) prioBlocked(s, '칩 압박: 새 거점 보류');
+    else if (sp.awake / (nBases + 1) < 35) prioBlocked(s, '사람이 모자라 새 거점 보류');
+    else {
+      const st = startNewBase(s, t, 'surface', 'outpost', '새 거점 개척 방침', { h: s.laborUse.humanAvail * 0.3, d: s.laborUse.droneAvail * 0.3, a: s.laborUse.androidAvail * 0.3 });
+      if (st) {
+        st.pri = 1.5;
+        s.decisions.push({ m: s.m, what: `새 거점 착수: ${s.world.bodies[t]?.name ?? t} 기지`, why: '새 거점 개척 방침(우선권 달)' });
+      }
+    }
+  }
   const pe = prioHit(s, 'explore');
   const rareOnly = chip.tight && pe && chipReserveOk(s);
   if (pe && chip.tight && !rareOnly) prioBlocked(s, '칩 압박: 칩 비축 조건 미달');

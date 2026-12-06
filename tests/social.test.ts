@@ -154,3 +154,61 @@ describe('v0.11.2: 쾌적함, 위기를 푸는 공사, 평가', () => {
     if (lab) expect(lab.got.base ?? 0).toBe(0);
   });
 });
+
+describe('v0.11.3: 여가 확충, 자연 추세 평가, 새 거점 약속', () => {
+  it('쾌적 시설은 1단위에 소비재 월 200을 쓰고 보육·의료 다음에 받는다', async () => {
+    const { FAC, CHAIN_ORDER } = await import('../src/sim/data');
+    expect(FAC.amenity.inputs?.goods).toBe(200);
+    expect(CHAIN_ORDER.indexOf('amenity')).toBeGreaterThan(CHAIN_ORDER.indexOf('childcare'));
+    expect(CHAIN_ORDER.indexOf('amenity')).toBeGreaterThan(CHAIN_ORDER.indexOf('medical'));
+  });
+
+  it('여가 확충과 생활 개선은 범주가 나뉜다', async () => {
+    const { PRIO_NEEDS } = await import('../src/sim/story/directive');
+    const { POLICY } = await import('../src/sim/story/policies');
+    expect(PRIO_NEEDS.life).not.toContain('amenity');
+    expect(PRIO_NEEDS.leisure).toContain('amenity');
+    expect(POLICY.leisure.goal.metric).toBe('comfort');
+  });
+
+  it('착공한 개척지가 취소되면 약속 이행 기억이 끝나고 25% 크기의 불이행이 남는다', async () => {
+    const { leaderResult, promiseBroken, promiseLate } = await import('../src/sim/social');
+    const s = fresh();
+    const id = leaderResult(s, '좋아짐', 1, '새 거점 개척')!;
+    expect(memSum(s, 'legitimacy')).toBeCloseTo(3);
+    promiseLate(s, id, '시험');
+    expect(memSum(s, 'legitimacy')).toBeCloseTo(1.5);
+    s.m += 1;
+    promiseBroken(s, id, '시험', 1);
+    expect(Math.abs(memSum(s, 'legitimacy') + 5 * SOCIAL.brokenShare)).toBeLessThan(0.06); // 0.1 단위 반올림
+  });
+
+  it('평가는 자연 추세를 뺀다: 추세만큼 오른 지표는 좋아짐이 아니다', () => {
+    const s = runSim({ system: 'keiron', year: 2070, seed: 1, months: 120, story: { chooser: 'recommend', segMonths: 24 } }).state;
+    const ev = s.story!.segments.map((g) => g.evaluation).filter((e) => e && e.trend !== undefined && e.metric === 'researchRate');
+    for (const e of ev) {
+      const sign = 1;
+      const score = ((e!.end - (e!.start + e!.trend!)) * sign) / Math.max(Math.abs(e!.start), 1);
+      expect(e!.score).toBeCloseTo(score, 6);
+    }
+  });
+});
+
+describe('v0.11.3: 정전 교착 풀기', () => {
+  it('정전 중 발전소 공사는 바닥난 합금·부품·첨단 몫을 기반 물자로 바꾼다', () => {
+    const s = runSim({ system: 'keiron', year: 2070, seed: 1, months: 24 }).state;
+    const base = s.bases.find((b) => b.kind !== 'ship')!;
+    s.op.energyCut = 1000;
+    s.op.crisis = true;
+    s.stock.alloy = 0;
+    s.stock.parts = 0;
+    s.stock.chip = 0;
+    s.stock.base = 1e6;
+    s.sites = [{ id: 'tsolar', kind: 'build', base: base.id, fac: 'solar', cap: 1, need: { base: 10, alloy: 10, parts: 5, chip: 1 }, got: {}, phase: 'gather', travelLeft: 0, monthsLeft: 2, monthsTotal: 2, labor: 1, laborGot: 0, startM: s.m, pri: 3, crew: { h: 0, d: 0, a: 0 } }] as never;
+    sitesStep(s, (r, amt) => { s.stock[r] -= amt; });
+    const st = s.sites.find((x) => x.id === 'tsolar')!;
+    expect(st.emergency).toBe(true);
+    expect(st.need.base).toBeCloseTo(10 + 10 * 2 + 5 * 2 + 1 * 8);
+    expect(st.phase).toBe('build');
+  });
+});
