@@ -1,7 +1,7 @@
 // 자동 운영자(10장): 규칙(해동·출생·재배치·관리력) + 유틸리티 점수(건설·탐사·도약).
 // 모든 결정은 이유와 추적(trace)을 남긴다(14-3).
 
-import { BASES, ENV, FAC, FLARE, PARTS, RESEARCH, RES_IDS, RES_MASS, type BaseKind, type FacDef, type ResId } from './data';
+import { BASES, ENV, FAC, FLARE, PARTS, RESEARCH, RES_IDS, RES_MASS, flareDist, type BaseKind, type FacDef, type ResId } from './data';
 import {
   bodySpaceUsed, buildCost, splitElec, capOf, chipPressure, event, extractCoef, facEff, facName, fmt, gestating, gravityOf, popSplit, resZero, solarFactor,
   researchNeed, spaceFree, thawingCount, upkeepOf,
@@ -336,12 +336,15 @@ function scoreCand(s: SimState, need: Need, fac: string, l: Loc2, gap: number, b
     const exposed = l.loc !== 'surface' || !body?.atmosphere;
     if (exposed) {
       const fl = FLARE[s.world.starType] ?? FLARE.G;
-      quality *= Math.max(0.5, 1 - fl.rate * fl.dmg * 0.8);
-      factors.push({ name: '플레어 노출', value: (fl.rate * fl.dmg).toFixed(2) });
+      // 거리 배율(v0.11.4): 항성에 가까우면 전력이 많은 대신 플레어에 약하다
+      const dist = flareDist(body?.flux);
+      quality *= Math.max(0.3, 1 - fl.rate * fl.dmg * 0.8 * dist);
+      factors.push({ name: '플레어 노출', value: `${(fl.rate * fl.dmg).toFixed(2)} × 거리 ${dist.toFixed(2)}` });
     }
     const here = l.loc === 'surface' ? bal.surfaceEnergy[l.body] ?? 0 : 0;
+    // 발전 집중(v0.11.4 강화): 한 천체가 40% 넘으면 ×0.6, 50% 넘으면 ×0.1(다른 자리가 없을 때만 고른다)
     if (bal.energySupply > 0 && here / bal.energySupply > 0.4) {
-      quality *= 0.6;
+      quality *= here / bal.energySupply > 0.5 ? 0.1 : 0.6;
       factors.push({ name: '발전 집중', value: `${Math.round((here / bal.energySupply) * 100)}%` });
     }
   } else if (need === 'housing') outPer = (def.housing ?? 0);

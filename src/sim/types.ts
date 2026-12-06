@@ -5,7 +5,7 @@ export type { BaseKind };
 import type { World } from './world';
 
 export type Loc = 'surface' | 'orbit' | 'star';
-export type Limit = 'labor' | 'energy' | 'input' | 'upkeep' | 'cap' | 'idle';
+export type Limit = 'labor' | 'energy' | 'input' | 'upkeep' | 'cap' | 'idle' | 'outage';
 
 export interface Facility {
   type: string;
@@ -18,6 +18,8 @@ export interface Facility {
   commission?: number;
   /** 자기 생산물로 낸 유지보수 몫(이번 달 산출에서 뺀다). 생산자가 자기 산출물 부족으로 멈추지 않게 한다 */
   selfDebt?: Res;
+  /** 일시 정지(v0.11.4, 플레어): 이 몫만큼 돌지 못하고 매달 step씩 복구된다 */
+  outage?: { frac: number; step: number };
 }
 
 export interface Base {

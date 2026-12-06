@@ -394,7 +394,27 @@ export const FLARE: Record<string, { rate: number; dmg: number }> = {
   M: { rate: 1.5, dmg: 2.0 },
 };
 // 0.10 조정(플레어가 성장의 주된 장애물이 되지 않게): 빈도 배율, 피해 등급 확률[경미, 중대, 치명], 시설 손실 배율
-export const FLARE_TUNE = { rate: 0.5, sev: [0.8, 0.18, 0.02] as [number, number, number], loss: 0.7 };
+export const FLARE_TUNE = { rate: 0.5, sev: [0.8, 0.18, 0.02] as [number, number, number], loss: 1 };
+/**
+ * 플레어 피해(v0.11.4, 기획자 결정): 영구 손실은 작게, 대신 전자·발전 시설의 일시 정지를 둔다.
+ * 실제 큰 플레어는 패널을 몇 %만 깎고, 큰 피해는 장비가 멈추거나 고장 나 수리하는 형태다
+ */
+export const FLARE_DMG = {
+  /** 영구 손실(노출 시설) */
+  facility: { minor: [0.01, 0.05], major: [0.05, 0.15], fatal: [0.15, 0.3] } as Record<Sev, [number, number]>,
+  /** 일시 정지 비율 */
+  outage: { minor: [0.1, 0.3], major: [0.3, 0.6], fatal: [0.5, 0.9] } as Record<Sev, [number, number]>,
+  /** 정지 기간(개월, 그동안 고르게 복구) */
+  months: { minor: [1, 2], major: [2, 4], fatal: [3, 6] } as Record<Sev, [number, number]>,
+  /** 플레어에 약한 시설(나머지는 영구 손실 × 0.3, 정지 없음) */
+  exposed: ['solar', 'spacesolar', 'swarm', 'observatory', 'compute', 'dronefab'],
+  /** 거리 배율 = clamp(√햇빛 세기, lo, hi): 입자 양은 거리 제곱에 반비례 */
+  distLo: 0.3,
+  distHi: 2,
+};
+
+/** 플레어 거리 배율 */
+export const flareDist = (flux: number | undefined) => Math.max(FLARE_DMG.distLo, Math.min(FLARE_DMG.distHi, Math.sqrt(flux ?? 1)));
 
 // ---------------------------------------------------------------- 사람(11장)
 

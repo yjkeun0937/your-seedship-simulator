@@ -422,9 +422,9 @@ function evaluate(s: SimState, rec: SegmentRecord): void {
   }
   // 실행형 판정 실패는 결과와 상관없이 나빠짐
   if (rec.judge && !rec.judge.success) result = '나빠짐';
-  // 정당성은 값에 바로 더하지 않고 '성과 기억'으로 남긴다(v0.11.1: 좋아짐 +3, 나빠짐 −5 × 무게 배율, 10년 감쇠)
+  // 정당성은 값에 바로 더하지 않고 '성과 기억'으로 남긴다(좋아짐 +5, 나빠짐 −8 × 무게 배율, 10년 감쇠. v0.11.4에서 +3/−5에서 키움)
   const wm = WEIGHT_MUL[d.weight];
-  const delta = result === '좋아짐' ? 3 * wm : result === '나빠짐' ? -5 * wm : 0;
+  const delta = result === '좋아짐' ? SOCIAL.promise.good * wm : result === '나빠짐' ? -SOCIAL.promise.bad * wm : 0;
   const p = POLICY[d.policy];
   const memId = leaderResult(s, result, wm, p?.name ?? d.policy);
   const st = s.story!;

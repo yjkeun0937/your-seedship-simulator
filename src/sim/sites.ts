@@ -261,7 +261,8 @@ export function sitesStep(s: SimState, take: (r: ResId, amt: number, baseId: str
   s.sites = s.sites.filter((x) => !done.includes(x));
   // 생존이 걸리지 않은 공사가 24개월 동안 일손을 거의 못 받았으면 취소하고 자재 80%를 돌려받는다(꾸러미는 꾸러미로).
   // '새 공사를 열지 않기'(공사 교착 방지)만으로는 이미 쌓인 공사가 풀리지 않아, 자재가 묶인 채 10년 넘게 멈춘 판이 있었다
-  const stale = s.sites.filter((x) => (x.stallM ?? 0) >= STALL_CANCEL_M && (x.pri ?? 1) < 3);
+  // 이전 공사는 취소하지 않는다(v0.11.4: 옮기던 시설이 통째로 사라졌다 — 2050-5 시드에서 인공자궁 4대를 잃어 400년 동안 150명에 머묾)
+  const stale = s.sites.filter((x) => (x.stallM ?? 0) >= STALL_CANCEL_M && (x.pri ?? 1) < 3 && x.kind !== 'relocate');
   for (const st of stale) {
     (s.siteCancelled ??= []).push(st.id);
     for (const r of Object.keys(st.got) as ResId[]) {

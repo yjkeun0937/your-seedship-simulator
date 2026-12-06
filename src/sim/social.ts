@@ -257,7 +257,7 @@ const SEV_RANK: Record<Sev, number> = { minor: 0, major: 1, fatal: 2 };
 export function resolveDisaster(
   s: SimState, r: () => number, base: Base, sev0: Sev, tr: Trace, kind: string,
   opts: Parameters<typeof lossAt>[4] | ((sev: Sev) => Parameters<typeof lossAt>[4]), allowCard = true,
-): { sev: Sev; out: string[]; card?: string } {
+): { sev: Sev; out: string[]; card?: string; mul?: number } {
   const st = soc(s);
   const sev = cohesionSoftenC(s, r, sev0, tr);
   if (sev !== 'minor') {
@@ -277,7 +277,7 @@ export function resolveDisaster(
     st.stats.cards[card.id] = (st.stats.cards[card.id] ?? 0) + 1;
   }
   const o = typeof opts === 'function' ? opts(sev) : opts;
-  const out = lossAt(s, r, base, sev, { ...o, mul: card?.mul ?? 1, noGuard: true });
+  const out = lossAt(s, r, base, sev, { ...o, mul: (o.mul ?? 1) * (card?.mul ?? 1), noGuard: true });
   if (card && card.id !== 'plain') {
     st.cardLast[card.id] = s.m;
     if (card.deaths) {
@@ -295,7 +295,7 @@ export function resolveDisaster(
     if (SEV_RANK[sev] < SEV_RANK[sev0]) streakEvent(s, 'disaster', true);
     else if (sev !== 'minor') streakEvent(s, 'disaster', false);
   }
-  return { sev, out, card: card?.id };
+  return { sev, out, card: card?.id, mul: card?.mul ?? 1 };
 }
 
 /** 결속의 피해 낮춤(연속): (결속 − 50) × 1%, 최대 40% */
@@ -327,18 +327,18 @@ export function leaderResult(s: SimState, result: '좋아짐' | '그대로' | '�
   if (result === '좋아짐') {
     st.leader.good++;
     st.leader.bad = 0;
-    id = addMemory(s, { card: 'promise+', label: '약속 이행', years: 10, effects: { legitimacy: Math.round(3 * weightMul * 10) / 10 }, story: `'${policy}' 방침이 목표를 이뤘다` }).id;
+    id = addMemory(s, { card: 'promise+', label: '약속 이행', years: 10, effects: { legitimacy: Math.round(SOCIAL.promise.good * weightMul * 10) / 10 }, story: `'${policy}' 방침이 목표를 이뤘다` }).id;
     if (st.leader.good >= 3) {
       st.leader.good = 0;
-      addMemory(s, { card: 'able', label: '유능한 지도부', years: 10, effects: { legitimacy: 6, cohesion: 2 }, story: '방침이 세 번 잇따라 성공했다' });
+      addMemory(s, { card: 'able', label: '유능한 지도부', years: 10, effects: { legitimacy: SOCIAL.promise.able, cohesion: 2 }, story: '방침이 세 번 잇따라 성공했다' });
     }
   } else {
     st.leader.bad++;
     st.leader.good = 0;
-    id = addMemory(s, { card: 'promise-', label: '약속 불이행', years: 10, effects: { legitimacy: -Math.round(5 * weightMul * 10) / 10 }, story: `'${policy}' 방침이 목표를 이루지 못했다` }).id;
+    id = addMemory(s, { card: 'promise-', label: '약속 불이행', years: 10, effects: { legitimacy: -Math.round(SOCIAL.promise.bad * weightMul * 10) / 10 }, story: `'${policy}' 방침이 목표를 이루지 못했다` }).id;
     if (st.leader.bad >= 3) {
       st.leader.bad = 0;
-      addMemory(s, { card: 'shaky', label: '흔들리는 지도부', years: 10, effects: { legitimacy: -8, polarization: 5 }, story: '방침이 세 번 잇따라 실패했다' });
+      addMemory(s, { card: 'shaky', label: '흔들리는 지도부', years: 10, effects: { legitimacy: -SOCIAL.promise.shaky, polarization: 5 }, story: '방침이 세 번 잇따라 실패했다' });
     }
   }
   return id;
@@ -359,7 +359,7 @@ export function promiseLate(s: SimState, memId: string, where: string): void {
 export function promiseBroken(s: SimState, memId: string, where: string, weightMul: number): void {
   const m = soc(s).memories.find((x) => x.id === memId);
   if (m && s.m < (m.endM ?? m.startM + m.months)) m.endM = s.m;
-  addMemory(s, { card: 'promise-', label: '약속 불이행(개척 취소)', years: 10, effects: { legitimacy: -Math.round(5 * weightMul * SOCIAL.brokenShare * 10) / 10 }, story: `착공했던 ${where} 개척지 공사가 취소되었다` });
+  addMemory(s, { card: 'promise-', label: '약속 불이행(개척 취소)', years: 10, effects: { legitimacy: -Math.round(SOCIAL.promise.bad * weightMul * SOCIAL.brokenShare * 10) / 10 }, story: `착공했던 ${where} 개척지 공사가 취소되었다` });
 }
 
 /** 민심을 거스른 결정(결정 6): 고른 안의 p가 30% 미만 */

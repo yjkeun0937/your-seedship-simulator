@@ -67,12 +67,12 @@ describe('사회 기억', () => {
     expect(activeMemories(s).map((m) => m.card)).toContain('disaster-1');
   });
 
-  it('지도부 성과는 비대칭: 좋아짐 +3, 나빠짐 −5(× 무게)', () => {
+  it('지도부 성과는 비대칭: 좋아짐 +5, 나빠짐 −8(× 무게, v0.11.4)', () => {
     const s = fresh();
     leaderResult(s, '좋아짐', 1, '탐사 확대');
-    expect(memSum(s, 'legitimacy')).toBeCloseTo(3);
+    expect(memSum(s, 'legitimacy')).toBeCloseTo(5);
     leaderResult(s, '나빠짐', 1.5, '탐사 확대');
-    expect(memSum(s, 'legitimacy')).toBeCloseTo(3 - 7.5);
+    expect(memSum(s, 'legitimacy')).toBeCloseTo(5 - 12);
   });
 
   it('민심을 거스른 결정: p 30% 미만만, 성공하면 결과로 증명으로 바뀐다', () => {
@@ -175,12 +175,12 @@ describe('v0.11.3: 여가 확충, 자연 추세 평가, 새 거점 약속', () =
     const { leaderResult, promiseBroken, promiseLate } = await import('../src/sim/social');
     const s = fresh();
     const id = leaderResult(s, '좋아짐', 1, '새 거점 개척')!;
-    expect(memSum(s, 'legitimacy')).toBeCloseTo(3);
+    expect(memSum(s, 'legitimacy')).toBeCloseTo(5);
     promiseLate(s, id, '시험');
-    expect(memSum(s, 'legitimacy')).toBeCloseTo(1.5);
+    expect(memSum(s, 'legitimacy')).toBeCloseTo(2.5);
     s.m += 1;
     promiseBroken(s, id, '시험', 1);
-    expect(Math.abs(memSum(s, 'legitimacy') + 5 * SOCIAL.brokenShare)).toBeLessThan(0.06); // 0.1 단위 반올림
+    expect(Math.abs(memSum(s, 'legitimacy') + 8 * SOCIAL.brokenShare)).toBeLessThan(0.06); // 0.1 단위 반올림
   });
 
   it('평가는 자연 추세를 뺀다: 추세만큼 오른 지표는 좋아짐이 아니다', () => {
@@ -210,5 +210,28 @@ describe('v0.11.3: 정전 교착 풀기', () => {
     expect(st.emergency).toBe(true);
     expect(st.need.base).toBeCloseTo(10 + 10 * 2 + 5 * 2 + 1 * 8);
     expect(st.phase).toBe('build');
+  });
+});
+
+describe('v0.11.4: 플레어 일시 정지·거리 배율', () => {
+  it('거리 배율은 √햇빛 세기를 0.3~2로 자른다', async () => {
+    const { flareDist } = await import('../src/sim/data');
+    expect(flareDist(1)).toBe(1);
+    expect(flareDist(0.21)).toBeCloseTo(0.458, 2);
+    expect(flareDist(7.1)).toBe(2);
+    expect(flareDist(0.01)).toBe(0.3);
+  });
+
+  it('일시 정지는 그 몫만큼 가동을 막고 매달 고르게 풀린다', async () => {
+    const { allocateLabor } = await import('../src/sim/economy');
+    const s = runSim({ system: 'keiron', year: 2070, seed: 1, months: 36 }).state;
+    const f = s.bases.flatMap((b) => Object.values(b.fac)).find((x) => x.type === 'solar' || x.type === 'spacesolar')!;
+    f.outage = { frac: 0.6, step: 0.2 };
+    allocateLabor(s);
+    expect(f.active).toBeLessThanOrEqual(0.4 + 1e-9);
+    expect(f.outage!.frac).toBeCloseTo(0.4);
+    allocateLabor(s);
+    allocateLabor(s);
+    expect(f.outage).toBeUndefined();
   });
 });

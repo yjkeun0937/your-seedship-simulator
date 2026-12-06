@@ -1,6 +1,6 @@
 // 위험 사건(13장)과 지구 링크(15-2). 월마다 시드로 굴린다(용도별 스트림).
 
-import { FAC, FLARE, FLARE_TUNE, LOSS, RESEARCH, RES_NAME, type ResId, type Sev } from './data';
+import { FAC, FLARE, FLARE_DMG, FLARE_TUNE, LOSS, RESEARCH, RES_NAME, flareDist, type ResId, type Sev } from './data';
 import { addMod, capOf, event, fmt, modMul, popSplit } from './model';
 import { addResearch, guardChance, labLoss, totalLabCap } from './research';
 import { riskMul } from './story/directive';
@@ -37,7 +37,7 @@ export function removePeople(s: SimState, n: number): number {
   return removed;
 }
 
-export function lossAt(s: SimState, r: () => number, base: Base, sev: Sev, opts: { facs?: (t: string) => number; people?: number; machines?: boolean; mul?: number; noGuard?: boolean }): string[] {
+export function lossAt(s: SimState, r: () => number, base: Base, sev: Sev, opts: { facs?: (t: string) => number; people?: number; machines?: boolean; mul?: number; noGuard?: boolean; facRange?: Record<Sev, [number, number]> }): string[] {
   const out: string[] = [];
   const mul = opts.mul ?? 1;
   // 연구로 대비(8-13): 중대·치명 피해를 확률 b로 없앤다
@@ -45,7 +45,7 @@ export function lossAt(s: SimState, r: () => number, base: Base, sev: Sev, opts:
     const g = guardChance(s);
     if (g > 0 && r() < g) return [`연구로 대비해 피해 없음(확률 ${(g * 100).toFixed(0)}%)`];
   }
-  const [f0, f1] = LOSS.facility[sev];
+  const [f0, f1] = (opts.facRange ?? LOSS.facility)[sev];
   const frac = Math.min(1, between(r, f0, f1) * mul);
   const labs = totalLabCap(s);
   for (const f of Object.values(base.fac)) {
@@ -174,12 +174,31 @@ export function risksStep(s: SimState): void {
       for (const base of exposed) {
         let sev0 = pickSev(r, FLARE_TUNE.sev);
         if (fl.dmg >= 2 && r() < 0.3) sev0 = sev0 === 'minor' ? 'major' : 'fatal';
-        const { sev, out: res, card } = resolveDisaster(s, r, base, sev0, tr, 'flare', (sev) => ({
-          facs: (t) => FLARE_TUNE.loss * (['solar', 'spacesolar', 'swarm', 'observatory', 'compute', 'dronefab'].includes(t) ? 1 : 0.3) * (base.kind === 'ship' && t === 'housing' ? 0 : 1),
+        // 거리 배율(v0.11.4): 항성에 가까울수록 세다
+        const dist = flareDist(w.bodies[base.body]?.flux);
+        const { sev, out: res, card, mul } = resolveDisaster(s, r, base, sev0, tr, 'flare', (sev) => ({
+          facs: (t) => FLARE_TUNE.loss * (FLARE_DMG.exposed.includes(t) ? 1 : 0.3) * (base.kind === 'ship' && t === 'housing' ? 0 : 1),
           people: sev === 'fatal' ? obs : 0,
           machines: true,
+          mul: dist,
+          facRange: FLARE_DMG.facility,
         }), !carded);
         if (card) carded = true;
+        // 일시 정지(v0.11.4): 연구로 대비해 피해가 없으면 없다
+        if (!res.some((x) => x.includes('대비해 피해 없음'))) {
+          const k = dist * (mul ?? 1);
+          const fr = Math.min(0.95, between(r, ...FLARE_DMG.outage[sev]) * k);
+          const months = Math.round(between(r, ...FLARE_DMG.months[sev]));
+          let any = false;
+          for (const f of Object.values(base.fac)) {
+            if (!FLARE_DMG.exposed.includes(f.type) || f.cap <= 0) continue;
+            const cur = f.outage?.frac ?? 0;
+            if (fr > cur) f.outage = { frac: fr, step: fr / Math.max(1, months) };
+            any = true;
+          }
+          if (any) res.push(`발전·전자 시설 ${Math.round(fr * 100)}% 정지(${months}개월에 걸쳐 복구)`);
+        }
+        if (dist !== 1) tr.factors.push({ name: `${base.name} 거리 배율`, value: dist.toFixed(2), how: '√햇빛 세기(0.3~2)' });
         if (res.length) out.push(`${base.name}(${SEV_NAME[sev]}): ${res.join(', ')}`);
       }
       // 수리: 거점마다 부품 20 + 첨단 10(우주의 방사선 손상 전자 부품)

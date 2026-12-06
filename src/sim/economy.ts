@@ -193,6 +193,16 @@ export function allocateLabor(s: SimState): void {
   }
   // 시운전 상한
   for (const b of s.bases) for (const f of Object.values(b.fac)) if (f.commission) f.active = Math.min(f.active, f.commission >= 3 ? 0.5 : f.commission === 2 ? 0.75 : 1);
+  // 일시 정지(v0.11.4, 플레어): 정지 몫만큼 못 돌고, 매달 고르게 복구된다
+  for (const b of s.bases) for (const f of Object.values(b.fac)) {
+    if (!f.outage) continue;
+    if (f.active > 1 - f.outage.frac) {
+      f.active = 1 - f.outage.frac;
+      f.limit = 'outage';
+    }
+    f.outage.frac -= f.outage.step;
+    if (f.outage.frac <= 1e-6) f.outage = undefined;
+  }
   const aiLeft = Object.values(pool.ai).reduce((a, b) => a + b, 0);
   s.laborUse = {
     aiIdle: aiLeft,
