@@ -1,4 +1,4 @@
-// 이야기 엔진(v0.11) 상태 타입. 기획: 프로젝트 문서 `claude/이야기-엔진-기획-초안.md`
+// 이야기 엔진(v0.11) 상태 타입. 기획: 프로젝트 문서 `claude/개발-현황-v0.12-준비.md` 4장
 
 import type { ResId } from '../data';
 import type { Trace } from '../types';

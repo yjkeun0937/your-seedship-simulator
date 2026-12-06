@@ -1,5 +1,5 @@
 // 이야기 엔진(v0.11): 구간 진행, 선택지 만들기·고르기·적용, 판정, 기간 끝 평가, 사건 고르기, 안정 정착.
-// 기획: 프로젝트 문서 `claude/이야기-엔진-기획-초안.md`. AI는 v0.12에서 붙는다(문장은 지금 코드의 틀).
+// 기획: 프로젝트 문서 `claude/개발-현황-v0.12-준비.md` 4장. AI는 v0.12에서 붙는다(문장은 지금 코드의 틀).
 
 import { FAC, RES_NAME, type ResId } from '../data';
 import { addMod, chipPressure, event, fmt, popSplit } from '../model';

@@ -1,5 +1,5 @@
 // 사회 상태(v0.11.1): 사회 지표 4개(0~100)와 성향 4축(−100~+100), 사회 기억(사건 모디파이어), 재해 결말 카드.
-// 기획: 프로젝트 문서 `claude/사회-상태-개선-기획.md`. 조정값은 `socialTuning.ts`.
+// 기획: 프로젝트 문서 `claude/개발-현황-v0.12-준비.md` 5장. 조정값은 `socialTuning.ts`.
 
 import { FAC, type ResId, type Sev } from './data';
 import { capOf, event, modAdd, popSplit } from './model';
