@@ -118,6 +118,16 @@ export function extractJson(text: string): unknown {
   return JSON.parse(t.slice(a, b + 1));
 }
 
+/** 장면 참조 읽기(v0.12.2): 'E3', 'e3', 'E03', 3, 'E3, E4', 'E3·E5' → 맞는 첫 번호. 없으면 '' */
+export function readRef(v: unknown, refs: Map<string, number>): string {
+  const raw = typeof v === 'number' ? `E${v}` : typeof v === 'string' ? v : Array.isArray(v) ? v.join(',') : '';
+  for (const m of raw.toUpperCase().matchAll(/E?\s*0*(\d{1,2})/g)) {
+    const id = `E${Number(m[1])}`;
+    if (refs.has(id)) return id;
+  }
+  return '';
+}
+
 const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 export function parseNarration(text: string, p: Packet, fallback: Narration): ParseResult {
@@ -132,8 +142,8 @@ export function parseNarration(text: string, p: Packet, fallback: Narration): Pa
   const scenes: Narration['scenes'] = [];
   let dropped = 0;
   for (const sc of Array.isArray(j.scenes) ? j.scenes : []) {
-    const ref = str(sc?.ref, 8).toUpperCase();
-    const t = str(sc?.text, 600);
+    const ref = readRef(sc?.ref, refs);
+    const t = str(sc?.text, 900);
     if (!refs.has(ref) || !t) {
       dropped++;
       continue;

@@ -47,6 +47,7 @@ export type AiErrorKind =
   | 'network' // 연결 실패
   | 'server' // 서버 오류·혼잡
   | 'cut' // 출력이 길이 한도에서 끊김
+  | 'timeout' // 정한 시간 안에 응답이 없음(v0.12.2)
   | 'bad_request' // 그 밖의 요청 오류
   | 'aborted';
 
@@ -69,6 +70,7 @@ export const AI_ERROR_TEXT: Record<AiErrorKind, string> = {
   network: '연결하지 못했다. 인터넷 연결을 확인한다.',
   server: 'AI 서버가 바쁘거나 오류가 났다. 잠시 뒤 다시 시도한다.',
   cut: '응답이 길이 한도에서 끊겼다.',
+  timeout: 'AI가 정한 시간 안에 응답하지 않았다. 잠시 뒤 다시 시도한다.',
   bad_request: 'AI가 요청을 받아들이지 않았다.',
   aborted: '요청을 취소했다.',
 };
@@ -87,14 +89,29 @@ export async function callAi(cfg: AiConfig, req: AiRequest): Promise<AiResponse>
 
 /** 키와 모델이 맞는지 아주 짧은 요청으로 확인한다 */
 export async function testConnection(cfg: AiConfig): Promise<string> {
-  const r = await callAi(cfg, {
-    system: ['연결 시험이다. "확인"이라고만 답하라.'],
-    messages: [{ role: 'user', content: '연결 시험' }],
-    maxTokens: 16,
-    mock: () => '확인',
-  });
-  return r.model;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), TEST_TIMEOUT_MS);
+  try {
+    const r = await callAi(cfg, {
+      system: ['연결 시험이다. "확인"이라고만 답하라.'],
+      messages: [{ role: 'user', content: '연결 시험' }],
+      maxTokens: 64,
+      mock: () => '확인',
+      signal: ctl.signal,
+    });
+    return r.model;
+  } catch (e) {
+    // v0.12.2: 생각(thinking)하는 모델은 짧은 시험 응답이 길이 한도에서 끊긴다. 응답이 왔으니 연결은 된 것이다
+    if (e instanceof AiError && e.kind === 'cut') return modelOf(cfg);
+    if (e instanceof AiError && e.kind === 'aborted') throw new AiError('timeout', `${TEST_TIMEOUT_MS / 1000}초 안에 응답이 없었다`);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
 }
+
+/** 연결 시험 시간 한도(v0.12.2) */
+export const TEST_TIMEOUT_MS = 30_000;
 
 // ---------------------------------------------------------------- 공통
 

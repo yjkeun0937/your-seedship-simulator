@@ -8,7 +8,7 @@ import { blockA, buildRequest, codeNarration, mockText, parseNarration } from '.
 import { flakyMock, narrate, SERVER_WAIT_MS } from '../src/narrate/narrator';
 import { AiError } from '../src/ai/providers';
 import { isBig } from '../src/narrate/brief';
-import { STOCK_PHRASES } from '../src/narrate/prompt';
+import { STOCK_PHRASES, readRef } from '../src/narrate/prompt';
 import { AGENDAS } from '../src/sim/story/engine';
 import { PlaySession } from '../src/narrate/session';
 import { adoptEngine, checkRecord, coreState, newRecord, stateAt, type PlayRecordV4 } from '../src/narrate/record';
@@ -295,5 +295,38 @@ describe('v0.12.1: 공간 포화, 과부하 재시도, 서술 지침', () => {
     const { s, series, from } = pausedState();
     const req = buildRequest('w', buildPacket(s, from, series), [], undefined, ['첫 제목', '둘째 제목']);
     expect(req.messages[0].content).toMatch(/\[지난 제목\] '첫 제목', '둘째 제목'/);
+  });
+});
+
+describe('v0.12.2: 응답 없는 요청, 장면 참조', () => {
+  it('응답이 시간 안에 오지 않으면 시간 초과로 보고 다시 요청하고, 끝내 안 오면 코드 문장으로 간다', async () => {
+    const { s, series, from } = pausedState();
+    const p = buildPacket(s, from, series);
+    const waits: number[] = [];
+    const r = await narrate(MOCK, 'w', p, [], { game: 't', timeoutMs: 1, sleep: async (ms) => void waits.push(ms) });
+    expect(r.narration.source).toBe('code');
+    expect(r.narration.attempts).toBe(3);
+    expect(r.narration.error).toMatch(/정한 시간/);
+    expect(waits).toEqual(SERVER_WAIT_MS);
+  });
+
+  it('세션을 끝내면(취소) 시간 초과가 아니라 취소로 멈춘다', async () => {
+    const { s, series, from } = pausedState();
+    const p = buildPacket(s, from, series);
+    const ctl = new AbortController();
+    ctl.abort();
+    await expect(narrate(MOCK, 'w', p, [], { game: 't', signal: ctl.signal, sleep: async () => undefined })).rejects.toMatchObject({ kind: 'aborted' });
+  });
+
+  it("장면 참조는 'E3' 말고도 여러 꼴을 읽는다", () => {
+    const refs = new Map([['E1', 0], ['E3', 5], ['E4', 6]]);
+    expect(readRef('E3', refs)).toBe('E3');
+    expect(readRef('e3', refs)).toBe('E3');
+    expect(readRef('E03', refs)).toBe('E3');
+    expect(readRef(3, refs)).toBe('E3');
+    expect(readRef('E9, E4', refs)).toBe('E4');
+    expect(readRef(['E7', 'E1'], refs)).toBe('E1');
+    expect(readRef('E9', refs)).toBe('');
+    expect(readRef(undefined, refs)).toBe('');
   });
 });

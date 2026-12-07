@@ -10,6 +10,8 @@ export const MAX_ATTEMPTS = 3;
 const WAIT_MS = [2000, 5000];
 /** 서버 과부하(503 등)일 때의 대기(v0.12.1, 결정 ①-가). 과부하는 몰려서 오므로 길게 기다린다. 그동안 화면은 코드 사건을 재생한다 */
 export const SERVER_WAIT_MS = [10_000, 30_000];
+/** 시도 하나의 시간 한도(v0.12.2). 응답이 오지 않는 요청을 끝없이 기다려 게임이 멈추던 문제(두 번째 테스트 플레이, 구간 105) */
+export const ATTEMPT_TIMEOUT_MS = 90_000;
 /** 다시 시도해도 소용없는 오류: 그 판은 AI 설정을 바꿀 때까지 코드 문장으로 간다 */
 export const FATAL_KINDS: AiErrorKind[] = ['daily', 'auth', 'credit'];
 
@@ -21,6 +23,8 @@ export interface NarrateOptions {
   /** 시도마다 알린다(화면의 'AI 문장 기다리는 중 (2/3)') */
   onAttempt?: (attempt: number, problem?: string, waitSec?: number) => void;
   branch?: string;
+  /** 시도 하나의 시간 한도(ms, 시험용으로 바꿀 수 있다) */
+  timeoutMs?: number;
   /** 모의 AI 응답을 바꾼다(시험용) */
   mock?: (p: Packet, attempt: number) => string;
 }
@@ -50,13 +54,26 @@ export async function narrate(cfg: AiConfig, world: string, p: Packet, history: 
   let lastErr = '';
   let fatal: AiErrorKind | undefined;
   let attempt = 0;
+  let outMul = 1;
   for (; attempt < MAX_ATTEMPTS; attempt++) {
     o.onAttempt?.(attempt + 1, note);
     const req = buildRequest(world, p, history, note, o.titles ?? []);
     req.mock = (a) => (o.mock ? o.mock(p, a) : cfg.plan === 'flaky' ? flakyMock(p, a) : mockText(p));
     req.attempt = attempt;
-    req.signal = o.signal;
+    // 끊긴 응답 뒤에는 출력 한도를 늘린다(생각하는 모델은 생각에 출력 토큰을 쓴다)
+    req.maxTokens = Math.round(req.maxTokens * outMul);
     let waitMs = WAIT_MS[Math.min(attempt, WAIT_MS.length - 1)];
+    // 시도마다 시간 한도: 세션 취소(o.signal)와 시간 초과를 함께 건다
+    const ctl = new AbortController();
+    const onAbort = () => ctl.abort();
+    o.signal?.addEventListener('abort', onAbort);
+    if (o.signal?.aborted) ctl.abort();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      ctl.abort();
+    }, o.timeoutMs ?? ATTEMPT_TIMEOUT_MS);
+    req.signal = ctl.signal;
     try {
       const r = await callAi(cfg, req);
       for (const k of Object.keys(tokens) as (keyof Tokens)[]) tokens[k] += r.tokens[k] ?? 0;
@@ -71,8 +88,10 @@ export async function narrate(cfg: AiConfig, world: string, p: Packet, history: 
       note = pr.problem;
       lastErr = `형식 오류: ${pr.problem}`;
     } catch (e) {
-      const err = e instanceof AiError ? e : new AiError('network', String((e as Error)?.message ?? e));
+      let err = e instanceof AiError ? e : new AiError('network', String((e as Error)?.message ?? e));
+      if (err.kind === 'aborted' && timedOut && !o.signal?.aborted) err = new AiError('timeout', `${Math.round((o.timeoutMs ?? ATTEMPT_TIMEOUT_MS) / 1000)}초 안에 응답이 없었다`);
       if (err.kind === 'aborted') throw err;
+      if (err.kind === 'cut') outMul = Math.min(4, outMul * 2);
       lastErr = AI_ERROR_TEXT[err.kind];
       logCall(cfg, o, p.seg, zero(), 0, 0, attempt, false, `${err.kind}: ${err.message}`);
       if (FATAL_KINDS.includes(err.kind)) {
@@ -81,7 +100,10 @@ export async function narrate(cfg: AiConfig, world: string, p: Packet, history: 
         break;
       }
       if (err.kind === 'rate') waitMs = Math.min(20_000, Math.max(waitMs, (err.retryAfterSec ?? 5) * 1000));
-      if (err.kind === 'server') waitMs = SERVER_WAIT_MS[Math.min(attempt, SERVER_WAIT_MS.length - 1)];
+      if (err.kind === 'server' || err.kind === 'timeout') waitMs = SERVER_WAIT_MS[Math.min(attempt, SERVER_WAIT_MS.length - 1)];
+    } finally {
+      clearTimeout(timer);
+      o.signal?.removeEventListener('abort', onAbort);
     }
     if (attempt < MAX_ATTEMPTS - 1) {
       o.onAttempt?.(attempt + 1, lastErr, Math.round(waitMs / 1000));
