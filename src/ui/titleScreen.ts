@@ -22,7 +22,7 @@ export function mountTitle(root: HTMLElement, opts: TitleOptions): () => void {
 
   const newBtn = h('button', { class: 'btn big primary' }, '새로 하기', h('small', {}, '항성계와 개척선을 정하고 새 이야기'));
   newBtn.addEventListener('click', opts.onNew);
-  const contBtn = h('button', { class: 'btn big' }, '이어서 하기', h('small', {}, '지난 이야기와 샘플 리플레이'));
+  const contBtn = h('button', { class: 'btn big' }, '이어서 하기', h('small', {}, '저장된 이야기 이어 보기·가져오기'));
   contBtn.addEventListener('click', opts.onContinue);
   const setBtn = h('button', { class: 'btn big' }, '설정');
   setBtn.addEventListener('click', opts.onSettings);

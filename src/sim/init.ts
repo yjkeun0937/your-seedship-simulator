@@ -1,6 +1,6 @@
 // 시작 상태(16-2). 개척선 거점, 시설 꾸러미, 비축, 사람, 사회.
 
-import { keironSystem, generateSystem, type SystemSpec } from '../engine/starsystem';
+import { keironSystem, generateSystem, type SystemSpec } from './starsystem';
 import { RESEARCH, RES_IDS, type BaseKind, type EraYear, type ResId } from './data';
 import { resZero } from './model';
 import { rng, between } from './rng';

@@ -1,6 +1,6 @@
 // 분석용 로그 보기: 최근 항목, 단계별 거르기, 내보내기, 지우기
 
-import { downloadLog, log, type LogEntry, type LogLevel } from '../core/log';
+import { downloadLog, log, type LogEntry, type LogLevel } from '../app/log';
 import { clear, h } from './dom';
 import { openModal } from './modal';
 

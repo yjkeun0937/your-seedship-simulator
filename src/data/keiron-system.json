@@ -1,0 +1,98 @@
+{
+ "system": {
+  "star": {
+   "name": "케이론",
+   "type": "K1V",
+   "massSun": 0.8,
+   "lumSun": 0.41,
+   "desc": "태양보다 조금 작고 어두운 주황색 별. 플레어가 잦다. 태양계에서 11.9광년."
+  },
+  "bodies": [
+   {
+    "id": "bulssi",
+    "name": "불씨",
+    "kind": "행성",
+    "orbitAU": 0.24,
+    "typeLabel": "수성형 행성",
+    "desc": "수성형 암석 행성. 햇빛이 새터의 7배라 집광 발전에 좋다."
+   },
+   {
+    "id": "saeter",
+    "name": "새터",
+    "kind": "행성",
+    "orbitAU": 0.638,
+    "habitable": true,
+    "typeLabel": "지구형 바다 행성",
+    "desc": "1G, 대기 1.2 bar(질소 95%, 이산화탄소 4%), 산소 없음, 바다 72%, 평균 21°C. 생명은 없다."
+   },
+   {
+    "id": "didim",
+    "name": "디딤",
+    "kind": "위성",
+    "parent": "saeter",
+    "typeLabel": "암석 위성",
+    "desc": "새터의 위성. 중력 0.10G라 궤도로 물자를 올리기 쉽다."
+   },
+   {
+    "id": "gravel",
+    "name": "자갈띠",
+    "kind": "소행성대",
+    "orbitRangeAU": [
+     1.1,
+     1.7
+    ],
+    "typeLabel": "소행성대",
+    "desc": "1.1~1.7 AU의 소행성대. 안쪽은 금속, 바깥쪽은 탄소질.",
+    "features": [
+     {
+      "id": "soeal",
+      "name": "쇠알",
+      "kind": "큰 소행성",
+      "desc": "지름 11 km의 금속 소행성. 안쪽 띠에 있다."
+     },
+     {
+      "id": "geomkong",
+      "name": "검은콩",
+      "kind": "큰 소행성",
+      "desc": "지름 24 km의 탄소질 소행성. 물과 탄소가 많다."
+     },
+     {
+      "id": "dunggeun",
+      "name": "둥근돌",
+      "kind": "큰 소행성",
+      "desc": "지름 40 km의 둥근 암석 소행성. 띠에서 가장 크다."
+     },
+     {
+      "id": "gindol",
+      "name": "긴돌",
+      "kind": "큰 소행성",
+      "desc": "길이 18 km의 길쭉한 금속·암석 소행성."
+     }
+    ]
+   },
+   {
+    "id": "mir",
+    "name": "미르",
+    "kind": "가스 행성",
+    "orbitAU": 3.2,
+    "typeLabel": "목성형 가스 행성",
+    "desc": "목성 질량의 0.7배인 가스 행성. 휘발성 물질과 헬륨-3."
+   },
+   {
+    "id": "goyo",
+    "name": "고요",
+    "kind": "얼음 행성",
+    "orbitAU": 7.5,
+    "typeLabel": "해왕성형 얼음 거인",
+    "desc": "바깥쪽 얼음 거인. 아직 손대지 않았다."
+   }
+  ]
+ },
+ "start": {
+  "shipName": "씨앗호",
+  "departureAD": 2070,
+  "voyageYears": 198,
+  "distanceLy": 11.9,
+  "arrivalDate": "2268-09-14"
+ }
+}

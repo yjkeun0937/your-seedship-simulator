@@ -13,16 +13,25 @@ import { peopleStep, societyStep, techStep } from './people';
 import { earthStep, risksStep } from './risks';
 import { missionsStep, sitesStep } from './sites';
 import type { MonthSummary, SimState } from './types';
-import { storyMonth } from './story/engine';
+import { commitChoice, pendingChoice, storyBegin, storyEnd } from './story/engine';
 
-export function stepMonth(s: SimState): void {
-  s.monthEvents = [];
-  const lastBirths = s.vitalMonth[0];
-  s.vitalMonth = [0, 0, 0, 0];
-  s.modifiers = s.modifiers.filter((md) => modActive(md, s.m) || md.duration === 'permanent');
-  s.lastFlow = s.flow;
-  // 이야기 엔진: 구간 경계의 선택지, 판정 결과, 이번 달 우선권 추첨(자동 운영자 전에)
-  if (s.story) storyMonth(s, lastBirths);
+/**
+ * 한 달을 계산한다. 이야기 엔진의 선택자가 'external'이면 구간 경계 달의 앞부분에서 멈추고 'choice'를 돌려준다
+ * (달 번호는 그대로). commitChoice로 선택을 넣고 다시 부르면 그 달의 나머지를 이어서 계산한다(v0.12).
+ */
+export function stepMonth(s: SimState): 'choice' | void {
+  if (!s.story?.pending) {
+    s.monthEvents = [];
+    const lastBirths = s.vitalMonth[0];
+    s.vitalMonth = [0, 0, 0, 0];
+    s.modifiers = s.modifiers.filter((md) => modActive(md, s.m) || md.duration === 'permanent');
+    s.lastFlow = s.flow;
+    // 이야기 엔진: 구간 경계의 선택지(앞부분)
+    if (s.story) storyBegin(s, lastBirths);
+  }
+  if (s.story?.pending && s.story.pending.idx === undefined) return 'choice';
+  // 이야기 엔진: 고른 선택 적용, 판정 결과, 이번 달 우선권 추첨(자동 운영자 전에)
+  if (s.story) storyEnd(s);
   resetResearchMonth(s);
   operate(s);
   const before = { ...s.stock } as Record<ResId, number>;
@@ -102,6 +111,23 @@ export interface RunResult {
   state: SimState;
   series: MonthSummary[];
 }
+
+export type AdvanceStop = 'choice' | 'end' | 'limit';
+
+/**
+ * 다음 선택(또는 끝)까지 진행한다(v0.12). 다 계산한 달마다 월별 요약을 series에 붙인다.
+ * maxMonths: 이 달 번호에 닿으면 멈춘다(아무 달 상태 다시 만들기용)
+ */
+export function advance(s: SimState, series?: MonthSummary[], untilM = Infinity): AdvanceStop {
+  while (!s.ended) {
+    if (s.m >= untilM) return 'limit';
+    if (stepMonth(s) === 'choice') return 'choice';
+    series?.push(summarize(s));
+  }
+  return 'end';
+}
+
+export { commitChoice, pendingChoice };
 
 export function runSim(opt: SimOptions & { months?: number; onMonth?: (s: SimState) => void }): RunResult {
   const s = initState(opt);

@@ -1,7 +1,7 @@
 // AI 설정: 제공자, 플랜, 키. 브라우저(localStorage)에만 저장하고 로그에는 남기지 않는다.
 
 import models from '../data/models.json';
-import { log } from '../core/log';
+import { log } from '../app/log';
 
 export type ProviderId = 'claude' | 'gemini' | 'mock';
 

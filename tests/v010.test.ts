@@ -6,7 +6,7 @@ import { addMod, facEff, modMul, popSplit, tierCoef } from '../src/sim/model';
 import { hash32, rng } from '../src/sim/rng';
 import { runSim, stepMonth } from '../src/sim/sim';
 import { buildWorld, k } from '../src/sim/world';
-import { keironSystem } from '../src/engine/starsystem';
+import { keironSystem } from '../src/sim/starsystem';
 import { buildReport } from '../tools/simReport';
 
 describe('내부 시드(18-1)', () => {

@@ -108,14 +108,14 @@ export interface SegmentRecord {
   funSlot?: null;
 }
 
-export type ChooserKind = 'random' | 'recommend' | 'affinity' | 'fixed';
+export type ChooserKind = 'random' | 'recommend' | 'affinity' | 'fixed' | 'external';
 
 export interface StoryOptions {
   chooser: ChooserKind;
   /** 구간 길이(개월) 또는 'random'(12~36, 결정 1) */
-  segMonths?: number | 'random';
-  /** 선택안 수(2 또는 3) */
-  options?: 2 | 3;
+  segMonths?: number | 'random' | { min: number; max: number };
+  /** 선택안 수(2 또는 3, v0.12: '2-3'은 구간마다 반반) */
+  options?: 2 | 3 | '2-3';
   /** 'fixed' 선택자: 구간 번호 → 고를 선택안 순번(0부터). 검증(A/B)용 */
   fixed?: (seg: number, opts: OptionView[]) => number;
 }
@@ -144,6 +144,8 @@ export interface StoryState {
   /** 해마다 깨어 있는 인구(안정 정착 판정) */
   popYear: number[];
   stable?: number;
+  /** 고르기를 기다리는 선택(v0.12). idx가 비어 있으면 시뮬레이터가 멈춘다 */
+  pending?: { seg: number; m: number; len: number; idx?: number; by?: string };
   /** 이번 구간에 쓴 진행 중 기록 */
   cur?: SegmentRecord;
   /** 평가 지표의 달별 값(최근 40개월, 자연 추세 계산) */

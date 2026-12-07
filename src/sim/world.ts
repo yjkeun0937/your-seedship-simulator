@@ -1,7 +1,7 @@
 // 항성계(SystemSpec) → 시뮬레이션 세계. 천체별 종류·자원 등급·공간·환경 등급·수송 상수(7-2, 12장).
 
-import type { SystemSpec } from '../engine/starsystem';
-import { heatCap } from '../engine/starsystem';
+import type { SystemSpec } from './starsystem';
+import { heatCap } from './starsystem';
 import { hash32 } from './rng';
 import {
   BODY_GRADES, ENV, ERAS, shiftGrade,

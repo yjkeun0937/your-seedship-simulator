@@ -475,7 +475,7 @@ function laborShortFrac(s: SimState): number {
   return need > 0 ? miss / need : 0;
 }
 
-function axisBase(s: SimState, k: Axis): number {
+export function axisBase(s: SimState, k: Axis): number {
   const st = soc(s);
   const sh = localAdultShare(s);
   const ex = st.exp[k];

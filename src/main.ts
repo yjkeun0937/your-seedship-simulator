@@ -1,37 +1,23 @@
 import './styles.css';
-import sample from './data/sample-keiron.json';
-import type { PlayRecord } from './core/types';
-import { installGlobalErrorLogging, log } from './core/log';
-import { applyFontScale, loadSettings } from './core/settings';
-import { validateRecord } from './core/validate';
+import { installGlobalErrorLogging, log } from './app/log';
+import { applyFontScale, loadSettings } from './app/settings';
+import { saveRecord } from './app/store';
 import { VERSION } from './version';
-import { firstRunShown, type AiConfig } from './ai/config';
-import { GameSession } from './engine/session';
-import { deleteRecord } from './core/store';
+import { firstRunShown, loadAi, modelOf, type AiConfig } from './ai/config';
+import { adoptEngine, newRecord, type PlayRecordV4 } from './narrate/record';
+import { PlaySession } from './narrate/session';
 import { mountTitle } from './ui/titleScreen';
 import { mountContinue } from './ui/continueScreen';
-import { mountGameScreen } from './ui/gameScreen';
-import { mountStarting } from './ui/startingScreen';
+import { mountPlay } from './ui/playScreen';
 import { openSettings } from './ui/settingsView';
 import { openAiSettings } from './ui/aiSettingsView';
-import { openNewGame } from './ui/newGameView';
+import { openNewGame, type NewGame } from './ui/newGameView';
 
 installGlobalErrorLogging();
 applyFontScale(loadSettings());
 log.info('app', `시작 v${VERSION}`, { ua: navigator.userAgent, w: window.innerWidth, h: window.innerHeight });
 
 const root = document.getElementById('app')!;
-const builtin: PlayRecord[] = [sample as unknown as PlayRecord];
-
-// 내장 기록 검산 결과를 로그에 남긴다
-for (const r of builtin) {
-  const issues = validateRecord(r);
-  const errors = issues.filter((i) => i.level === 'error');
-  const warns = issues.filter((i) => i.level === 'warn');
-  if (issues.length === 0) log.info('validate', `검산 통과: ${r.id}`);
-  else log.warn('validate', `검산 결과: ${r.id} 오류 ${errors.length}, 경고 ${warns.length}`, issues.slice(0, 50));
-}
-
 let cleanup: () => void = () => {};
 
 function go(screen: 'title' | 'continue'): void {
@@ -39,43 +25,27 @@ function go(screen: 'title' | 'continue'): void {
   log.info('app', `화면: ${screen}`);
   if (screen === 'title') {
     cleanup = mountTitle(root, {
-      onNew: () => openNewGame((rec, cfg) => startLive(rec, cfg)),
+      onNew: () => openNewGame((g, cfg) => startNew(g, cfg)),
       onContinue: () => go('continue'),
       onSettings: () => openSettings(),
     });
-    // 첫 실행이면 AI 설정을 먼저 보여 준다
     if (!firstRunShown()) openAiSettings({ firstRun: true });
   } else {
-    cleanup = mountContinue(root, {
-      builtin,
-      onBack: () => go('title'),
-      onReplay: (rec) => replay(rec),
-    });
+    cleanup = mountContinue(root, { onBack: () => go('title'), onOpen: (rec) => play(rec, loadAi()) });
   }
 }
 
-function replay(rec: PlayRecord): void {
-  cleanup();
-  log.info('app', '화면: game(리플레이)', { game: rec.id });
-  cleanup = mountGameScreen(root, { record: rec, onExit: () => go('title') });
+function startNew(g: NewGame, cfg: AiConfig): void {
+  const rec = newRecord(g.sim, g.settings, { provider: cfg.provider, model: modelOf(cfg) }, g.title);
+  log.info('app', '새 이야기 시작', { game: rec.id, sim: g.sim, settings: g.settings, provider: cfg.provider, model: modelOf(cfg) });
+  play(rec, cfg);
 }
 
-function startLive(rec: PlayRecord, cfg: AiConfig): void {
+function play(rec: PlayRecordV4, cfg: AiConfig): void {
   cleanup();
-  log.info('app', '새 이야기 시작', { game: rec.id, provider: cfg.provider, plan: cfg.plan, model: rec.ai?.model, settings: rec.settings });
-  const session = new GameSession(rec, cfg);
-  cleanup = mountStarting(root, session, cfg, {
-    onReady: () => {
-      cleanup = mountGameScreen(root, { record: rec, session, onExit: () => go('title') });
-    },
-    onCancel: () => {
-      // 첫 구간도 못 만든 판은 남기지 않는다
-      if (!rec.segments.length) void deleteRecord(rec.id);
-      go('title');
-    },
-  });
-  void session.save();
-  void session.start();
+  if (adoptEngine(rec)) log.info('app', `엔진이 바뀐 기록: 이 달부터 다시 계산할 수 있다(${rec.replayFromM}개월)`, { game: rec.id });
+  const session = new PlaySession(rec, cfg, { save: saveRecord });
+  cleanup = mountPlay(root, { session, onExit: () => go('title') });
 }
 
 go('title');

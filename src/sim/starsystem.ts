@@ -7,8 +7,45 @@
 //   - 폐열 상한 = 그 천체가 흡수하는 별빛의 0.1%(케이론 새터 1.2e14 W와 같은 식)
 //   - 행성 등급: 마스크 행성(호흡만 불가) / 압력복 행성 / 공격적 행성
 
-import type { Body, BodyEnv, Feature, Star } from '../core/types';
-import sample from '../data/sample-keiron.json';
+import sample from '../data/keiron-system.json';
+
+/** 천체 종류(0.3.3 core/types에서 옮김) */
+export type BodyKind = '항성' | '행성' | '위성' | '소행성대' | '가스 행성' | '얼음 행성';
+
+export interface Body {
+  id: string;
+  name: string;
+  kind: BodyKind;
+  /** 궤도 장반경(AU). 위성은 모천체 값을 따른다. */
+  orbitAU?: number;
+  /** 소행성대는 [안쪽, 바깥쪽] */
+  orbitRangeAU?: [number, number];
+  parent?: string;
+  /** 거주 가능성이 있는 천체 */
+  habitable?: boolean;
+  /** 화면에 작게 보여 줄 천체 종류(예: '지구형 행성', '수성형 행성') */
+  typeLabel: string;
+  desc: string;
+  /** 소행성대의 큰 소행성처럼 기지가 들어설 수 있는 이름 있는 작은 천체 */
+  features?: Feature[];
+}
+
+export interface Feature {
+  id: string;
+  name: string;
+  kind: '큰 소행성';
+  desc: string;
+}
+
+export interface Star {
+  name: string;
+  type: string;
+  massSun: number;
+  lumSun: number;
+  desc: string;
+}
+
+export type BodyEnv = Record<string, number | string>;
 
 export type StarType = 'F' | 'G' | 'K' | 'M';
 export type PlanetClass = '마스크 행성' | '압력복 행성' | '공격적 행성' | '대기 없음' | '거대 행성';

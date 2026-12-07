@@ -3,7 +3,7 @@
 
 import { freeCallsLeft, isReady, loadAi, markFirstRunShown, modelNameOf, PROVIDER_IDS, PROVIDERS, saveAi, type AiConfig, type ProviderId } from '../ai/config';
 import { AI_ERROR_TEXT, AiError, testConnection } from '../ai/providers';
-import { log } from '../core/log';
+import { log } from '../app/log';
 import { clear, h } from './dom';
 import { openModal } from './modal';
 
@@ -20,7 +20,7 @@ export function openAiSettings(opts: { firstRun?: boolean; onClose?: (cfg: AiCon
     const plan = prov.plans[cfg.plan];
 
     if (opts.firstRun) {
-      body.append(h('p', {}, '이 게임은 AI가 이야기를 구간 단위로 쓰고, 코드가 검산한다. 쓸 AI를 고른다. 키가 없으면 ', h('b', {}, 'Gemini 무료 키'), '가 가장 쉽다(카드 등록 없이 Google AI Studio에서 발급). 키 없이 둘러보려면 ‘모의 AI’를 고르거나, 이어서 하기에서 샘플 리플레이를 본다.'));
+      body.append(h('p', {}, '이 게임은 코드가 세계를 계산하고, AI가 구간마다 그 일을 이야기로 쓰고 선택지 문장을 쓴다. 쓸 AI를 고른다. 키가 없으면 ', h('b', {}, 'Gemini 무료 키'), '가 가장 쉽다(카드 등록 없이 Google AI Studio에서 발급). 키 없이 둘러보려면 ‘모의 AI’를 고른다. AI가 응답하지 못하면 코드 문장으로 계속 진행한다.'));
     }
 
     // 제공자

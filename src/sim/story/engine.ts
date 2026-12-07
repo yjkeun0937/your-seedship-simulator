@@ -26,13 +26,33 @@ export function initStory(opt: StoryOptions): StoryState {
 function segLength(s: SimState, seg: number): number {
   const o = s.story!.opt.segMonths ?? 'random';
   if (typeof o === 'number') return o;
-  return 12 + Math.floor(rng(s.seed, '구간', seg)() * 25); // 12~36개월(결정 1)
+  if (o === 'random') return 12 + Math.floor(rng(s.seed, '구간', seg)() * 25); // 12~36개월(결정 1)
+  // v0.12: 설정의 구간 길이 범위(개월)
+  const lo = Math.max(1, Math.round(Math.min(o.min, o.max)));
+  const hi = Math.max(lo, Math.round(Math.max(o.min, o.max)));
+  return lo + Math.floor(rng(s.seed, '구간', seg)() * (hi - lo + 1));
+}
+
+/** 이번 구간의 선택안 수(v0.12: '2-3'이면 구간마다 반반) */
+function optionCount(s: SimState, seg: number): number {
+  const o = s.story?.opt.options ?? 2;
+  if (o === '2-3') return rng(s.seed, '선택안 수', seg)() < 0.5 ? 3 : 2;
+  return o;
 }
 
 // ---------------------------------------------------------------- 매달
 
-/** 달 맨 앞(자동 운영자 전)에 부른다. lastBirths = 지난달 출생 */
+/** 달 맨 앞(자동 운영자 전)에 부른다. lastBirths = 지난달 출생. 한 번에 부르는 헤드리스용 */
 export function storyMonth(s: SimState, lastBirths: number): void {
+  storyBegin(s, lastBirths);
+  storyEnd(s);
+}
+
+/**
+ * 달 앞부분(v0.12): 기록, 구간 경계라면 구간 닫기와 다음 선택지 만들기.
+ * 선택자가 'external'이면 선택을 기다리며 `st.pending.idx`가 비어 있다(시뮬레이터가 멈춘다).
+ */
+export function storyBegin(s: SimState, lastBirths: number): void {
   const st = s.story;
   if (!st) return;
   st.births.push(lastBirths);
@@ -54,6 +74,16 @@ export function storyMonth(s: SimState, lastBirths: number): void {
     st.cur = { i: 0, startM: 0, endM: st.segEnd, funSlot: null };
   }
   if (s.m === st.segEnd && s.m > 0) boundary(s);
+}
+
+/** 달 뒷부분(v0.12): 고른 선택 적용, 판정 결과, 우선권 추첨 */
+export function storyEnd(s: SimState): void {
+  const st = s.story;
+  if (!st) return;
+  if (st.pending) {
+    if (st.pending.idx === undefined) throw new Error('선택을 기다리는 중이다(commitChoice 먼저)');
+    commit(s);
+  }
   // 판정 결과가 드러나는 달
   for (const j of st.judges) if (!j.applied && j.applyM <= s.m) applyJudge(s, j);
   // 우선권 추첨(5-4 ①): '방침' 전용 난수 줄기
@@ -93,11 +123,37 @@ function boundary(s: SimState): void {
   if (!choice) return;
   Object.assign(rec, { agenda: choice.agenda, question: choice.question, weight: choice.weight, options: choice.options, situation: choice.situation });
   st.asked[choice.agenda.topic] = s.m;
-  const idx = choose(s, st.seg, choice.options);
-  const opt = choice.options[idx];
+  st.pending = { seg: st.seg, m: s.m, len };
+  // 모의 선택자는 바로 고른다. 'external'(플레이어·자동 결정)은 commitChoice를 기다린다
+  if (st.opt.chooser !== 'external') st.pending.idx = choose(s, st.seg, choice.options);
+}
+
+/** 선택을 넣는다(v0.12). by: 'player' | 'auto-recommend' | 'auto-prob' 등 기록용 */
+export function commitChoice(s: SimState, idx: number, by: string): void {
+  const st = s.story;
+  const pend = st?.pending;
+  if (!st || !pend) throw new Error('기다리는 선택이 없다');
+  const n = st.cur?.options?.length ?? 0;
+  if (!Number.isInteger(idx) || idx < 0 || idx >= n) throw new Error(`선택안 번호가 맞지 않다: ${idx}/${n}`);
+  pend.idx = idx;
+  pend.by = by;
+}
+
+/** 지금 기다리는 선택(없으면 undefined) */
+export function pendingChoice(s: SimState): SegmentRecord | undefined {
+  const st = s.story;
+  return st?.pending && st.pending.idx === undefined ? st.cur : undefined;
+}
+
+function commit(s: SimState): void {
+  const st = s.story!;
+  const pend = st.pending!;
+  const rec = st.cur!;
+  const opt = rec.options![pend.idx!];
   rec.chosen = opt.policy;
-  rec.chooser = st.opt.chooser;
-  applyChoice(s, rec, opt, len, choice.weight);
+  rec.chooser = pend.by ?? st.opt.chooser;
+  st.pending = undefined;
+  applyChoice(s, rec, opt, pend.len, rec.weight!);
 }
 
 // ---------------------------------------------------------------- 선택지 만들기(4장)
@@ -107,7 +163,7 @@ const dot = (a: OptionView['affinity'], b: OptionView['affinity']) => (['expand'
 export function buildChoice(s: SimState, seg: number): { agenda: NonNullable<SegmentRecord['agenda']>; question: string; weight: Weight; options: OptionView[]; situation: Situation } | undefined {
   const pick = pickAgenda(s, seg);
   let def: AgendaDef = pick.def;
-  const want = s.story?.opt.options ?? 2;
+  const want = optionCount(s, seg);
   const last = s.story?.last?.policy;
   const cand = (d: AgendaDef) => d.options.flatMap((id, i) => {
     const p = POLICY[id];
@@ -203,7 +259,9 @@ export function choose(s: SimState, seg: number, options: OptionView[]): number 
   const r = rng(s.seed, '선택', seg);
   switch (st.opt.chooser) {
     case 'random': return Math.floor(r() * options.length);
-    case 'recommend': return 0;
+    case 'recommend':
+    case 'external':
+      return 0;
     case 'fixed': return Math.min(options.length - 1, Math.max(0, st.opt.fixed?.(seg, options) ?? 0));
     case 'affinity':
     default: {
@@ -241,7 +299,7 @@ function applyChoice(s: SimState, rec: SegmentRecord, opt: OptionView, months: n
       { name: '정당성', value: so.legitimacy.toFixed(0) },
       { name: '반영률', value: `${Math.round(reflection * 100)}%`, how: '0.5 + 0.5 × clamp((정당성 − 40) ÷ 30)' },
       { name: '연속 선택', value: streak, how: streak ? `× ${FATIGUE}^${streak}` : '' },
-      { name: '선택자', value: st.opt.chooser },
+      { name: '선택자', value: rec.chooser ?? st.opt.chooser },
     ],
   };
   if (p.kind === 'directive') {
@@ -445,7 +503,7 @@ function evaluate(s: SimState, rec: SegmentRecord): void {
     traceAxes[k] = Math.round(dv * 10) / 10;
   }
   rec.evaluation = { policy: d.policy, metric: d.goal.metric, start, end, trend: d.goal.trend, score, result, legitimacyDelta: delta, traceAxes };
-  event(s, 'choice', `평가: ${p?.name ?? d.policy} — ${d.goal.metric} ${fmtV(start)} → ${fmtV(end)}${d.goal.trend !== undefined ? `(추세라면 ${fmtV(start + d.goal.trend)})` : ''}, ${result}(성과 기억 정당성 ${delta >= 0 ? '+' : ''}${delta.toFixed(1)})`);
+  event(s, 'choice', `평가: ${p?.name ?? d.policy} — ${metricName(d.goal.metric)} ${fmtV(start)} → ${fmtV(end)}${d.goal.trend !== undefined ? `(추세라면 ${fmtV(start + d.goal.trend)})` : ''}, ${result}(성과 기억 정당성 ${delta >= 0 ? '+' : ''}${delta.toFixed(1)})`);
 }
 
 const fmtV = (v: number) => (Math.abs(v) >= 100 ? fmt(v) : v.toFixed(2));
@@ -475,24 +533,51 @@ const KIND_SCORE: Partial<Record<CodeEvent['kind'], number>> = {
   newbase: 3, shortage: 3, capture: 3, policy: 3, explore: 2, birthFail: 2, podLoss: 2, thaw: 1, thawEnd: 1, relocate: 1, complete: 0.5, birth: 0.3,
 };
 
-export function selectEvents(s: SimState, from: number, to: number, max = 12): string[] {
-  const evs = s.events.filter((e) => e.m >= from && e.m < to);
+/** 평가 지표의 한국어 이름(v0.12: 사건 문장에 내부 이름이 섞이지 않게) */
+export const METRIC_NAME: Record<string, string> = {
+  explored: '탐사 완료 수', foodMonths: '식량 비축(개월)', partsMonths: '부품·첨단 비축(개월)', energyMargin: '전력 여유율(%)', morale: '사기',
+  fgMonths: '식량·소비재 비축(개월)', births: '월 출생', childShort: '보육 부족률', researchRate: '연구 속도(월)', polarization: '양극화',
+  comfort: '쾌적함 비율', accidents: '사고 건수', newbaseStarts: '새 거점 착공 수', leap: '기술 도약', crisis: '위기 개월', targetBase: '지정 거점 착공', targetExplored: '지정 천체 탐사',
+};
+export const metricName = (k: string) => METRIC_NAME[k] ?? k;
+
+/** 고른 사건 한 줄(v0.12: AI에 E 번호로 넘긴다). n > 1이면 같은 종류를 묶은 줄 */
+export interface EventItem {
+  m: number;
+  kind: CodeEvent['kind'];
+  text: string;
+  n: number;
+  score: number;
+}
+
+/** 사건 고르기(4-8): 중요도 = 종류 기본값 × 새로움(첫 발생 ×2), 같은 종류 3건 이상은 묶고, 선택·판정·평가는 늘 넣는다 */
+export function selectEventItems(s: SimState, from: number, to: number, max = 12, groupAt: (kind: string) => number = () => 3, keep: (e: CodeEvent) => boolean = () => true): EventItem[] {
+  const evs = s.events.filter((e) => e.m >= from && e.m < to && keep(e));
   const seenBefore = new Set<string>(s.events.filter((e) => e.m < from).map((e) => e.kind));
   const byKind = new Map<string, CodeEvent[]>();
   for (const e of evs) byKind.set(e.kind, [...(byKind.get(e.kind) ?? []), e]);
-  const lines: { score: number; m: number; text: string }[] = [];
+  const items: EventItem[] = [];
   for (const [kind, arr] of byKind) {
-    const base = KIND_SCORE[kind as CodeEvent['kind']] ?? 1;
+    const k = kind as CodeEvent['kind'];
+    const base = KIND_SCORE[k] ?? 1;
     const novel = seenBefore.has(kind) ? 1 : 2;
     const always = kind === 'choice' || kind === 'judge';
-    if (arr.length > 2 && !always) {
-      lines.push({ score: base * novel * 1.2, m: arr[0].m, text: `${kindName(kind)} ${arr.length}건(${arr.slice(0, 3).map((e) => short(e.text)).join(' / ')} …)` });
-    } else for (const e of arr) lines.push({ score: always ? 100 : base * novel, m: e.m, text: `${ym(s, e.m)} ${e.text}` });
+    if (arr.length >= groupAt(kind) && !always) {
+      items.push({ score: base * novel * 1.2, m: arr[0].m, kind: k, n: arr.length, text: `${kindName(kind)} ${arr.length}건(${arr.slice(0, 3).map((e) => short(e.text)).join(' / ')} …)` });
+    } else for (const e of arr) items.push({ score: always ? 100 : base * novel, m: e.m, kind: k, n: 1, text: e.text });
   }
-  return lines.sort((a, b) => b.score - a.score).slice(0, max).sort((a, b) => a.m - b.m).map((x) => x.text);
+  return items.sort((a, b) => b.score - a.score).slice(0, max).sort((a, b) => a.m - b.m);
 }
 
-const KIND_NAME: Record<string, string> = { complete: '완공', birth: '출생', risk: '위험 사건', explore: '탐사', newbase: '새 거점', thaw: '해동', shortage: '부족', policy: '운영', earth: '지구 소식', alert: '위기' };
+export function selectEvents(s: SimState, from: number, to: number, max = 12): string[] {
+  return selectEventItems(s, from, to, max).map((x) => (x.n > 1 ? x.text : `${ym(s, x.m)} ${x.text}`));
+}
+
+export const KIND_NAME: Record<string, string> = {
+  complete: '완공', birth: '출생', birthFail: '인공자궁 출산 실패', podLoss: '동면 포드 손실', risk: '위험 사건', explore: '탐사', discovery: '발견', newbase: '새 거점',
+  thaw: '해동', thawEnd: '해동 마침', shortage: '부족', blackout: '정전', policy: '운영', earth: '지구 소식', alert: '위기', milestone: '이정표', capture: '포획',
+  leap: '기술 도약', leapEnd: '기술 도약 완료', relocate: '이전', choice: '선택', judge: '판정', social: '사회', ending: '결말',
+};
 const kindName = (k: string) => KIND_NAME[k] ?? k;
 const short = (t: string) => (t.length > 24 ? `${t.slice(0, 24)}…` : t);
 const ym = (_s: SimState, m: number) => `[${Math.floor(m / 12)}년 ${(m % 12) + 1}월]`;

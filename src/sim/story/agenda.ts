@@ -75,7 +75,7 @@ export const AGENDAS: AgendaDef[] = [
     pressure: (s) => {
       const sp = popSplit(s);
       const ratio = sp.children / Math.max(1, sp.adults);
-      return { P: clamp(s.shortage.childcare * 5 + Math.max(0, ratio - 1) * 2), U: s.shortage.childcare > 0.05 ? 1.5 : 1, why: `보육 부족 ${(s.shortage.childcare * 100).toFixed(0)}%, 아동/성인 ${ratio.toFixed(2)}` };
+      return { P: clamp(s.shortage.childcare * 5 + Math.max(0, ratio - 1) * 2), U: s.shortage.childcare > 0.05 ? 1.5 : 1, why: `${s.shortage.childcare >= 0.005 ? `보육 부족 ${(s.shortage.childcare * 100).toFixed(0)}%, ` : ''}아동/성인 ${ratio.toFixed(2)}` };
     },
   },
   {
