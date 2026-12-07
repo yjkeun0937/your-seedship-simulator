@@ -3,11 +3,13 @@
 import { AI_ERROR_TEXT, AiError, callAi, type AiErrorKind, type Tokens } from '../ai/providers';
 import { modelOf, type AiConfig } from '../ai/config';
 import { log, type AiCallData } from '../app/log';
-import { buildRequest, codeNarration, mockText, parseNarration } from './prompt';
+import { buildRequest, codeNarration, mockText, parseNarration, PROMPT_VERSION, type HistoryItem } from './prompt';
 import type { Narration, Packet } from './types';
 
 export const MAX_ATTEMPTS = 3;
 const WAIT_MS = [2000, 5000];
+/** 서버 과부하(503 등)일 때의 대기(v0.12.1, 결정 ①-가). 과부하는 몰려서 오므로 길게 기다린다. 그동안 화면은 코드 사건을 재생한다 */
+export const SERVER_WAIT_MS = [10_000, 30_000];
 /** 다시 시도해도 소용없는 오류: 그 판은 AI 설정을 바꿀 때까지 코드 문장으로 간다 */
 export const FATAL_KINDS: AiErrorKind[] = ['daily', 'auth', 'credit'];
 
@@ -17,7 +19,7 @@ export interface NarrateOptions {
   /** 시험에서 기다림을 줄인다 */
   sleep?: (ms: number) => Promise<void>;
   /** 시도마다 알린다(화면의 'AI 문장 기다리는 중 (2/3)') */
-  onAttempt?: (attempt: number, problem?: string) => void;
+  onAttempt?: (attempt: number, problem?: string, waitSec?: number) => void;
   branch?: string;
   /** 모의 AI 응답을 바꾼다(시험용) */
   mock?: (p: Packet, attempt: number) => string;
@@ -39,7 +41,7 @@ const defaultSleep = (ms: number, signal?: AbortSignal) =>
     });
   });
 
-export async function narrate(cfg: AiConfig, world: string, p: Packet, history: { seg: number; date: string; summary: string }[], o: NarrateOptions): Promise<NarrateResult> {
+export async function narrate(cfg: AiConfig, world: string, p: Packet, history: HistoryItem[], o: NarrateOptions & { titles?: string[] }): Promise<NarrateResult> {
   const fb = codeNarration(p);
   const tokens = zero();
   let cost = 0;
@@ -50,7 +52,7 @@ export async function narrate(cfg: AiConfig, world: string, p: Packet, history: 
   let attempt = 0;
   for (; attempt < MAX_ATTEMPTS; attempt++) {
     o.onAttempt?.(attempt + 1, note);
-    const req = buildRequest(world, p, history, note);
+    const req = buildRequest(world, p, history, note, o.titles ?? []);
     req.mock = (a) => (o.mock ? o.mock(p, a) : cfg.plan === 'flaky' ? flakyMock(p, a) : mockText(p));
     req.attempt = attempt;
     req.signal = o.signal;
@@ -64,7 +66,7 @@ export async function narrate(cfg: AiConfig, world: string, p: Packet, history: 
       logCall(cfg, o, p.seg, r.tokens, r.ms, r.costUsd, attempt, pr.ok, pr.problem);
       if (pr.ok && pr.narration) {
         if (pr.dropped) log.warn('ai', `구간 ${p.seg}: 참조가 맞지 않는 장면 ${pr.dropped}개를 버렸다`);
-        return { narration: { ...pr.narration, source: 'ai', attempts: attempt + 1, model: r.model, provider: cfg.provider, tokens, costUsd: cost, ms } };
+        return { narration: { ...pr.narration, source: 'ai', attempts: attempt + 1, model: r.model, provider: cfg.provider, tokens, costUsd: cost, ms, prompt: PROMPT_VERSION } };
       }
       note = pr.problem;
       lastErr = `형식 오류: ${pr.problem}`;
@@ -79,8 +81,12 @@ export async function narrate(cfg: AiConfig, world: string, p: Packet, history: 
         break;
       }
       if (err.kind === 'rate') waitMs = Math.min(20_000, Math.max(waitMs, (err.retryAfterSec ?? 5) * 1000));
+      if (err.kind === 'server') waitMs = SERVER_WAIT_MS[Math.min(attempt, SERVER_WAIT_MS.length - 1)];
     }
-    if (attempt < MAX_ATTEMPTS - 1) await (o.sleep ? o.sleep(waitMs) : defaultSleep(waitMs, o.signal));
+    if (attempt < MAX_ATTEMPTS - 1) {
+      o.onAttempt?.(attempt + 1, lastErr, Math.round(waitMs / 1000));
+      await (o.sleep ? o.sleep(waitMs) : defaultSleep(waitMs, o.signal));
+    }
   }
   log.warn('ai', `구간 ${p.seg}: AI 문장을 얻지 못해 코드 문장으로 진행한다(${attempt}회 시도)`, { error: lastErr });
   return { narration: { ...codeNarration(p, attempt, lastErr), provider: cfg.provider, tokens, costUsd: cost, ms }, fatal };

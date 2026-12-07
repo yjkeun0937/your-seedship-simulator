@@ -17,6 +17,8 @@ import { FRAME_EVERY, makeFrame, type Chapter, type ChoiceBy, type PlayRecordV4 
 import type { Packet } from './types';
 
 export const HISTORY_CHAPTERS = 8;
+/** 반복하지 않도록 AI에 넘기는 지난 제목 수(v0.12.1) */
+export const TITLE_CHAPTERS = 20;
 
 export interface SessionDeps {
   save: (rec: PlayRecordV4) => Promise<void>;
@@ -33,7 +35,7 @@ interface Branch {
   narrated: Promise<void>;
 }
 
-export type Busy = { kind: 'sim' } | { kind: 'ai'; attempt: number; problem?: string } | null;
+export type Busy = { kind: 'sim' } | { kind: 'ai'; attempt: number; problem?: string; waitSec?: number } | null;
 
 export class PlaySession {
   /** 다시 시도해도 소용없는 AI 오류(하루 한도·키·잔액): AI 설정을 바꿀 때까지 코드 문장 */
@@ -199,6 +201,13 @@ export class PlaySession {
     return { chapter, packet };
   }
 
+  private titles(before: number): string[] {
+    return this.rec.chapters
+      .filter((c) => c.to <= before && !c.pending && c.narration.source === 'ai')
+      .slice(-TITLE_CHAPTERS)
+      .map((c) => c.narration.title);
+  }
+
   private history(before: number): { seg: number; date: string; summary: string }[] {
     const s = this.state;
     return this.rec.chapters
@@ -221,14 +230,15 @@ export class PlaySession {
       this.notify();
     }
     const res = await narrate(this.cfg, this.world, packet, this.history(packet.from), {
+      titles: this.titles(packet.from),
       game: this.rec.id,
       signal: this.abort.signal,
       sleep: this.deps.sleep,
       mock: this.deps.mock,
       branch,
-      onAttempt: (attempt, problem) => {
+      onAttempt: (attempt, problem, waitSec) => {
         if (branch) return;
-        this.busy = { kind: 'ai', attempt, problem };
+        this.busy = { kind: 'ai', attempt, problem, waitSec };
         this.notify();
       },
     });

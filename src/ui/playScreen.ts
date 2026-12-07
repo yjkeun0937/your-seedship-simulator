@@ -197,7 +197,13 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
     if (!last || cursor < last.to) return;
     if (last.pending) {
       const b = ses.busy;
-      card.append(h('div', { class: 'p-card wait' }, h('p', {}, b?.kind === 'ai' ? `AI가 이 구간의 이야기와 다음 선택지를 쓰는 중… (시도 ${b.attempt}/3${b.problem ? `: 앞 응답 ${b.problem}` : ''})` : '계산하는 중…')));
+      const msg =
+        b?.kind !== 'ai'
+          ? '계산하는 중…'
+          : b.waitSec
+            ? `AI 응답을 받지 못했다(${b.problem ?? '오류'}). ${b.waitSec}초 뒤 다시 요청한다(${b.attempt + 1}/3번째)…`
+            : `AI가 이 구간의 이야기와 다음 선택지를 쓰는 중… (시도 ${b.attempt}/3${b.problem ? `: 앞 응답 ${b.problem}` : ''})`;
+      card.append(h('div', { class: 'p-card wait' }, h('p', {}, msg)));
       return;
     }
     if (rec.ended) {

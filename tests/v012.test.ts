@@ -5,7 +5,11 @@ import { pendingChoice } from '../src/sim/story/engine';
 import type { MonthSummary } from '../src/sim/types';
 import { buildPacket, threadsOf } from '../src/narrate/brief';
 import { blockA, buildRequest, codeNarration, mockText, parseNarration } from '../src/narrate/prompt';
-import { flakyMock, narrate } from '../src/narrate/narrator';
+import { flakyMock, narrate, SERVER_WAIT_MS } from '../src/narrate/narrator';
+import { AiError } from '../src/ai/providers';
+import { isBig } from '../src/narrate/brief';
+import { STOCK_PHRASES } from '../src/narrate/prompt';
+import { AGENDAS } from '../src/sim/story/engine';
 import { PlaySession } from '../src/narrate/session';
 import { adoptEngine, checkRecord, coreState, newRecord, stateAt, type PlayRecordV4 } from '../src/narrate/record';
 import { normalize, DEFAULT_SETTINGS, segMonthsOf } from '../src/app/settings';
@@ -241,5 +245,55 @@ describe('설정(결정 3)', () => {
     expect(normalize({ ...DEFAULT_SETTINGS, autoDecide: 'x' as never }).autoDecide).toBe('recommend');
     expect(segMonthsOf(DEFAULT_SETTINGS)).toBe('random');
     expect(segMonthsOf({ ...DEFAULT_SETTINGS, segmentMinYears: 0.5, segmentMaxYears: 2 })).toEqual({ min: 6, max: 24 });
+  });
+});
+
+describe('v0.12.1: 공간 포화, 과부하 재시도, 서술 지침', () => {
+  it('넓힐 수 없는 작은 전초 기지는 공간 포화로 세지 않는다', () => {
+    const r = runSim({ system: 'keiron', year: 2070, seed: 1, months: 12 * 200, story: { chooser: 'affinity' } });
+    const s = r.state;
+    const space = AGENDAS.find((a) => a.id === 'space')!;
+    // 사람이 거의 없는 거점을 모두 가득 채워도 압력이 생기지 않는다
+    for (const b of s.bases) if (b.kind !== 'ship' && b.residents < 0.05 * s.people.cohorts.reduce((x, y) => x + y, 0)) b.space = 1;
+    s.op.foodNoRoom = 0;
+    const big = s.bases.filter((b) => b.residents >= 0.05 * s.people.cohorts.reduce((x, y) => x + y, 0) && b.kind !== 'ship');
+    const before = space.pressure(s).P;
+    expect(before).toBeLessThan(1);
+    expect(big.length).toBeGreaterThan(0);
+    // 의제 분포: 200년 동안 공간 포화가 거의 없다
+    const n = s.story!.segments.filter((g) => g.agenda?.topic === 'space').length;
+    expect(n).toBeLessThan(s.story!.segments.length * 0.1);
+  }, 60_000);
+
+  it('서버 과부하면 10초, 30초 기다린 뒤 다시 요청한다(횟수는 그대로)', async () => {
+    const { s, series, from } = pausedState();
+    const p = buildPacket(s, from, series);
+    const waits: number[] = [];
+    let n = 0;
+    const r = await narrate(MOCK, 'w', p, [], {
+      game: 't',
+      sleep: async (ms) => void waits.push(ms),
+      mock: () => {
+        n++;
+        throw new AiError('server', 'high demand', 503);
+      },
+    });
+    expect(n).toBe(3);
+    expect(waits).toEqual(SERVER_WAIT_MS);
+    expect(r.narration.source).toBe('code');
+  });
+
+  it('큰 사건에 ★, 지침에 장면 규칙·상투어 금지·지난 제목', () => {
+    expect(isBig('risk', '지각 활동(치명) — 새터 정착지: 사망 32834명', 90000)).toBe(true);
+    expect(isBig('risk', '생명유지 사고(경미) — 새터: 사망 5명', 90000)).toBe(false);
+    expect(isBig('risk', '생명유지 사고(경미) — 새터: 사망 1352명', 90000)).toBe(true);
+    expect(isBig('complete', '새터: 거주 시설 +1 완공', 1000)).toBe(false);
+    const a = blockA();
+    expect(a).toMatch(/2~4문장/);
+    expect(a).toMatch(/작은 배경 묘사는 지어내도 된다/);
+    for (const w of STOCK_PHRASES) expect(a).toContain(w);
+    const { s, series, from } = pausedState();
+    const req = buildRequest('w', buildPacket(s, from, series), [], undefined, ['첫 제목', '둘째 제목']);
+    expect(req.messages[0].content).toMatch(/\[지난 제목\] '첫 제목', '둘째 제목'/);
   });
 });

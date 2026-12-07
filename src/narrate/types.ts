@@ -11,6 +11,8 @@ export interface PacketEvent {
   kind: string;
   text: string;
   n: number;
+  /** 큰 사건(★): 많은 사망, 중대·치명 재해, 처음 있는 일 */
+  big?: boolean;
 }
 
 /** AI에 넘기는 선택안(효과·확률은 코드 값 그대로) */
@@ -89,4 +91,6 @@ export interface Narration {
   tokens?: Tokens;
   costUsd?: number;
   ms?: number;
+  /** 프롬프트 판(4, 4.1 …) */
+  prompt?: number;
 }

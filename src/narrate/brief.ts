@@ -218,7 +218,20 @@ export function threadsOf(s: SimState): Thread[] {
 const EVENT_MAX = 12;
 /** 늘 일어나는 종류는 3건부터 묶고, 드문 사건은 5건까지 하나씩 넘긴다(AI가 장면으로 쓸 재료) */
 const ROUTINE = new Set(['complete', 'birth', 'birthFail', 'social', 'thaw', 'thawEnd', 'podLoss', 'capture', 'relocate']);
-const groupAt = (kind: string) => (ROUTINE.has(kind) ? 3 : 6);
+/** v0.12.1: 출생·출산 실패·완공은 2건부터 묶는다(첫 테스트 플레이에서 장면의 35%가 이 사건이었다) */
+const COLLAPSE = new Set(['complete', 'birth', 'birthFail']);
+const groupAt = (kind: string) => (COLLAPSE.has(kind) ? 2 : ROUTINE.has(kind) ? 3 : 6);
+/** 처음 있는 일이나 사회에 깊게 남는 일(사회 기억 이름) */
+const BIG_SOCIAL = /추모|깊은 슬픔|누구의 탓|첫 울음|우리 땅의 아이|이곳의 세대|저주받은 땅|재해에 강한|우리만이 아니다|새 시대|함께 넘긴 겨울|영웅의 선물|참 리더|무능한 지도부/;
+
+/** ★ 큰 사건(v0.12.1): 중대·치명 재해, 깨어 있는 인구의 1% 이상(또는 30명 이상) 사망, 처음 있는 일 */
+export function isBig(kind: string, text: string, awake: number): boolean {
+  if (/\((중대|치명)\)/.test(text)) return true;
+  const d = text.match(/사망 ([\d,]+)명/);
+  if (d && Number(d[1].replace(/,/g, '')) >= Math.max(30, awake * 0.01)) return true;
+  if (['newbase', 'leap', 'leapEnd', 'discovery', 'ending', 'blackout'].includes(kind)) return true;
+  return kind === 'social' && BIG_SOCIAL.test(text);
+}
 
 /**
  * 멈춘 상태(선택 대기 또는 끝)에서 AI에 넘길 묶음을 만든다.
@@ -232,7 +245,8 @@ export function buildPacket(s: SimState, from: number, series?: MonthSummary[]):
   const seg = closed?.i ?? 0;
   // 빗맞은 근접 소천체는 장면 재료가 되기 어려워 뺀다(C 블록·사건 목록에는 남는다)
   const items = selectEventItems(s, from, to, EVENT_MAX, groupAt, (e) => !(e.kind === 'risk' && /빗맞음/.test(e.text)));
-  const events = items.map((x, i) => ({ id: `E${i + 1}`, m: x.m, date: adDate(s, x.m), kind: x.kind, text: x.text, n: x.n }));
+  const awake = popSplit(s).awake;
+  const events = items.map((x, i) => ({ id: `E${i + 1}`, m: x.m, date: adDate(s, x.m), kind: x.kind, text: x.text, n: x.n, big: x.n === 1 && isBig(x.kind, x.text, awake) }));
   const ev = closed?.evaluation;
   const evaluation = ev
     ? `${POLICY[ev.policy]?.name ?? ev.policy}: ${metricName(ev.metric)} ${num(ev.start)} → ${num(ev.end)}${ev.trend !== undefined ? `(방침이 없었다면 ${num(ev.start + ev.trend)})` : ''} — ${ev.result}`
@@ -262,7 +276,7 @@ export function buildPacket(s: SimState, from: number, series?: MonthSummary[]):
         recommended: i === 0,
         kind: o.kind,
         judge: o.judge ? `${o.judge.category}(${Math.round(o.judge.base * 100)}%)` : undefined,
-        room: [o.roomNote, sit?.perOption[o.policy]].filter(Boolean).join(' / ') || undefined,
+        room: [...new Set([o.roomNote, sit?.perOption[o.policy]].filter(Boolean))].join(' / ') || undefined,
       })),
     };
   }

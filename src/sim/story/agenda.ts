@@ -4,6 +4,10 @@ import { SOCIAL } from '../socialTuning';
 import { comfortOf } from '../social';
 import { chipPressure, popSplit, spaceFree } from '../model';
 import { rng } from '../rng';
+import { settleTargets } from './directive';
+
+/** 공간 포화 의제에서 '사람이 사는 거점'으로 세는 인구 몫(v0.12.1) */
+export const SPACE_POP_SHARE = 0.05;
 import type { SimState, Trace } from '../types';
 
 export interface AgendaDef {
@@ -54,9 +58,14 @@ export const AGENDAS: AgendaDef[] = [
   {
     id: 'space', label: '공간 포화', question: '거점에 자리가 모자라다. 어디로 넓힐까?', wait: 48, options: ['newbase', 'settle!', 'births-'],
     pressure: (s) => {
-      const full = s.bases.filter((b) => b.kind !== 'ship' && b.kind !== 'swarm' && b.space > 0 && spaceFree(s, b) / b.space < 0.1).length;
-      const P = (s.op.foodNoRoom ?? 0) > 0 ? 1 : clamp(full / 3);
-      return { P, U: (s.op.foodNoRoom ?? 0) > 0 ? 2 : 1, why: `${(s.op.foodNoRoom ?? 0) > 0 ? '농장 지을 자리 없음, ' : ''}가득 찬 거점 ${full}곳` };
+      // v0.12.1: 넓힐 곳(새 거점·지정 개척)이 하나도 없으면 묻지 않는다. 질문이 '어디로 넓힐까?'라서다
+      if (!(settleTargets(s).length || s.bases.length < 6)) return { P: 0, U: 1, why: '새 거점을 세울 천체가 없다' };
+      // v0.12.1: 사람이 꽤 사는 거점(깨어 있는 인구의 5% 이상)만 센다. 넓힐 수 없는 작은 전초 기지가
+      // 늘 '가득 찬 거점'으로 세어져 의제의 3분의 1을 차지하던 문제(v0.12 테스트 플레이)
+      const awake = Math.max(1, popSplit(s).awake);
+      const full = s.bases.filter((b) => b.kind !== 'ship' && b.kind !== 'swarm' && b.space > 0 && b.residents >= SPACE_POP_SHARE * awake && spaceFree(s, b) / b.space < 0.1).length;
+      const P = (s.op.foodNoRoom ?? 0) > 0 ? 1 : clamp(full / 2);
+      return { P, U: (s.op.foodNoRoom ?? 0) > 0 ? 2 : 1, why: `${(s.op.foodNoRoom ?? 0) > 0 ? '농장 지을 자리 없음, ' : ''}사람이 사는 거점 중 가득 찬 곳 ${full}곳` };
     },
   },
   {

@@ -4,14 +4,18 @@
 import type { AiRequest } from '../ai/providers';
 import type { Narration, Packet } from './types';
 
-export const PROMPT_VERSION = 4;
+/** 4.1(v0.12.1): 장면 2~4문장·사람이 보이는 장면·작은 배경 묘사 허용·상투어 금지·지난 제목 반복 금지·★ 큰 사건 */
+export const PROMPT_VERSION = 4.1;
+
+/** 첫 테스트 플레이에서 지나치게 반복된 표현 */
+export const STOCK_PHRASES = ['새로운 생명', '안타까운', '활기', '숨통', '차분', '웃음소리', '논의하기 시작', '방침을 두고', '새로운 방향', '새로운 선택', '새로운 방침'];
 
 export function blockA(): string {
   return `너는 관전형 우주 개척 연대기의 서술자다. 동면에서 깨어난 개척민이 새 항성계에 정착해 가는 이야기를 쓴다.
 세계는 코드가 이미 계산했다. 너는 이미 정해진 일을 이야기로 옮기고, 다음 선택지의 문장을 쓴다.
 
 [반드시 지킬 것]
-1. 사건(F 블록의 E1, E2 …)의 결과·날짜·숫자를 바꾸지 않는다. E에 없는 사고·사망·발견·건설·출생을 지어내지 않는다. 사람들의 반응, 분위기, 대화, 일상의 모습은 써도 된다.
+1. 사건(F 블록의 E1, E2 …)의 결과·날짜·숫자를 바꾸지 않는다. E에 없는 사고·사망·발견·건설·출생을 지어내지 않는다.
 2. 숫자는 C·F 블록에 있는 숫자만 쓴다. 새 숫자를 만들지 않는다. 숫자는 꼭 필요할 때만 쓴다.
 3. 인물:
    - 집단은 역할 이름으로만 부른다(지도부, 광부들, 농부들, 정비 담당들, 보육 교사들, 관리 AI 등). 집단 구성원에게 이름을 붙이지 않는다.
@@ -22,23 +26,36 @@ export function blockA(): string {
    - label은 그 선택안의 뜻(방침 이름이 말하는 것)을 바꾸지 말고, 이 상황에 맞는 말로 20자 안에 쓴다.
    - hint는 그 선택안이 무엇을 앞세우는지 한 문장으로 쓴다. 효과를 부풀리거나 줄이지 않는다. 추천 여부·확률은 쓰지 않는다(화면이 보여 준다).
    - question은 의제와 질문 원문의 뜻을 지키며, 이번 구간 이야기에서 자연스럽게 이어지는 한 문장으로 쓴다.
-5. 한국어 평서체(~했다)로 쓴다. 과장된 수사, 영웅담식 결말, 교훈은 피한다. 하드 SF의 담담한 기록체.
+
+[장면 쓰는 법]
+5. 보고서가 아니라 사람이 보이는 기록으로 쓴다. 사건을 한 문장으로 바꿔 말하지 말고, 그 사건이 누구에게 어떻게 닥쳤는지 보여 준다.
+   - 장면마다 2~4문장으로 쓴다.
+   - 이번 응답의 장면 중 적어도 하나는 누가(역할 또는 이름 붙인 개인) 어디서(거점, 그 안의 구역이나 장소) 무엇을 하는지가 보이는 장면이다.
+   - 작은 배경 묘사는 지어내도 된다: 시간대, 거점 안의 구역·장소, 하늘·날씨·빛, 물건, 몸짓, 짧은 말. 결과·숫자·사건은 지어내지 않는다.
+   - 대사는 짧게, 한 장면에 한두 마디까지 쓸 수 있다.
+6. 사건의 무게에 맞춘다. F에서 ★ 표시가 붙은 큰 사건(많은 사망, 중대·치명 재해, 처음 있는 일)은 가장 길고 구체적인 장면으로 쓴다. 완공·출생 묶음 같은 평범한 일은 짧게 지나가거나 다른 장면의 배경으로 쓴다.
+7. 이런 상투어를 쓰지 않는다: ${STOCK_PHRASES.map((x) => `'${x}'`).join(', ')}.
+8. 하드 SF의 담담한 문체(~했다)를 쓴다. 과장된 수사, 영웅담식 결말, 교훈은 피한다.
 
 [출력] JSON 하나만 출력한다. 코드 블록 표시(\`\`\`)나 설명을 붙이지 않는다.
 {
   "title": "이번 구간의 제목(20자 안)",
-  "summary": "다음 구간에 넘길 요약 2~3문장: 무슨 일이 있었고 사회 분위기가 어떤지",
-  "scenes": [ { "ref": "E3", "text": "그 사건의 장면 1~3문장" } ],
+  "summary": "다음 구간에 넘길 요약 2~3문장",
+  "scenes": [ { "ref": "E3", "text": "그 사건의 장면 2~4문장" } ],
   "question": "선택 질문 한 문장(F에 [선택]이 있을 때만)",
   "options": [ { "id": "A", "label": "선택안 이름", "hint": "한 문장" } ],
   "ending": "결말 문장 3~5문장(F에 [결말]이 있을 때만)"
 }
-- scenes는 4~8개. 중요한 E부터 고르고, 같은 E에 장면이 둘이어도 된다. ref는 반드시 F 블록의 E 번호다.
+- scenes는 4~7개. ★ 사건을 먼저 고른다. 같은 E에 장면이 둘이어도 된다. ref는 반드시 F 블록의 E 번호다.
+- title은 E 블록의 [지난 제목]과 겹치지 않게 쓴다. '○○와 새로운 ○○' 꼴은 쓰지 않는다. 이번 구간에서 가장 무거운 일이나 장면에서 제목을 뽑는다.
+- summary에는 있었던 일과 사회 분위기만 쓴다. '다음 방침을 논의하기 시작했다' 같은 끝맺음은 쓰지 않는다. 지난 방침의 성패는 F의 [지난 방침 평가]에 적힌 방침 이름으로만 말한다.
 - F에 [선택]이 없으면 question·options를 넣지 않는다.`;
 }
 
+export type HistoryItem = { seg: number; date: string; summary: string; title?: string };
+
 /** C·D·E·F를 한 사용자 메시지로 */
-export function userBlock(p: Packet, history: { seg: number; date: string; summary: string }[]): string {
+export function userBlock(p: Packet, history: HistoryItem[], titles: string[] = []): string {
   const L: string[] = [];
   L.push('## C 상태 요약');
   L.push(p.brief);
@@ -50,10 +67,11 @@ export function userBlock(p: Packet, history: { seg: number; date: string; summa
   L.push('## E 지난 이야기');
   if (history.length) for (const h of history) L.push(`- 구간 ${h.seg}(${h.date}): ${h.summary}`);
   else L.push('없음(첫 구간)');
+  if (titles.length) L.push(`[지난 제목] ${titles.map((t) => `'${t}'`).join(', ')}`);
   L.push('');
   L.push(`## F 이번 구간: ${p.dateFrom} ~ ${p.dateTo}`);
   L.push('[이번 구간에 일어난 일] 결과·날짜 고정');
-  for (const e of p.events) L.push(`${e.id} ${e.date} · ${e.text}`);
+  for (const e of p.events) L.push(`${e.id}${e.big ? ' ★' : ''} ${e.date} · ${e.text}`);
   if (!p.events.length) L.push('(눈에 띄는 일이 없었다)');
   if (p.evaluation) L.push(`[지난 방침 평가] ${p.evaluation}`);
   if (p.choice) {
@@ -76,8 +94,8 @@ export function userBlock(p: Packet, history: { seg: number; date: string; summa
 
 export const MAX_OUTPUT_TOKENS = 2400;
 
-export function buildRequest(world: string, p: Packet, history: { seg: number; date: string; summary: string }[], note?: string): AiRequest {
-  const messages: AiRequest['messages'] = [{ role: 'user', content: userBlock(p, history) }];
+export function buildRequest(world: string, p: Packet, history: HistoryItem[], note?: string, titles: string[] = []): AiRequest {
+  const messages: AiRequest['messages'] = [{ role: 'user', content: userBlock(p, history, titles) }];
   if (note) messages[0].content += `\n\n[다시 요청] 앞 응답이 형식에 맞지 않았다: ${note}. 위 형식의 JSON 하나만 다시 출력한다.`;
   return { system: [blockA(), `## B 세계 설정\n${world}`], messages, maxTokens: MAX_OUTPUT_TOKENS };
 }
