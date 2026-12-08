@@ -410,7 +410,7 @@ function discover(s: SimState, body: string): void {
     const order = ['-', 'E', 'D', 'C', 'B', 'A', 'S'] as const;
     const i = Math.min(6, order.indexOf(b.grades[kk]) + 1);
     b.grades[kk] = order[i];
-    found.push(`특이 광상(${kk} → ${order[i]})`);
+    found.push(`특이 광상(${RES_NAME[kk]} ${order[i]}등급으로)`);
     rp += F.deposit;
   }
   if (!b.giant && b.au < s.world.snow && r() < 0.08) {

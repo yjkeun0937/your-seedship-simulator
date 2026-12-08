@@ -330,3 +330,46 @@ describe('v0.12.2: 응답 없는 요청, 장면 참조', () => {
     expect(readRef(undefined, refs)).toBe('');
   });
 });
+
+// v0.12.3: AI 입력 유지 규칙(개발을 이어 가는 동안 AI 서술이 깨지지 않게).
+// 새 사건 종류·평가 지표·방침을 더하면 한국어 이름을 함께 넣고, 상태 요약이 길어지면 여기서 걸린다
+describe('v0.12.3: AI 입력 유지 규칙', () => {
+  const runs = [
+    runSim({ system: 'keiron', year: 2070, seed: 1, months: 12 * 200, story: { chooser: 'affinity', options: 3 } }),
+    runSim({ system: 'keiron', year: 2090, seed: 2, months: 12 * 250, story: { chooser: 'affinity', options: 3 } }),
+  ];
+
+  it('사건 종류·평가 지표·방침에 모두 한국어 이름이 있다', async () => {
+    const { KIND_NAME, METRIC_NAME } = await import('../src/sim/story/engine');
+    const { POLICY } = await import('../src/sim/story/policies');
+    for (const r of runs) {
+      for (const e of r.state.events) expect(KIND_NAME[e.kind], `사건 종류 ${e.kind}`).toBeTruthy();
+      for (const g of r.state.story!.segments) {
+        if (g.evaluation) expect(METRIC_NAME[g.evaluation.metric], `지표 ${g.evaluation.metric}`).toBeTruthy();
+        for (const o of g.options ?? []) expect(POLICY[o.policy], `방침 ${o.policy}`).toBeTruthy();
+      }
+    }
+  }, 120_000);
+
+  it('사건 문장에 내부 영어 이름이 섞이지 않는다', () => {
+    for (const r of runs) {
+      const bad = r.state.events.map((e) => e.text).filter((t) => /[a-z][A-Za-z]{3,}/.test(t));
+      expect(bad.slice(0, 3)).toEqual([]);
+    }
+  });
+
+  it('AI에 보내는 사용자 메시지(C~F)는 큰 판 후반에도 12,000자 안이다', () => {
+    const s = initState({ system: 'keiron', year: 2090, seed: 2, story: { chooser: 'external', options: 3 } });
+    const series: MonthSummary[] = [];
+    let from = 0;
+    while (s.m < 12 * 250 && advance(s, series) === 'choice') {
+      from = s.m;
+      commitChoice(s, 0, 'x');
+    }
+    advance(s, series);
+    const p = buildPacket(s, from, series);
+    const hist = Array.from({ length: 8 }, (_, i) => ({ seg: i, date: '2400년 1월~2402년 3월', summary: '가'.repeat(180) }));
+    const req = buildRequest('세계', p, hist, undefined, Array.from({ length: 20 }, () => '열두 글자 남짓한 제목'));
+    expect(req.messages[0].content.length).toBeLessThan(12_000);
+  }, 120_000);
+});
