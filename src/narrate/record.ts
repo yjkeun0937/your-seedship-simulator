@@ -82,9 +82,9 @@ export const FRAME_EVERY = 10;
 
 /**
  * 시뮬레이션 결과가 지금 엔진과 같은 엔진 버전(다시 계산해도 같은 세계가 나온다).
- * v0.13은 화면용 기록만 더했고 계산은 0.12.3과 같다(헤드리스 동일성 확인).
+ * v0.13·v0.13.1은 화면용 기록만 더했고 계산은 0.12.3과 같다(헤드리스 동일성 확인).
  */
-export const SAME_ENGINE = new Set([VERSION, '0.12.3']);
+export const SAME_ENGINE = new Set([VERSION, '0.13', '0.12.3']);
 
 export function coreState(s: SimState): Frame['state'] {
   const { events: _e, decisions: _d, monthEvents: _me, story, ...rest } = s;

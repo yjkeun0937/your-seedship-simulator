@@ -40,6 +40,19 @@ function append(el: Element, children: Child[]): void {
   }
 }
 
+/**
+ * 펼침 상태 기억(v0.13.1): 화면을 다시 그려도 사용자가 펼치거나 접은 상태를 유지한다.
+ * root 안의 details[data-key]에 기억한 상태를 입히고, 바뀌면 store에 적는다.
+ */
+export function keepDetails(root: Element, store: Map<string, boolean>): void {
+  root.querySelectorAll<HTMLDetailsElement>('details[data-key]').forEach((d) => {
+    const k = d.dataset.key!;
+    const v = store.get(k);
+    if (v !== undefined && d.open !== v) d.open = v;
+    d.addEventListener('toggle', () => store.set(k, d.open));
+  });
+}
+
 export function clear(el: Element): void {
   while (el.firstChild) el.removeChild(el.firstChild);
 }

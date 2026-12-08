@@ -84,7 +84,7 @@ export function baseDetailEl(v: SimState, b: Base, ctx: PanelCtx): HTMLElement {
       body.append(tr);
     }
     tb.append(body);
-    el.append(h('details', { class: 'sec', open: true }, h('summary', {}, `시설 ${facs.length}종`), tb));
+    el.append(h('details', { class: 'sec', open: true, 'data-key': 'info:facs' }, h('summary', {}, `시설 ${facs.length}종`), tb));
   }
   // 공사 중
   const sites = v.sites.filter((x) => x.base === b.id);
@@ -95,18 +95,18 @@ export function baseDetailEl(v: SimState, b: Base, ctx: PanelCtx): HTMLElement {
       attachTip(li, () => siteTip(v, st));
       ul.append(li);
     }
-    el.append(h('details', { class: 'sec', open: true }, h('summary', {}, `공사 중 ${sites.length}`), ul));
+    el.append(h('details', { class: 'sec', open: true, 'data-key': 'info:sites' }, h('summary', {}, `공사 중 ${sites.length}`), ul));
   }
   // 최근 결정과 이유(왜? = 추적)
   const decs = v.decisions.filter((d) => d.m <= v.m && d.what.startsWith(b.name)).slice(-8).reverse();
   if (decs.length) {
     const ul = h('ul', { class: 'dec-list' });
     for (const d of decs) {
-      const why = h('details', { class: 'why' }, h('summary', {}, '왜?'));
+      const why = h('details', { class: 'why', 'data-key': `dec:${d.m}:${d.what}` }, h('summary', {}, '왜?'));
       why.innerHTML += `<p>${esc(d.why)}</p>${d.score !== undefined ? `<p class="muted">점수 ${num(d.score)}</p>` : ''}${traceHtml(d.trace)}`;
       ul.append(h('li', {}, h('span', { class: 'muted small' }, adDate(v, d.m)), ' ', d.what.slice(b.name.length).replace(/^[:\s]+/, ''), why));
     }
-    el.append(h('details', { class: 'sec' }, h('summary', {}, '최근 결정'), ul));
+    el.append(h('details', { class: 'sec', 'data-key': 'info:decs' }, h('summary', {}, '최근 결정'), ul));
   }
   return el;
 }

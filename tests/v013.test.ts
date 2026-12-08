@@ -159,3 +159,25 @@ describe('상세 내용(상단 바 펼침·거점 상세·사회 호버)', () =>
     expect(m).toContain(sum.toFixed(1));
   });
 });
+
+describe('v0.13.1: 자동으로 고른 선택 기록', () => {
+  it('기록된 선택마다 질문·선택안(AI 문장)·고른 안·고른 방식을 찾는다', async () => {
+    const { choiceView } = await import('../src/ui/choiceLog');
+    const rec = newRecord({ seed: 12, year: 2070, system: 'keiron', story: { options: '2-3' } }, { autoDecide: 'prob', holdSec: 10, holdInfinite: false, pregenerate: false }, { provider: 'mock', model: 'mock' }, 't');
+    const ses = new PlaySession(rec, MOCK, { save: async () => undefined, sleep: async () => undefined });
+    await ses.start();
+    while (rec.chapters.length < 5) await ses.autoChoose();
+    ses.destroy();
+    expect(rec.choices.length).toBe(4);
+    for (const c of rec.choices) {
+      expect(c.by).toBe('auto-prob');
+      const v = choiceView(rec, c);
+      expect(v.options.length).toBeGreaterThanOrEqual(2);
+      expect(v.options[c.idx]).toBeDefined();
+      expect(v.seg?.chosen).toBe(c.policy);
+      const ch = rec.chapters.find((x) => x.choiceSeg === c.seg)!;
+      expect(v.options[c.idx].label).toBe(ch.narration.options?.[c.idx]?.label ?? v.seg!.options![c.idx].label);
+      expect(v.question.length).toBeGreaterThan(0);
+    }
+  }, 60_000);
+});

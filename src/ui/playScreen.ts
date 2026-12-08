@@ -18,7 +18,8 @@ import { adDate, dateLabel, num, policyName, sinceArrival, threadsOf } from '../
 import type { Chapter } from '../narrate/record';
 import type { PlaySession } from '../narrate/session';
 import { openAiSettings } from './aiSettingsView';
-import { clear, h } from './dom';
+import { clear, h, keepDetails } from './dom';
+import { choiceLogEl, choiceToastEl, choiceView } from './choiceLog';
 import { openLogViewer } from './logViewer';
 import { openSettings } from './settingsView';
 import { attachTip, esc, hideTip } from './tooltip';
@@ -36,7 +37,7 @@ const SPEEDS = [0, 1 / 1.5, 2, 4];
 /** 같은 달에 묶어 보이는 늘 있는 사건 */
 const ROUTINE = new Set(['complete', 'birth', 'birthFail', 'thaw', 'thawEnd', 'podLoss', 'relocate']);
 const PREF = 'seedship.view.v13';
-type Tab = '이야기' | '통계' | '개척상황';
+type Tab = '이야기' | '선택 기록' | '통계' | '개척상황';
 
 interface ViewPrefs {
   arrows: boolean;
@@ -90,11 +91,17 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
   const stage = h('div', { class: 'p-stage' });
   const info = h('div', { class: 'p-info', hidden: true });
   const card = h('div', { class: 'p-card-slot' });
+  const toastSlot = h('div', { class: 'p-toast-slot' });
+  const br = h('div', { class: 'p-br' }, toastSlot, card);
   const notice = h('div', { class: 'p-notice', hidden: true });
-  stage.append(info, card, notice);
+  stage.append(info, br, notice);
+  /** 펼침 상태 기억(v0.13.1): 다시 그려도 사용자가 접거나 펼친 상태를 유지한다 */
+  const openStore = new Map<string, boolean>();
+  const choiceBox = h('div', { class: 'p-choicelog' });
+  let autoOnly = false;
   const story = h('section', { class: 'p-story', 'aria-live': 'polite' });
   const side = h('div', { class: 'p-side' });
-  const stats = new StatsPanel(() => renderPanel());
+  const stats = new StatsPanel(() => renderPanel(), openStore);
   const colony = h('div', { class: 'p-colony' });
   const tabs = h('div', { class: 'p-tabs', role: 'tablist' });
   const tabBody = h('div', { class: 'p-tab-body' });
@@ -315,7 +322,7 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
 
   // ---------------------------------------------------------------- 오른쪽 칸
 
-  for (const t of ['이야기', '통계', '개척상황'] as Tab[]) {
+  for (const t of ['이야기', '선택 기록', '통계', '개척상황'] as Tab[]) {
     const b = h('button', { class: 'tab', role: 'tab', 'aria-selected': String(prefs.tab === t) }, t);
     b.addEventListener('click', () => {
       prefs.tab = t;
@@ -340,6 +347,7 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
       tabBody.append(storyWrap);
       story.scrollTop = story.scrollHeight;
     } else if (prefs.tab === '통계') tabBody.append(stats.el);
+    else if (prefs.tab === '선택 기록') tabBody.append(choiceBox);
     else tabBody.append(colony);
     renderPanel();
   }
@@ -356,6 +364,7 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
     if (!force && performance.now() - panelAt < 1500) return;
     panelAt = performance.now();
     if (prefs.tab === '통계') stats.render(rec, V());
+    else if (prefs.tab === '선택 기록') renderChoiceLog();
     else if (prefs.tab === '개척상황') {
       clear(colony);
       colony.append(h('p', { class: 'small muted' }, `${adDate(V(), cursor)} 기준 · 막대에 마우스를 올리면 시설 상세`), colonyEl(V(), pickBase));
@@ -378,7 +387,6 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
     if (!force && key === infoKey && performance.now() - infoAt < 1500) return;
     infoAt = performance.now();
     infoKey = key;
-    const open = new Set([...info.querySelectorAll('details[open] > summary')].map((x) => x.textContent));
     const scroll = info.scrollTop;
     clear(info);
     const v = V();
@@ -404,10 +412,7 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
       info.append(baseDetailEl(v, b, ctx));
     } else info.append(bodyDetailEl(v, selected.type === 'star' ? '__star' : selected.id, ctx));
     info.hidden = false;
-    info.querySelectorAll('details').forEach((d) => {
-      const s = d.querySelector(':scope > summary')?.textContent;
-      if (s && open.has(s)) d.open = true;
-    });
+    keepDetails(info, openStore);
     info.scrollTop = scroll;
   }
 
@@ -431,7 +436,7 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
       });
     }
     if (e.trace) {
-      const why = h('details', { class: 'why' }, h('summary', {}, '왜?'));
+      const why = h('details', { class: 'why', 'data-key': `ev:${e.id}` }, h('summary', {}, '왜?'));
       why.insertAdjacentHTML('beforeend', traceHtml(e.trace));
       el.append(why);
     }
@@ -471,7 +476,7 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
         col.append(eventEl(e));
       }
       if (routine.size) {
-        const det = h('details', { class: 'p-ev routine' }, h('summary', {}, [...routine].map(([k, arr]) => `${KIND_NAME[k] ?? k} ${arr.length}`).join(' · ')));
+        const det = h('details', { class: 'p-ev routine', 'data-key': `rt:${ch.seg}:${m}` }, h('summary', {}, [...routine].map(([k, arr]) => `${KIND_NAME[k] ?? k} ${arr.length}`).join(' · ')));
         for (const arr of routine.values()) for (const e of arr) det.append(eventEl(e, 'p-ev-sub'));
         col.append(det);
       }
@@ -483,6 +488,7 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
       el.append(h('p', { class: 'p-sum' }, n.summary));
       if (ch.ending && n.ending) el.append(h('p', { class: 'p-ending' }, n.ending));
     }
+    keepDetails(el, openStore);
     return el;
   }
 
@@ -558,7 +564,7 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
       el.append(ul);
     }
     if (pend.agenda?.trace) {
-      const why = h('details', { class: 'why' }, h('summary', {}, '왜 이 의제인가?'));
+      const why = h('details', { class: 'why', 'data-key': `card:${pend.i}` }, h('summary', {}, '왜 이 의제인가?'));
       why.insertAdjacentHTML('beforeend', `<p class="small">의제 점수 ${pend.agenda.score.toFixed(2)}</p>${traceHtml(pend.agenda.trace)}`);
       el.append(why);
     }
@@ -588,6 +594,7 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
     }
     el.append(foot);
     card.append(el);
+    keepDetails(card, openStore);
   }
 
   function pick(i: number, by: 'player' | 'auto-recommend' | 'auto-prob'): void {
@@ -595,10 +602,38 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
     const pend = ses.pending;
     if (!pend || ses.busy) return;
     log.info('replay', `선택 ${i + 1} (${by})`);
+    if (by !== 'player' && pend.options?.[i]) showToast(choiceView(rec, { seg: pend.i, m: ses.state.m, idx: i, policy: pend.options[i].policy, by }, pend));
     const p = by === 'player' ? ses.choose(i, 'player') : ses.autoChoose();
     p.catch(onErr);
     playing = true;
     render();
+  }
+
+  // ---------------------------------------------------------------- 선택 기록 탭·자동 결정 알림(v0.13.1)
+
+  let choiceKey = '';
+  function renderChoiceLog(): void {
+    const key = `${rec.choices.length}|${cursor >= (rec.chapters[rec.chapters.length - 1]?.to ?? 0)}|${autoOnly}|${rec.chapters.filter((c) => !c.pending).length}`;
+    if (key === choiceKey && choiceBox.childElementCount) return;
+    choiceKey = key;
+    const scroll = choiceBox.scrollTop;
+    clear(choiceBox);
+    choiceBox.append(choiceLogEl(rec, cursor, autoOnly, (v) => {
+      autoOnly = v;
+      renderChoiceLog();
+    }));
+    choiceBox.scrollTop = scroll;
+  }
+
+  let toastTimer = 0;
+  function showToast(v: ReturnType<typeof choiceView>): void {
+    closeToast();
+    toastSlot.append(choiceToastEl(rec, v, closeToast));
+    toastTimer = window.setTimeout(closeToast, 5000);
+  }
+  function closeToast(): void {
+    clearTimeout(toastTimer);
+    clear(toastSlot);
   }
 
   // ---------------------------------------------------------------- 이야기 칸 위쪽(지금 상황)
@@ -720,6 +755,7 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
 
   return () => {
     destroyed = true;
+    closeToast();
     clearInterval(timer);
     unsub();
     document.removeEventListener('keydown', onKey);

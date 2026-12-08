@@ -7,7 +7,7 @@ import type { MonthSummary, Modifier, SimState } from '../sim/types';
 import { metricName } from '../sim/story/engine';
 import { adDate, arrivalYear, num, policyName } from '../narrate/brief';
 import type { PlayRecordV4 } from '../narrate/record';
-import { clear, h } from './dom';
+import { clear, h, keepDetails } from './dom';
 import { esc } from './tooltip';
 import { legend, lineChart, type Line } from './charts';
 import { resTable, traceHtml, transportDetail } from './details';
@@ -26,7 +26,7 @@ export class StatsPanel {
   private res: string = 'basic';
   private lastKey = '';
 
-  constructor(private onChange: () => void = () => {}) {
+  constructor(private onChange: () => void = () => {}, private open: Map<string, boolean> = new Map()) {
     const tabs = h('div', { class: 'subtabs', role: 'tablist' });
     for (const t of STAT_TABS) {
       const b = h('button', { class: 'chip', role: 'tab', 'aria-selected': String(t === this.tab) }, t);
@@ -161,6 +161,7 @@ export class StatsPanel {
         this.modifiers(v);
         break;
     }
+    keepDetails(this.body, this.open);
   }
 
   private decisions(rec: PlayRecordV4, v: SimState): void {
@@ -169,14 +170,15 @@ export class StatsPanel {
     const ul = h('ul', { class: 'dec-list' });
     for (const sg of segs) {
       const opt = sg.options?.find((o) => o.policy === sg.chosen);
-      const ev = sg.evaluation;
+      // 평가는 그 방침 기간이 끝난 뒤에만(재생 커서보다 앞선 결과를 미리 보이지 않는다)
+      const ev = sg.endM <= v.m ? sg.evaluation : undefined;
       const li = h('li', {},
         h('span', { class: 'muted small' }, adDate(v, sg.endM)), ' ',
         h('b', {}, sg.agenda?.label ?? '평시'), ' → ', opt?.label ?? policyName(sg.chosen ?? ''),
         sg.chooser && sg.chooser !== 'player' ? h('small', { class: 'muted' }, ` (${sg.chooser === 'auto-prob' ? '자동·성향' : sg.chooser.startsWith('auto') ? '자동·추천' : sg.chooser})`) : null,
         ev ? h('small', { class: `ev-${ev.result}` }, ` · ${metricName(ev.metric)} ${ev.result}`) : null);
-      const why = h('details', { class: 'why' }, h('summary', {}, '왜?'));
-      why.innerHTML += `${sg.agenda ? `<p>의제 점수 ${sg.agenda.score.toFixed(2)}</p>${traceHtml(sg.agenda.trace)}` : ''}${sg.directive ? `<p>방침 세기 w0 ${sg.directive.w0.toFixed(2)} · 반영률 ${Math.round(sg.directive.reflection * 100)}% · 표결 지연 ${sg.directive.delayM}개월 · ${sg.directive.months}개월</p>` : ''}${sg.judge ? `<p>판정 ${esc(sg.judge.category)} · ${sg.judge.success ? '성공' : '실패'}</p>${traceHtml(sg.judge.trace)}` : ''}${ev ? `<p>평가: 시작 ${num(ev.start)} → 끝 ${num(ev.end)}${ev.trend !== undefined ? ` (자연 추세 ${num(ev.trend)})` : ''} · 점수 ${ev.score?.toFixed(3) ?? '—'} · 정당성 ${ev.legitimacyDelta >= 0 ? '+' : ''}${ev.legitimacyDelta.toFixed(1)}</p>` : ''}`;
+      const why = h('details', { class: 'why', 'data-key': `seg:${sg.i}` }, h('summary', {}, '왜?'));
+      why.innerHTML += `${sg.agenda ? `<p>의제 점수 ${sg.agenda.score.toFixed(2)}</p>${traceHtml(sg.agenda.trace)}` : ''}${sg.directive ? `<p>방침 세기 w0 ${sg.directive.w0.toFixed(2)} · 반영률 ${Math.round(sg.directive.reflection * 100)}% · 표결 지연 ${sg.directive.delayM}개월 · ${sg.directive.months}개월</p>` : ''}${sg.judge && sg.judge.applyM <= v.m ? `<p>판정 ${esc(sg.judge.category)} · ${sg.judge.success ? '성공' : '실패'}</p>${traceHtml(sg.judge.trace)}` : ''}${ev ? `<p>평가: 시작 ${num(ev.start)} → 끝 ${num(ev.end)}${ev.trend !== undefined ? ` (자연 추세 ${num(ev.trend)})` : ''} · 점수 ${ev.score?.toFixed(3) ?? '—'} · 정당성 ${ev.legitimacyDelta >= 0 ? '+' : ''}${ev.legitimacyDelta.toFixed(1)}</p>` : ''}`;
       li.append(why);
       ul.append(li);
     }
@@ -186,7 +188,7 @@ export class StatsPanel {
     const ul2 = h('ul', { class: 'dec-list' });
     const decs = v.decisions.filter((d) => d.m <= v.m).slice(-40).reverse();
     for (const d of decs) {
-      const why = h('details', { class: 'why' }, h('summary', {}, '왜?'));
+      const why = h('details', { class: 'why', 'data-key': `dec:${d.m}:${d.what}` }, h('summary', {}, '왜?'));
       why.innerHTML += `<p>${esc(d.why)}</p>${d.score !== undefined ? `<p class="muted">점수 ${num(d.score)}</p>` : ''}${traceHtml(d.trace)}`;
       ul2.append(h('li', {}, h('span', { class: 'muted small' }, adDate(v, d.m)), ' ', d.what, why));
     }
