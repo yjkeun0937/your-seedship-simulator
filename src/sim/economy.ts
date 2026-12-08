@@ -586,7 +586,7 @@ export function transportStep(s: SimState, net: Net): void {
   const used = Math.min(have, prop);
   s.stock.prop -= used;
   s.flow.prop.use += used;
-  s.transport = { prop, short: prop > 0 ? 1 - used / prop : 0 };
+  s.transport = { prop, short: prop > 0 ? 1 - used / prop : 0, net: netRecord(net, byId) };
   s.op.transportPenalty = s.transport.short;
   s.energy.use += energy;
   if (s.transport.short > 0.05 && s.m % 6 === 0) event(s, 'shortage', `수송 부족: 추진제가 ${Math.round(s.transport.short * 100)}% 모자라 거점 사이 운송이 늦어진다`);
@@ -609,6 +609,25 @@ export function capStep(s: SimState, before: Record<ResId, number>): void {
     if (s.stock[r] > cap) s.stock[r] = Math.min(s.stock[r], Math.max(cap, before[r]));
     if (s.stock[r] < 0) s.stock[r] = 0;
   }
+}
+
+/**
+ * 화면용 기록(v0.13): 거점별 이번 달 순수지(생산 − 소비, 공사 자재 포함). 3D 수송 화살표와 수송 상위 경로를 이것으로 그린다.
+ * 계산에는 쓰지 않는다. 0.5 미만은 버리고 소수 한 자리로 둔다.
+ */
+function netRecord(net: Net, byId: Map<string, Base>): Record<string, Partial<Record<ResId, number>>> {
+  const out: Record<string, Partial<Record<ResId, number>>> = {};
+  for (const [id, v] of net) {
+    if (!byId.has(id)) continue;
+    let row: Partial<Record<ResId, number>> | undefined;
+    for (const r of RES_IDS) {
+      const n = v[r];
+      if (Math.abs(n) < 0.5) continue;
+      (row ??= {})[r] = Math.round(n * 10) / 10;
+    }
+    if (row) out[id] = row;
+  }
+  return out;
 }
 
 export function newNet(): Net {

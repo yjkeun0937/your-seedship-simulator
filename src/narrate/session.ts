@@ -15,6 +15,7 @@ import { narrate, type NarrateOptions } from './narrator';
 import { codeNarration } from './prompt';
 import { FRAME_EVERY, makeFrame, type Chapter, type ChoiceBy, type PlayRecordV4 } from './record';
 import type { Packet } from './types';
+import { ViewStore } from './views';
 
 export const HISTORY_CHAPTERS = 8;
 /** 반복하지 않도록 AI에 넘기는 지난 제목 수(v0.12.1) */
@@ -30,6 +31,7 @@ interface Branch {
   idx: number;
   state: SimState;
   series: MonthSummary[];
+  views: ViewStore;
   chapter: Chapter;
   packet: Packet;
   narrated: Promise<void>;
@@ -48,6 +50,9 @@ export class PlaySession {
   private branchFor?: number;
   private destroyed = false;
   private working?: Promise<void>;
+  /** 달별 보기 상태(v0.13 화면) */
+  readonly views = new ViewStore();
+  private noFill = new Set<number>();
 
   constructor(
     readonly rec: PlayRecordV4,
@@ -171,7 +176,9 @@ export class PlaySession {
     const s = this.state;
     const from = this.lastTo();
     const t0 = performance.now();
-    advance(s, this.rec.series);
+    if (!this.views.has(s.m)) this.views.put(s);
+    advance(s, this.rec.series, Infinity, (st) => this.views.put(st));
+    this.pruneViews();
     const { chapter, packet } = this.makeChapter(s, from, this.rec.chapters.length);
     if (chapter.choiceSeg !== undefined && this.rec.chapters.length % FRAME_EVERY === 0) this.rec.frames.push(makeFrame(s, chapter.choiceSeg));
     this.rec.chapters.push(chapter);
@@ -281,13 +288,14 @@ export class PlaySession {
   private makeBranch(idx: number, n: number): Branch {
     const s = structuredClone(this.state);
     const series: MonthSummary[] = [];
+    const views = new ViewStore();
     commitChoice(s, idx, 'player');
     const from = this.lastTo();
-    advance(s, series);
+    advance(s, series, Infinity, (st) => views.put(st));
     const fullSeries = [...this.rec.series, ...series];
     const packet = buildPacket(s, from, fullSeries);
     const chapter: Chapter = { seg: packet.seg, from, to: packet.to, narration: codeNarration(packet), pending: true, choiceSeg: packet.choice?.seg, ending: packet.ending };
-    const b: Branch = { idx, state: s, series, chapter, packet, narrated: Promise.resolve() };
+    const b: Branch = { idx, state: s, series, views, chapter, packet, narrated: Promise.resolve() };
     b.narrated = this.narrateChapter(chapter, packet, `미리 생성 ${String.fromCharCode(65 + idx)}`).catch(() => {
       chapter.pending = false;
     });
@@ -303,10 +311,41 @@ export class PlaySession {
     const n = this.rec.chapters.length;
     this.rec.current = b.state;
     this.rec.series.push(...b.series);
+    this.views.merge(b.views);
+    this.pruneViews();
     if (b.chapter.choiceSeg !== undefined && n % FRAME_EVERY === 0) this.rec.frames.push(makeFrame(b.state, b.chapter.choiceSeg));
     this.rec.chapters.push(b.chapter);
     if (b.state.ended) this.rec.ended = { ...b.state.ended };
     this.notify();
+  }
+
+  // ---------------------------------------------------------------- 달별 보기 상태(v0.13)
+
+  /** 최근 장 몇 개의 보기 상태만 남긴다 */
+  private pruneViews(): void {
+    const ch = this.rec.chapters;
+    const keep = ch[Math.max(0, ch.length - 3)]?.from ?? 0;
+    this.views.prune(keep);
+  }
+
+  /**
+   * 화면이 그릴 달 m의 상태. 남겨 둔 것이 없으면 기록으로 다시 계산한다(이어서 하기).
+   * exact: false면 그 달을 다시 만들 수 없어 가장 가까운 상태(대개 장 끝)를 돌려준 것이다.
+   */
+  viewAt(m: number): { state: SimState; exact: boolean } {
+    const v = this.views.get(m);
+    if (v) return { state: v, exact: true };
+    if (m >= this.state.m) return { state: this.state, exact: m === this.state.m };
+    const ch = this.rec.chapters.find((c) => c.from <= m && m <= c.to);
+    if (ch && !this.noFill.has(ch.seg)) {
+      const t0 = performance.now();
+      const ok = this.views.fill(this.rec, ch.from, ch.to);
+      log.info('app', `보기 상태 다시 계산: ${ch.from}~${ch.to}개월 ${ok ? '완료' : '불가'} ${Math.round(performance.now() - t0)}ms`);
+      if (!ok) this.noFill.add(ch.seg);
+      const v2 = this.views.get(m);
+      if (v2) return { state: v2, exact: true };
+    }
+    return { state: this.state, exact: false };
   }
 
   private async save(): Promise<void> {

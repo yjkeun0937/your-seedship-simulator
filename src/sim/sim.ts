@@ -101,6 +101,10 @@ export function summarize(s: SimState): MonthSummary {
     capacity: [Math.round(maxPopNow(s)), Math.round((s.op.capF ?? 1) * 1000) / 1000],
     research: [Math.round(s.research), r1(s.researchMonth.lab), r1(s.researchMonth.ai), Math.round(researchBonus(s) * 1000) / 1000],
     propellant: r1(s.transport.prop),
+    cap: RES_IDS.map((k) => Math.round(s.cap[k])),
+    social: [r1(s.society.polarization), r1(s.society.axes.expand), r1(s.society.axes.risk), r1(s.society.axes.consensus), r1(s.society.axes.ai), Math.round((s.social?.comfort?.ratio ?? 0) * 1000) / 10],
+    resSrc: [r1(s.researchMonth.earth), r1(s.researchMonth.discovery), r1(s.researchMonth.loss)],
+    tshort: Math.round(s.transport.short * 1000) / 1000,
   };
 }
 
@@ -116,13 +120,14 @@ export type AdvanceStop = 'choice' | 'end' | 'limit';
 
 /**
  * 다음 선택(또는 끝)까지 진행한다(v0.12). 다 계산한 달마다 월별 요약을 series에 붙인다.
- * maxMonths: 이 달 번호에 닿으면 멈춘다(아무 달 상태 다시 만들기용)
+ * untilM: 이 달 번호에 닿으면 멈춘다(아무 달 상태 다시 만들기용). onMonth: 달을 다 계산할 때마다 부른다(v0.13 화면의 달별 보기 상태)
  */
-export function advance(s: SimState, series?: MonthSummary[], untilM = Infinity): AdvanceStop {
+export function advance(s: SimState, series?: MonthSummary[], untilM = Infinity, onMonth?: (s: SimState) => void): AdvanceStop {
   while (!s.ended) {
     if (s.m >= untilM) return 'limit';
     if (stepMonth(s) === 'choice') return 'choice';
     series?.push(summarize(s));
+    onMonth?.(s);
   }
   return 'end';
 }

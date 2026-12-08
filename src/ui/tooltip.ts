@@ -2,6 +2,12 @@
 
 let tipEl: HTMLDivElement | null = null;
 let pinned: Element | null = null;
+/** 지금 말풍선을 띄운 대상. 화면이 다시 그려져 대상이 사라지면 말풍선을 닫는다(v0.13) */
+let owner: Element | null = null;
+if (typeof window !== 'undefined')
+  setInterval(() => {
+    if (owner && !owner.isConnected) hideTip();
+  }, 250);
 
 function el(): HTMLDivElement {
   if (!tipEl) {
@@ -33,13 +39,17 @@ export function showTip(html: string, x: number, y: number): void {
 export function hideTip(): void {
   if (tipEl) tipEl.style.display = 'none';
   pinned = null;
+  owner = null;
 }
 
 /** 대상 요소에 말풍선을 붙인다. html은 보여 줄 때마다 새로 만든다. */
 export function attachTip(target: Element, html: () => string): void {
   target.addEventListener('pointerenter', (e) => {
     const pe = e as PointerEvent;
-    if (pe.pointerType === 'mouse') showTip(html(), pe.clientX, pe.clientY);
+    if (pe.pointerType === 'mouse') {
+      showTip(html(), pe.clientX, pe.clientY);
+      owner = target;
+    }
   });
   target.addEventListener('pointermove', (e) => {
     const pe = e as PointerEvent;
@@ -56,6 +66,7 @@ export function attachTip(target: Element, html: () => string): void {
     }
     showTip(html(), me.clientX, me.clientY);
     pinned = target;
+    owner = target;
     e.stopPropagation();
   });
 }

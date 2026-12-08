@@ -195,6 +195,14 @@ export interface MonthSummary {
   research: [number, number, number, number];
   /** 수용 한계: 지금 최대 인구, 출산 배율 */
   capacity: [number, number];
+  /** 화면용(v0.13, 옛 기록에는 없다): 비축 상한(RES_IDS 순서) */
+  cap?: number[];
+  /** 화면용(v0.13): 양극화, 성향 4축(확장·모험·합의·AI), 쾌적함 비율(%) */
+  social?: [number, number, number, number, number, number];
+  /** 화면용(v0.13): 이번 달 연구 증감 중 지구 자료, 탐사 발견, 손실 */
+  resSrc?: [number, number, number];
+  /** 화면용(v0.13): 수송 부족 비율 */
+  tshort?: number;
 }
 
 export interface SimState {
@@ -239,7 +247,8 @@ export interface SimState {
   laborUse: {
     /** 감독·일을 배정하고 남은 AI 용량 */
     aiIdle?: number; human: number; drone: number; android: number; ai: number; idle: number; humanAvail: number; droneAvail: number; androidAvail: number };
-  transport: { prop: number; short: number };
+  /** net: 화면용 거점별 순수지(v0.13, 계산에 쓰지 않음) */
+  transport: { prop: number; short: number; net?: Record<string, Partial<Record<ResId, number>>> };
   shortage: { food: number; goods: number; housing: number; childcare: number };
   events: CodeEvent[];
   decisions: Decision[];

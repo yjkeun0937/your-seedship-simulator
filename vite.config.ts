@@ -4,6 +4,6 @@ import { defineConfig } from 'vitest/config';
 // 시뮬레이션 테스트는 CI(GitHub Actions)에서 느려 기본 시간 한도(5초)를 넘기기 쉽다(0.11.4 배포 실패 원인).
 export default defineConfig({
   base: './',
-  build: { target: 'es2022' },
+  build: { target: 'es2022', chunkSizeWarningLimit: 700 },
   test: { testTimeout: 60_000 },
 });

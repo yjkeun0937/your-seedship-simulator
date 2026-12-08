@@ -4,6 +4,7 @@ import { deleteRecord, downloadRecord, listRecords, loadRecord, readRecordFile, 
 import { log } from '../app/log';
 import type { PlayRecordV4 } from '../narrate/record';
 import { VERSION } from '../version';
+import { SAME_ENGINE } from '../narrate/record';
 import { clear, h } from './dom';
 
 export interface ContinueOptions {
@@ -75,7 +76,7 @@ export function mountContinue(root: HTMLElement, opts: ContinueOptions): () => v
           h('div', { class: 'rec-main' },
             h('b', {}, mt.title),
             h('span', { class: 'muted' }, ` · ${mt.date} · ${mt.chapters}장 · 인구 ${mt.pop.toLocaleString('ko-KR')}${mt.ended ? ` · ${mt.ended}` : ''}`),
-            h('div', { class: 'muted small' }, `저장 ${new Date(mt.savedAt).toLocaleString('ko-KR')}${mt.engine !== VERSION ? ` · 엔진 v${mt.engine}(지금 v${VERSION}: 이어서 할 수 있지만 그 전 달은 다시 계산하지 않는다)` : ''}`)),
+            h('div', { class: 'muted small' }, `저장 ${new Date(mt.savedAt).toLocaleString('ko-KR')}${!SAME_ENGINE.has(mt.engine) ? ` · 엔진 v${mt.engine}(지금 v${VERSION}: 이어서 할 수 있지만 그 전 달은 다시 계산하지 않는다)` : ''}`)),
           h('div', { class: 'row' }, open, dl, del)),
       );
     }

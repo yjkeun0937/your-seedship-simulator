@@ -80,6 +80,12 @@ export interface PlayRecordV4 {
 
 export const FRAME_EVERY = 10;
 
+/**
+ * 시뮬레이션 결과가 지금 엔진과 같은 엔진 버전(다시 계산해도 같은 세계가 나온다).
+ * v0.13은 화면용 기록만 더했고 계산은 0.12.3과 같다(헤드리스 동일성 확인).
+ */
+export const SAME_ENGINE = new Set([VERSION, '0.12.3']);
+
 export function coreState(s: SimState): Frame['state'] {
   const { events: _e, decisions: _d, monthEvents: _me, story, ...rest } = s;
   const c = structuredClone(rest) as SimState;
@@ -110,7 +116,7 @@ export function restoreFrame(rec: PlayRecordV4, f: Frame): SimState {
 export function stateAt(rec: PlayRecordV4, m: number): { state: SimState; exact: boolean } {
   if (m >= rec.current.m) return { state: rec.current, exact: m === rec.current.m };
   const frames = rec.frames.filter((f) => f.m <= m).sort((a, b) => b.m - a.m);
-  const canReplay = rec.engine === VERSION && m >= rec.replayFromM;
+  const canReplay = SAME_ENGINE.has(rec.engine) && m >= rec.replayFromM;
   let s: SimState;
   if (frames.length) s = restoreFrame(rec, frames[0]);
   else if (canReplay && rec.replayFromM === 0) s = initState({ ...rec.sim, story: { ...rec.sim.story!, chooser: 'external' } });
@@ -130,6 +136,10 @@ export function stateAt(rec: PlayRecordV4, m: number): { state: SimState; exact:
 /** 엔진이 바뀐 기록: current부터 다시 계산할 수 있게 기준을 옮긴다 */
 export function adoptEngine(rec: PlayRecordV4): boolean {
   if (rec.engine === VERSION) return false;
+  if (SAME_ENGINE.has(rec.engine)) {
+    rec.engine = VERSION;
+    return false;
+  }
   const seg = rec.current.story?.seg ?? 0;
   rec.frames = [makeFrame(rec.current, seg)];
   rec.replayFromM = rec.current.m;
