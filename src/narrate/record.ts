@@ -87,7 +87,8 @@ export const FRAME_EVERY = 10;
  * v0.14는 시작 조건·거점 본부·일손 ×2·비상 근무로 계산이 바뀌어 목록을 새로 시작한다.
  * v0.14.1은 의제 '인력 부족'·약속 공사·탐사 비용으로, v0.14.2는 드론·안드로이드 방침 분리와 연구소 약속 상한 해제로 계산이 바뀌어 목록을 새로 시작한다.
  */
-export const SAME_ENGINE = new Set([VERSION]);
+// v0.14.3은 화면만 바뀌어(상단 바·화살표 유지·선택 알림) 0.14.2 기록을 그대로 다시 돌릴 수 있다
+export const SAME_ENGINE = new Set([VERSION, '0.14.2']);
 
 export function coreState(s: SimState): Frame['state'] {
   const { events: _e, decisions: _d, monthEvents: _me, story, ...rest } = s;

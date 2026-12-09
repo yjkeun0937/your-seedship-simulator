@@ -80,7 +80,7 @@ export function choiceToastEl(rec: PlayRecordV4, v: ChoiceView, onClose: () => v
   const close = h('button', { class: 'btn small toast-close' }, h('i', { class: 'fill' }), h('span', {}, '닫기'));
   close.addEventListener('click', onClose);
   return h('div', { class: 'p-toast', role: 'status' },
-    h('div', { class: 'row' }, h('span', { class: 'cl-by auto' }, `자동 결정 · ${BY_NAME[v.c.by].replace('자동 · ', '')}`), h('span', { class: 'muted small' }, `${adDate(rec.current, v.c.m)} · ${v.seg?.agenda?.label ?? '평시'}`)),
+    h('div', { class: 'row' }, h('span', { class: `cl-by${v.c.by === 'player' ? '' : ' auto'}` }, v.c.by === 'player' ? '직접 선택' : `자동 결정 · ${BY_NAME[v.c.by].replace('자동 · ', '')}`), h('span', { class: 'muted small' }, `${adDate(rec.current, v.c.m)} · ${v.seg?.agenda?.label ?? '평시'}`)),
     h('p', { class: 'toast-main' }, '✔ ', h('b', {}, o?.label ?? policyName(v.c.policy)), o ? h('span', { class: 'muted small' }, ` (${Math.round(o.p * 100)}%${o.rec ? ' · 추천' : ''})`) : null),
     o?.hint ? h('p', { class: 'small muted' }, o.hint) : null,
     h('div', { class: 'row end' }, close));

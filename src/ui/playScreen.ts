@@ -13,7 +13,7 @@ import { log } from '../app/log';
 import { BASIC, DERIVED } from '../sim/data';
 import { AXES, AXIS_NAME } from '../sim/social';
 import { KIND_NAME } from '../sim/story/engine';
-import type { CodeEvent, SimState } from '../sim/types';
+import type { CodeEvent, MonthSummary, SimState } from '../sim/types';
 import { adDate, dateLabel, num, policyName, sinceArrival, threadsOf } from '../narrate/brief';
 import type { Chapter } from '../narrate/record';
 import type { PlaySession } from '../narrate/session';
@@ -47,10 +47,12 @@ interface ViewPrefs {
   panel: boolean;
   wide: boolean;
   tab: Tab;
+  /** 상단 바 추이 그래프 펴기(v0.14.3) */
+  trend: boolean;
 }
 
 function loadPrefs(): ViewPrefs {
-  const def: ViewPrefs = { arrows: true, orbit: true, panel: true, wide: false, tab: '이야기' };
+  const def: ViewPrefs = { arrows: true, orbit: true, panel: true, wide: false, tab: '이야기', trend: true };
   try {
     return { ...def, ...JSON.parse(localStorage.getItem(PREF) ?? '{}') };
   } catch {
@@ -197,41 +199,45 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
   document.addEventListener('click', closeMenu);
 
   // 칸 만들기: 내용은 render마다 바꾸고, 말풍선은 지금 보기 상태로 만든다
-  const cell = (label: string, tip?: () => string, cls = '') => {
+  // v0.14.3(기획자 요청): 칸마다 고정 폭(em)이라 숫자 자릿수가 바뀌어도 위치가 흔들리지 않는다.
+  // trend가 있는 칸은 펴기 상태에서 추이 그래프를 칸 오른쪽에, 말풍선에서는 제목 아래에 보인다
+  const TREND_TIP_N = 37;
+  const cell = (label: string, w: number, tip?: () => string, cls = '', trend?: (rs: MonthSummary[]) => number[]) => {
     const val = h('span', { class: 'v' });
-    const el = h('span', { class: `p-stat ${cls}` }, h('small', {}, label), val);
-    if (tip) attachTip(el, tip);
-    return { el, val };
+    const spark = h('span', { class: 'cell-spark' });
+    const el = h('span', { class: `p-stat fixed ${cls}${trend ? ' has-trend' : ''}`, style: `--w:${w}em` }, h('small', {}, label), h('span', { class: 'v-row' }, val, spark));
+    if (tip) attachTip(el, () => (trend ? withTrend(tip(), trend(recent(rec.series, cursor, TREND_TIP_N))) : tip()));
+    return { el, val, spark, trend };
+  };
+  /** 말풍선 제목(첫 </b>) 아래에 추이 그래프(폭은 상자에 맞추고 높이는 두 줄 정도) */
+  const withTrend = (html: string, vals: number[]) => {
+    if (vals.length < 2) return html;
+    const svgS = sparkSvg(vals, 240, 26, 'spark tip-spark').replace('<svg ', '<svg preserveAspectRatio="none" ');
+    const i = html.indexOf('</b>');
+    return i < 0 ? svgS + html : `${html.slice(0, i + 4)}<div class="tip-trend">${svgS}<span class="muted small">최근 ${vals.length - 1}개월</span></div>${html.slice(i + 4)}`;
   };
   const V = () => view.state;
-  const cDate = cell('날짜', () => `<b>${esc(dateLabel(V(), cursor))}</b><br>${view.exact ? '' : '<span class="warn">이 달의 상세 상태를 다시 만들 수 없어 장 끝 상태를 보인다</span>'}`, 'date');
-  const cPop = cell('인구', () => popDetail(V(), rec.series));
-  const cBasic = cell('기본 자원', () => resDetail(V(), 'basic', rec.series));
-  const cDerived = cell('파생 자원', () => resDetail(V(), 'derived', rec.series));
-  const cFood = cell('식량', () => foodDetail(V()));
-  const cEnergy = cell('에너지', () => energyDetail(V()));
-  const cLabor = cell('관리력', () => laborDetail(V()));
-  const cTech = cell('기술', () => techDetail(V(), rec.series));
-  const cTrans = cell('추진제', () => transportDetail(V()));
-  // 사회: 숫자마다 따로 호버
-  const socEl = h('span', { class: 'p-stat soc' }, h('small', {}, '사기·결속·정당성·양극화'));
-  const socVals = (['morale', 'cohesion', 'legitimacy', 'polarization'] as SocKey[]).map((k) => {
-    const sp = h('span', { class: 'v num' });
-    attachTip(sp, () => socialDetail(V(), k));
-    socEl.append(sp);
-    return sp;
-  });
-  const axEl = h('span', { class: 'p-stat soc' }, h('small', {}, '성향(확장·모험·합의·AI) · 쾌적'));
-  const axVals = AXES.map((k) => {
-    const sp = h('span', { class: 'v num', title: '' });
-    attachTip(sp, () => axisDetail(V(), k));
-    axEl.append(sp);
-    return sp;
-  });
-  const comfortVal = h('span', { class: 'v num' });
-  attachTip(comfortVal, () => comfortDetail(V()));
-  axEl.append(comfortVal);
-  const cAlert = cell('알림', () => {
+  const awakeOf = (rs: MonthSummary[]) => rs.map((x) => x.pop[0] + x.pop[1] + x.pop[2]);
+  const RES_ORDER = ['base', 'vol', 'rare', 'fis', 'n2', 'alloy', 'prop', 'fuel', 'ffuel', 'goods', 'parts', 'chip', 'food'];
+  const sumOfIds = (rs: MonthSummary[], ids: readonly string[]) => {
+    const ix = ids.map((r) => RES_ORDER.indexOf(r));
+    return rs.map((x) => ix.reduce((a, i) => a + x.stock[i], 0));
+  };
+  const cDate = cell('날짜', 7.4, () => `<b>${esc(dateLabel(V(), cursor))}</b><br>${view.exact ? '' : '<span class="warn">이 달의 상세 상태를 다시 만들 수 없어 장 끝 상태를 보인다</span>'}`, 'date');
+  const cPop = cell('인구', 7.6, () => popDetail(V(), rec.series), '', awakeOf);
+  const cBasic = cell('기본 자원', 7.2, () => resDetail(V(), 'basic', rec.series), '', (rs) => sumOfIds(rs, BASIC));
+  const cDerived = cell('파생 자원', 7.2, () => resDetail(V(), 'derived', rec.series), '', (rs) => sumOfIds(rs, DERIVED));
+  const cFood = cell('식량', 8.2, () => foodDetail(V()), '', (rs) => sumOfIds(rs, ['food']));
+  const cEnergy = cell('에너지', 7.6, () => energyDetail(V()), '', (rs) => rs.map((x) => x.energy[0]));
+  const cLabor = cell('관리력', 8.4, () => laborDetail(V()), '', (rs) => rs.map((x) => 100 * (1 - x.labor[4])));
+  const cTech = cell('기술', 9.6, () => techDetail(V(), rec.series));
+  const cTrans = cell('추진제', 5, () => transportDetail(V()));
+  // 사회(v0.14.3): 지표마다 칸을 나눴다(어느 숫자가 어느 지표인지 바로 보이게)
+  const SOC_NAME: Record<SocKey, string> = { morale: '사기', cohesion: '결속', legitimacy: '정당성', polarization: '양극화' };
+  const socCells = (['morale', 'cohesion', 'legitimacy', 'polarization'] as SocKey[]).map((k) => cell(SOC_NAME[k], 3.6, () => socialDetail(V(), k), 'soc1'));
+  const axCells = AXES.map((k) => cell(AXIS_NAME[k], 3.6, () => axisDetail(V(), k), 'soc1'));
+  const cComfort = cell('쾌적', 3.6, () => comfortDetail(V()), 'soc1');
+  const cAlert = cell('알림', 3.6, () => {
     const al = alertsOf(V());
     return `<b>알림 ${al.length}</b>${al.length ? `<ul class="tip-list">${al.map((a) => `<li>${esc(a.text)}${a.base ? ' <span class="muted">(누르면 거점으로)</span>' : ''}</li>`).join('')}</ul>` : '<p class="muted">없음</p>'}`;
   }, 'alert');
@@ -239,12 +245,15 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
     const a = alertsOf(V()).find((x) => x.base);
     if (a?.base) pickBase(a.base);
   });
-  const cAi = cell('AI', () => {
+  const cAi = cell('AI', 7.8, () => {
     const cfg = loadAi();
     const u = rec.usage;
     return `<b>${esc(PROVIDERS[cfg.provider].name)}</b> · ${esc(modelNameOf(cfg))}<br>호출 ${u.calls} · 입력 ${num(u.input)} · 출력 ${num(u.output)} 토큰 · 약 $${u.costUsd.toFixed(3)} · 코드 문장 ${u.fallbacks}회`;
   });
-  const stats1 = h('div', { class: 'p-stats' }, cDate.el, cPop.el, cBasic.el, cDerived.el, cFood.el, cEnergy.el, cLabor.el, cTech.el, cTrans.el, socEl, axEl, cAlert.el, cAi.el);
+  const grp = (...els: HTMLElement[]) => h('span', { class: 'p-stat-grp' }, ...els);
+  const stats1 = h('div', { class: 'p-stats' }, cDate.el, cPop.el, cBasic.el, cDerived.el, cFood.el, cEnergy.el, cLabor.el, cTech.el, cTrans.el,
+    grp(...socCells.map((c) => c.el)), grp(...axCells.map((c) => c.el), cComfort.el), cAlert.el, cAi.el);
+  if (prefs.trend) stats1.classList.add('trend');
 
   // 시간·보기 단추
   const ppBtn = h('button', { class: 'btn small', title: '일시정지·재생 (Space)' });
@@ -292,7 +301,12 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
   });
   const fsBtn = h('button', { class: 'btn small icon', title: '전체 화면 (F)' }, '⛶');
   fsBtn.addEventListener('click', toggleFullscreen);
-  const ctl = h('div', { class: 'p-ctl' }, ppBtn, ...speedBtns, skipBtn, h('span', { class: 'sep' }), arrowsBtn, orbitBtn, resetBtn, panelBtn, fsBtn);
+  const trendBtn = toggle('∿', '상단 바 추이 그래프 펴기/접기', () => prefs.trend, (v) => {
+    prefs.trend = v;
+    stats1.classList.toggle('trend', v);
+    drawTop();
+  });
+  const ctl = h('div', { class: 'p-ctl' }, ppBtn, trendBtn, ...speedBtns, skipBtn, h('span', { class: 'sep' }), arrowsBtn, orbitBtn, resetBtn, panelBtn, fsBtn);
   top.append(h('div', { class: 'p-menu-wrap' }, menuBtn, menu), stats1, ctl);
 
   function toggleFullscreen(): void {
@@ -307,16 +321,14 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
     const sp = popSplit(v);
     cPop.val.innerHTML = `${num(sp.awake)}${v.people.dormant ? ` <small>동면 ${num(v.people.dormant)}</small>` : ''}`;
     const rs = recent(rec.series, cursor, 13);
-    const sumOf = (ids: typeof BASIC) => {
-      const ix = ids.map((r) => ['base', 'vol', 'rare', 'fis', 'n2', 'alloy', 'prop', 'fuel', 'ffuel', 'goods', 'parts', 'chip', 'food'].indexOf(r));
-      return rs.map((x) => ix.reduce((a, i) => a + x.stock[i], 0));
-    };
     for (const [c, ids] of [[cBasic, BASIC], [cDerived, DERIVED]] as const) {
-      const arr = sumOf(ids);
+      const arr = sumOfIds(rs, ids);
       const ch = arr.length >= 2 ? arr[arr.length - 1] - arr[arr.length - 2] : 0;
-      c.val.innerHTML = `${num(resSum(v, ids))} <small class="${ch < 0 ? 'down' : 'up'}">${ch >= 0 ? '+' : ''}${num(ch)}</small>${sparkSvg(arr)}`;
+      c.val.innerHTML = `${num(resSum(v, ids))} <small class="${ch < 0 ? 'down' : 'up'}">${ch >= 0 ? '+' : ''}${num(ch)}</small>`;
       c.el.dataset.state = resState(v, ids);
     }
+    // 추이 그래프(펴기 상태에서만 그린다)
+    for (const c of [cPop, cBasic, cDerived, cFood, cEnergy, cLabor]) c.spark.innerHTML = prefs.trend && c.trend ? sparkSvg(c.trend(rs)) : '';
     const fi = foodInfo(v);
     cFood.val.textContent = `${fi.months.toFixed(fi.months < 10 ? 1 : 0)}개월 · ${Math.round(fi.self * 100)}%`;
     cFood.el.dataset.state = v.shortage.food > 0.005 ? 'bad' : fi.self < 1 && fi.months < 12 ? 'warn' : '';
@@ -331,9 +343,9 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
     cTrans.val.textContent = `${num(v.transport.prop)}/월`;
     cTrans.el.dataset.state = v.transport.short > 0.01 ? 'warn' : '';
     const so = v.society;
-    (['morale', 'cohesion', 'legitimacy', 'polarization'] as SocKey[]).forEach((k, i) => (socVals[i].textContent = String(Math.round(so[k]))));
-    AXES.forEach((k, i) => (axVals[i].textContent = `${AXIS_NAME[k].slice(0, k === 'ai' ? 2 : 1)}${so.axes[k] >= 0 ? '+' : '−'}${Math.abs(Math.round(so.axes[k]))}`));
-    comfortVal.textContent = `${Math.round((v.social?.comfort?.ratio ?? 0) * 100)}%`;
+    (['morale', 'cohesion', 'legitimacy', 'polarization'] as SocKey[]).forEach((k, i) => (socCells[i].val.textContent = String(Math.round(so[k]))));
+    AXES.forEach((k, i) => (axCells[i].val.textContent = `${so.axes[k] >= 0 ? '+' : '−'}${Math.abs(Math.round(so.axes[k]))}`));
+    cComfort.val.textContent = `${Math.round((v.social?.comfort?.ratio ?? 0) * 100)}%`;
     const al = alertsOf(v);
     cAlert.val.textContent = al.length ? `⚠ ${al.length}` : '없음';
     cAlert.el.dataset.state = al.length ? 'warn' : '';
@@ -674,7 +686,8 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
     const pend = ses.pending;
     if (!pend || ses.busy) return;
     log.info('replay', `선택 ${i + 1} (${by})`);
-    if (by !== 'player' && pend.options?.[i]) showToast(choiceView(rec, { seg: pend.i, m: ses.state.m, idx: i, policy: pend.options[i].policy, by }, pend));
+    // v0.14.3: 직접 고른 선택도 자동 결정처럼 잠시 보인다(기획자 요청)
+    if (pend.options?.[i]) showToast(choiceView(rec, { seg: pend.i, m: ses.state.m, idx: i, policy: pend.options[i].policy, by }, pend));
     const p = by === 'player' ? ses.choose(i, 'player') : ses.autoChoose();
     p.catch(onErr);
     playing = true;
