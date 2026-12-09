@@ -100,16 +100,17 @@ describe('달별 보기 상태', () => {
 });
 
 describe('0.12.3 기록', () => {
-  it('계산이 같은 엔진(0.12.3) 기록은 기준을 옮기지 않고 앞 달도 다시 계산한다', async () => {
+  // v0.14에서 계산이 바뀌어 같은 엔진 목록을 새로 시작했다: 0.12.3·0.13 기록은 이제 기준을 옮긴다
+  it('계산이 다른 엔진(0.12.3) 기록은 기준을 지금 달로 옮기고, 그 앞 달은 가장 가까운 스냅숏을 돌려준다', async () => {
     const rec = newRecord({ seed: 5, year: 2050, system: 'keiron', story: { options: 2 } }, { autoDecide: 'recommend', holdSec: 10, holdInfinite: false, pregenerate: false }, { provider: 'mock', model: 'mock' }, 't');
     const ses = new PlaySession(rec, MOCK, { save: async () => undefined, sleep: async () => undefined });
     await ses.start();
     while (rec.chapters.length < 3) await ses.autoChoose();
     ses.destroy();
     rec.engine = '0.12.3';
-    expect(adoptEngine(rec)).toBe(false);
-    expect(rec.replayFromM).toBe(0);
-    expect(stateAt(rec, 7).exact).toBe(true);
+    expect(adoptEngine(rec)).toBe(true);
+    expect(rec.replayFromM).toBe(rec.current.m);
+    expect(stateAt(rec, 7).exact).toBe(false);
   }, 60_000);
 });
 

@@ -3,12 +3,13 @@
 
 import { BASES, ENV, FAC, FLARE, PARTS, RESEARCH, RES_IDS, RES_MASS, flareDist, type BaseKind, type FacDef, type ResId } from './data';
 import {
-  bodySpaceUsed, buildCost, splitElec, capOf, chipPressure, event, extractCoef, facEff, facName, fmt, gestating, gravityOf, popSplit, resZero, solarFactor,
+  bodySpaceUsed, buildCost, splitElec, capOf, modMul, chipPressure, event, extractCoef, facEff, facName, fmt, gestating, gravityOf, housingAt, popSplit, resZero, solarFactor,
   researchNeed, spaceFree, thawingCount, upkeepOf,
 } from './model';
 import { leapMul, leapPlan, startLeap, startThaw, startWombs } from './people';
 import { labInputMul, researchGate } from './research';
 import { OP, spaceFracOf } from './tuning';
+import { HQ_SPACE } from './sites';
 import { PRIO_NEEDS, catOfNeed, chipReserveOk, knob, needMul, prioBlocked, prioCats, prioHit, rareBody, settleTargets, wNow } from './story/directive';
 import { ax01, comfortOf } from './social';
 import { siteCost, startBuild, startExplore, startNewBase, startRelocate, startSpace } from './sites';
@@ -203,7 +204,8 @@ function candidateLocs(s: SimState): Loc2[] {
       if (!has('orbit', 'deepbase')) out.push({ body: body.id, loc: 'orbit', kind: 'deepbase', env: 'E7' });
     } else {
       const kind: BaseKind = ['E1', 'E2', 'E3'].includes(body.env) ? 'settlement' : 'outpost';
-      if (!has('surface') && body.space - bodySpaceUsed(s, body.id) > 200) out.push({ body: body.id, loc: 'surface', kind, env: body.env });
+      // 본부 공간 100(6-3, v0.14)을 더한 기지 처음 공간이 들어가야 한다
+      if (!has('surface') && body.space - bodySpaceUsed(s, body.id) > BASES.outpost.space + HQ_SPACE) out.push({ body: body.id, loc: 'surface', kind, env: body.env });
       const orbKind: BaseKind = body.type.startsWith('ast') ? 'deepbase' : 'station';
       if (!has('orbit', orbKind) && !(body.id === s.world.home && false)) out.push({ body: body.id, loc: 'orbit', kind: orbKind, env: orbKind === 'deepbase' ? 'E7' : 'E6' });
     }
@@ -486,21 +488,23 @@ export function operate(s: SimState): void {
   const sp = popSplit(s);
   const thaw = thawingCount(s);
   const gest = gestating(s);
-  const housingCap = s.bases.reduce((a, b) => a + (b.fac.housing?.cap ?? 0) * 20, 0) + s.sites.reduce((a, x) => a + (x.fac === 'housing' ? x.cap * 20 : 0), 0);
+  const housingCap = s.bases.reduce((a, b) => a + housingAt(s, b, false), 0) + s.sites.reduce((a, x) => a + (x.fac === 'housing' ? x.cap * 20 : 0), 0);
   const ccCap = s.bases.reduce((a, b) => a + (b.fac.childcare?.cap ?? 0) * 20, 0) + s.sites.reduce((a, x) => a + (x.fac === 'childcare' ? x.cap * 20 : 0), 0);
   const people = sp.awake + thaw;
 
   // ---- 해동(11-2)
   if (s.people.dormant > 0) {
-    const houseSlack = s.bases.reduce((a, b) => a + (b.fac.housing ? b.fac.housing.cap * 20 * b.fac.housing.active : 0), 0) - people;
+    const houseSlack = s.bases.reduce((a, b) => a + housingAt(s, b), 0) - people;
     const foodSlack = (bal.supply.food - bal.demand.food + (s.stock.food - people * 600) / 24) / 100;
     const goodsSlack = (bal.supply.goods - bal.demand.goods + (s.stock.goods - people * 600) / 24) / 100;
     const n = Math.floor(Math.max(0, Math.min(houseSlack, foodSlack, goodsSlack) * caution));
-    const k = Math.min(s.people.dormant, n, s.world.era.thawLimit);
+    // 처리 한도(카드 '생명유지 부족'은 2년 동안 ×0.5, v0.14)
+    const thawLimit = Math.max(1, Math.round(s.world.era.thawLimit * modMul(s, 'thaw')));
+    const k = Math.min(s.people.dormant, n, thawLimit);
     if (k >= 1) {
       startThaw(s, k, s.modifiers.some((m) => m.id === 'md-em'));
       event(s, 'thaw', `${k}명 해동 시작(남은 동면 ${s.people.dormant})`, {
-        trace: { factors: [{ name: '주거 여유', value: Math.round(houseSlack) }, { name: '식량 여유', value: Math.round(foodSlack) }, { name: '소비재 여유', value: Math.round(goodsSlack) }, { name: '신중도', value: caution.toFixed(2) }, { name: '처리 한도', value: s.world.era.thawLimit }] },
+        trace: { factors: [{ name: '주거 여유', value: Math.round(houseSlack) }, { name: '식량 여유', value: Math.round(foodSlack) }, { name: '소비재 여유', value: Math.round(goodsSlack) }, { name: '신중도', value: caution.toFixed(2) }, { name: '처리 한도', value: thawLimit }] },
       });
     }
   }
@@ -511,7 +515,7 @@ export function operate(s: SimState): void {
     const natural10 = ((sp.women * 2.2) / 25 / 12) * 10;
     const childSlack = Math.min(
       ccCap - sp.children - gest - natural10,
-      (s.bases.reduce((a, b) => a + (b.fac.housing?.cap ?? 0) * 20, 0) - people - gest) ,
+      (s.bases.reduce((a, b) => a + housingAt(s, b, false), 0) - people - gest) ,
       (bal.supply.food - bal.demand.food) / 70,
       (bal.supply.goods - bal.demand.goods + s.stock.goods / 60) / 70,
     );
@@ -565,6 +569,8 @@ export function operate(s: SimState): void {
     else upperShort += miss;
   }
   for (const st of s.sites) if (st.phase === 'build' && st.laborGot < 1) firstShort += st.labor * (1 - st.laborGot);
+  // 비상 근무(v0.14)로 메운 일손도 모자란 일손이다. 시설이 '일손 부족'으로 멈추지 않아 보이지 않을 뿐이다
+  firstShort += s.op.otExtraUsed ?? 0;
   const supCap = (Object.values(s.aiBase).reduce((a, b) => a + b, 0) + capOf(s, 'medical') * 0 + sp.adults * 0.3) * s.world.era.droneSpan;
   // 기계의 첨단 부품·부품 유지비는 각 생산(또는 비축)의 60%까지만 쓴다(부품 분리 뒤 드론은 주로 부품을 쓴다)
   const otherChip = bal.demand.chip - s.drones * PARTS.droneChip - s.androids * 3;
@@ -587,7 +593,10 @@ export function operate(s: SimState): void {
   else s.op.wantAndroids = 0;
   // 노는 드론 재활용: 30% 넘게 노는 달이 12개월 이어지면 노는 비율 15%까지, 한 달에 전체의 10%씩 해체해 자재 절반을 돌려받는다
   // (드론 1기 = 합금 5 + 부품 30 + 첨단 2 → 합금 2.5 + 부품 15 + 첨단 1). 부품·첨단이 바닥났을 때 되찾는 길이기도 하다
-  s.op.idleDroneMonths = idleD > 0.3 && s.drones > 20 ? (s.op.idleDroneMonths ?? 0) + 1 : 0;
+  // v0.14 처방 ①: 처음 20년(또는 동면자가 남아 있는 동안)은 해체하지 않는다. 도착 직후 공사가 자재를 모으는 동안 노는 드론을
+  // 해체하면(2050: 60대 중 27~40대) 일손이 빠듯해지는 때에 드론이 없다(드론 공장이 없는 출발은 다시 만들 수 없다)
+  const keepDrones = s.m < OP.droneKeepMonths || s.people.dormant > 0;
+  s.op.idleDroneMonths = idleD > 0.3 && s.drones > 20 && !keepDrones ? (s.op.idleDroneMonths ?? 0) + 1 : 0;
   if ((s.op.idleDroneMonths ?? 0) >= 12) {
     const cut = Math.floor(Math.min(s.drones * 0.1, s.laborUse.droneAvail - s.drones * 0.15));
     if (cut >= 1) {
@@ -616,6 +625,9 @@ export function operate(s: SimState): void {
     let urg = months < 3 ? 3 : months < 12 ? 2 : months < 36 ? 1 : 0.3;
     // 사슬의 핵심 자원(연료·칩·합금)은 공급이 수요보다 적으면 더 일찍 서두른다
     if (['fuel', 'ffuel', 'chip', 'parts', 'alloy'].includes(r) && sup < dem) urg = Math.max(urg, months < 24 ? 3 : months < 60 ? 2 : 1);
+    // v0.14 처방 ②: 생존 시설(농장·거주)의 투입 자원과 소비재도 같은 규칙. 예전에는 '3개월분 미만'이 되어야 긴급이라
+    // 초반 위기 모드(긴급 공사만 허용) 동안 질소 수집소를 못 지어 질소가 바닥나고 농장·거주가 멈췄다
+    if (['n2', 'vol', 'goods', 'base'].includes(r) && sup < dem) urg = Math.max(urg, months < 24 ? 3 : months < 60 ? 2 : 1);
     if ((r === 'chip' || r === 'parts' || r === 'alloy') && s.op.upkeepShort > 0) urg = 3;
     if (r === 'food' && s.shortage.food > 0.02) urg = 3;
     pushNeed(r, gap, urg, `수요 ${fmt(dem)}/월, 공급 ${fmt(sup)}/월, 비축 ${months.toFixed(1)}개월`);
@@ -644,7 +656,8 @@ export function operate(s: SimState): void {
   if (people > 200) pushNeed('medical', people - capOf(s, 'medical') - s.sites.filter((x) => x.fac === 'medical').length * 500, 0.8, `인구 ${Math.round(people)}`);
   // 드론 공장이 플레어 등으로 깎여 1기 몫이 안 되면(용량 0.1 같은 잔해) 없는 것으로 본다
   const droneFabCap = s.bases.reduce((a, b) => a + (b.fac.dronefab?.cap ?? 0), 0);
-  if ((s.op.wantDrones > 0 || firstShort > 20) && droneFabCap < 1 && !s.sites.some((x) => x.fac === 'dronefab')) pushNeed('drones', 1, 2, `1차 관리력 부족 ${Math.round(firstShort)}`);
+  // 비상 근무 2단계 이상이면 드론 공장은 생존 공사(긴급 3): 일손을 덜 기계를 지을 일손이 없어 비상 근무가 끝나지 않는 덫을 끊는다
+  if ((s.op.wantDrones > 0 || firstShort > 20) && droneFabCap < 1 && !s.sites.some((x) => x.fac === 'dronefab')) pushNeed('drones', 1, (s.overwork?.level ?? 0) >= 2 ? 3 : 2, `1차 관리력 부족 ${Math.round(firstShort)}${s.overwork?.level ? `(비상 근무 ${s.overwork.level}단계)` : ''}`);
   if (s.op.wantAndroids > 0 && s.bases.reduce((a, b) => a + (b.fac.androidfab?.cap ?? 0), 0) < 1 && !s.sites.some((x) => x.fac === 'androidfab')) pushNeed('androids', 1, 1.5 + 0.3 * Math.max(0, so.axes.ai / 100), `2·3차 관리력 부족 ${Math.round(upperShort)}`);
   if (s.world.era.year !== 2050 && s.people.dormant <= 0) {
     const devices = s.bases.reduce((a, b) => a + (b.fac.womb?.cap ?? 0) * 4, 0) + s.sites.reduce((a, x) => a + (x.fac === 'womb' ? x.cap * 4 : 0), 0);
@@ -716,7 +729,15 @@ export function operate(s: SimState): void {
     // 약속 가능한 자재 = 비축 + 3개월 생산 − 3개월 소비 − 이미 약속한 site 자재
     const free = (r: ResId) => s.stock[r] - outstanding[r] - 3 * Math.max(0, s.lastFlow[r].use - s.lastFlow[r].prod);
     const affordable = kit || (Object.entries(need) as [ResId, number][]).every(([r, v]) => v <= 0 || free(r) >= v);
-    const urgentOk = (Object.entries(need) as [ResId, number][]).every(([r, v]) => v <= 0 || s.stock[r] - outstanding[r] >= v * 0.5);
+    let urgentOk = (Object.entries(need) as [ResId, number][]).every(([r, v]) => v <= 0 || s.stock[r] - outstanding[r] >= v * 0.5);
+    // v0.14 처방 ③: 정전 중 발전소는 합금·부품이 없어도 기반 물자로 대신할 수 있으면 착공한다(site의 비상 대체 자재와 같은 환산:
+    // 합금 1 → 기반 2, 부품 1 → 기반 1 + 합금 0.5 → 기반 2). 예전에는 착공 판단에서 막혀 합금 0 → 발전 없음 → 제련소 정지의 교착이 났다
+    // 교착일 때만: 정전이 수요의 10%를 넘고, 지난달 합금 생산이 0이다(제련소가 전력이 없어 멈췄다)
+    if (!urgentOk && nd.need === 'energy' && s.op.energyCut > Math.max(1, s.energy.use) * 0.1 && s.lastFlow.alloy.prod <= 0) {
+      const sh = (r: ResId) => Math.max(0, need[r as keyof typeof need] - Math.max(0, s.stock[r] - outstanding[r]));
+      const baseNeed = need.base + 2 * sh('alloy') + 2 * sh('parts');
+      urgentOk = s.stock.base - outstanding.base >= baseNeed * 0.5 && sh('chip') <= 0;
+    }
     if (!affordable && !(nd.urgency >= 3 && urgentOk)) return 'stop';
     if (!kit && gathering >= maxGather && nd.urgency < 3) return 'stop';
     if (!best.l.base) {
@@ -936,17 +957,19 @@ export function operate(s: SimState): void {
     const targetCap = (sp.adults * share) / FAC.lab.labor;
     const haveCap = s.bases.reduce((a, b) => a + (b.fac.lab?.cap ?? 0), 0) + s.sites.filter((x) => x.fac === 'lab').reduce((a, x) => a + x.cap, 0);
     const gap = targetCap - haveCap;
-    if (gap >= 1) {
+    // 꾸러미 연구소(v0.14, 2050)는 목표 인원이 1기에 못 미쳐도 처음 하나를 세운다
+    const kitLab = (s.kits.lab ?? 0) > 0 && haveCap < 1;
+    if (gap >= 1 || kitLab) {
       // 사람이 가장 많이 사는 거점(개척선 제외) 중 자리가 있는 곳. 한 달에 최대 2기
-      const n = Math.min(2, Math.floor(gap));
+      const n = Math.max(1, Math.min(2, Math.floor(gap)));
       const cands = s.bases.filter((b) => b.kind !== 'ship' && b.kind !== 'swarm' && spaceFree(s, b) >= FAC.lab.space * n).sort((a, b) => b.residents - a.residents);
       const base = cands[0];
       if (base) {
         const c = buildCost(FAC.lab, base, n);
         const free = (r: ResId) => s.stock[r] - (c[r] ?? 0);
         // 자재를 다 모을 수 있고, 칩은 '버티는 데 드는 칩' 6개월분을 남긴다
-        if (free('alloy') >= 0 && free('goods') >= 0 && free('chip') >= chip.load * Math.max(1, 6 + knob(s, 'labChipMonths'))) {
-          const why = `연구 인원 목표 ${fmt(sp.adults * share)}명(성인 ${fmt(sp.adults)} × ${(share * 100).toFixed(1)}%, ${below ? '다음 기준 전' : '기준 넘음'}), 연구소 ${haveCap.toFixed(1)}기 → ${targetCap.toFixed(1)}기`;
+        if (kitLab || (free('alloy') >= 0 && free('goods') >= 0 && free('chip') >= chip.load * Math.max(1, 6 + knob(s, 'labChipMonths')))) {
+          const why = kitLab ? '개척선 화물의 연구소 꾸러미(첫 연구소)' : `연구 인원 목표 ${fmt(sp.adults * share)}명(성인 ${fmt(sp.adults)} × ${(share * 100).toFixed(1)}%, ${below ? '다음 기준 전' : '기준 넘음'}), 연구소 ${haveCap.toFixed(1)}기 → ${targetCap.toFixed(1)}기`;
           if (startBuild(s, base, 'lab', n, why)) s.decisions.push({ m: s.m, what: `${base.name}: 연구소 +${n} 착공`, why });
         }
       }

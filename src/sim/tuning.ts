@@ -2,6 +2,8 @@
 // 값을 바꾸면 결과가 달라지므로, 기본값을 바꿀 때는 README와 구현 기록에 남긴다.
 
 export interface OpParams {
+  /** v0.14: 이 개월 수까지(그리고 동면자가 남아 있는 동안)는 노는 드론을 해체하지 않는다 */
+  droneKeepMonths: number;
   /** 여유분 = marginBase − marginRisk × 모험 성향(0~1) */
   marginBase: number;
   marginRisk: number;
@@ -89,6 +91,7 @@ export const OP_DEFAULT: OpParams = {
   capFoodEffMul: 1.6,
   popPerNewBase: 25.451422913986697,
   transportShortMax: 0.1,
+  droneKeepMonths: 240,
 };
 
 /** 지금 쓰는 조정값(튜닝 도구가 setOp로 바꾼다) */

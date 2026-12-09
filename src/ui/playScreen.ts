@@ -31,6 +31,8 @@ import { baseDetailEl, bodyDetailEl, colonyEl } from './panels';
 import { StatsPanel } from './statsPanel';
 import type { Selection, SystemView3D } from './three/system3d';
 import { popSplit, researchBonus, researchNeed } from '../sim/model';
+import { endingSummary } from '../sim/ending';
+import { openModal } from './modal';
 
 /** 재생 속도(개월/초): 1배 1개월/1.5초, 2배 2개월/초, 3배 4개월/초 */
 const SPEEDS = [0, 1 / 1.5, 2, 4];
@@ -163,7 +165,27 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
     item('AI 설정', () => openAiSettings({ onClose: (cfg) => ses.setConfig(cfg) })),
     item('기록 내보내기(.json.gz)', () => void downloadRecord(rec)),
     item('분석용 로그', () => openLogViewer()),
+    item('여기서 끝내기', () => confirmEnd()),
   );
+  function confirmEnd(): void {
+    if (rec.ended) return;
+    const md = openModal('여기서 끝내기');
+    if (ses.busy) {
+      md.body.append(h('p', {}, '지금 이 장을 계산하거나 서술을 받는 중이다. 끝난 뒤에 다시 고른다.'));
+      return;
+    }
+    const yes = h('button', { class: 'btn primary' }, '기록을 맺는다');
+    const no = h('button', { class: 'btn' }, '계속 지켜본다');
+    yes.addEventListener('click', () => {
+      md.close();
+      countdown = null;
+      playing = true;
+      ses.endHere().catch(onErr);
+      render();
+    });
+    no.addEventListener('click', () => md.close());
+    md.body.append(h('p', {}, `${adDate(ses.state, ses.state.m)}에서 이 판의 기록을 맺는다. 결말은 '중단'이고, AI가 마지막 장면과 에필로그를 쓴다. 되돌릴 수 없다.`), h('div', { class: 'row' }, no, yes));
+  }
   menuBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     menu.hidden = !menu.hidden;
@@ -299,7 +321,9 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
     cFood.el.dataset.state = v.shortage.food > 0.005 ? 'bad' : fi.self < 1 && fi.months < 12 ? 'warn' : '';
     cEnergy.val.textContent = `${num(v.energy.prod)}/${num(v.energy.use)}`;
     cEnergy.el.dataset.state = v.op.energyCut > 0 ? 'bad' : '';
-    cLabor.val.textContent = `여유 ${Math.round(laborInfo(v).free * 100)}%`;
+    const owLv = v.overwork?.level ?? 0;
+    cLabor.val.textContent = `여유 ${Math.round(laborInfo(v).free * 100)}%${owLv ? ` · 비상 ${owLv}단계` : ''}`;
+    cLabor.el.dataset.state = owLv >= 2 ? 'bad' : owLv ? 'warn' : '';
     const need = researchNeed(v);
     cTech.val.textContent = `T${v.tech.level}${v.tech.leap ? ` 도약 ${Math.round(v.tech.leap.progress * 100)}%` : ''} · ${num(v.research)}${Number.isFinite(need) ? `/${num(need)}` : ''}`;
     cTech.el.title = `연구 보너스 b +${researchBonus(v).toFixed(3)}`;
@@ -542,7 +566,23 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
       dl.addEventListener('click', () => void downloadRecord(rec));
       const exit = h('button', { class: 'btn primary' }, '처음으로');
       exit.addEventListener('click', () => opts.onExit());
-      card.append(h('div', { class: 'p-card end' }, h('h3', {}, `기록의 끝 — ${rec.ended.kind}`), h('p', {}, `${dateLabel(ses.state, rec.ended.m)}. ${rec.chapters.length}장, 선택 ${rec.choices.length}번.`), h('div', { class: 'row' }, dl, exit)));
+      const sum = endingSummary(ses.state, rec.series);
+      const sc = sum.score;
+      const more = h('details', { class: 'p-end-more', 'data-key': 'end:stats' }, h('summary', {}, '결말 통계와 개척 기록 점수'),
+        h('table', { class: 'fac-table' }, ...sum.stats.map((x) => h('tr', {}, h('th', {}, x.label), h('td', {}, x.value)))),
+        h('table', { class: 'fac-table' },
+          ...sc.parts.map((x) => h('tr', { title: x.note }, h('th', {}, x.name), h('td', {}, `${x.value} / ${x.max}`), h('td', { class: 'muted small' }, x.note))),
+          h('tr', {}, h('th', {}, '기본 점수'), h('td', {}, String(sc.base)), h('td', {})),
+          ...sc.mul.map((x) => h('tr', {}, h('th', {}, x.name), h('td', {}, `×${x.value}`), h('td', {}))),
+          h('tr', {}, h('th', {}, '보정(0.6~3.0)'), h('td', {}, `×${sc.M}`), h('td', {}))));
+      card.append(h('div', { class: 'p-card end' },
+        h('h3', {}, `기록의 끝 — ${rec.ended.kind}`),
+        h('p', {}, `${dateLabel(ses.state, rec.ended.m)}. ${rec.chapters.length}장, 선택 ${rec.choices.length}번.`),
+        h('div', { class: 'p-end-tags' }, ...sum.tags.map((x) => h('span', { class: 'p-badge' }, x))),
+        h('p', { class: 'p-end-score' }, '개척 기록 점수 ', h('b', {}, sc.final.toLocaleString())),
+        more,
+        h('div', { class: 'row' }, dl, exit)));
+      keepDetails(card, openStore);
       return;
     }
     const pend = ses.pending;
@@ -595,6 +635,37 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
     el.append(foot);
     card.append(el);
     keepDetails(card, openStore);
+  }
+
+  /** 도착 점검 보고서(v0.14): 판마다 한 번, 출발 여건 등급과 도착 카드를 보여 준다(지연 카드는 숨긴다) */
+  function showArrivalReport(): void {
+    const info = rec.current.start;
+    const key = `seedship.report.${rec.id}`;
+    try {
+      if (!info || localStorage.getItem(key)) return;
+      localStorage.setItem(key, '1');
+    } catch {
+      if (!info || rec.chapters.length) return;
+    }
+    const md = openModal('도착 점검 보고서');
+    const g = info.grade;
+    md.body.append(
+      h('p', {}, '동면에서 깨어난 개척민들이 개척선과 화물을 점검했다.'),
+      h('div', { class: 'grade-box' }, h('div', { class: `grade-name g${g.index}` }, `출발 여건: ${g.name}`), h('div', { class: 'muted small' }, g.desc)),
+    );
+    const shown = info.cards.filter((c) => c.revealM === undefined);
+    if (info.luck === '카드 없음') md.body.append(h('p', { class: 'muted' }, '도착의 운: 카드 없음(기준 판).'));
+    else if (!shown.length) md.body.append(h('p', {}, `도착의 운: ${info.luck}. 눈에 띄는 일은 없었다.`));
+    else {
+      md.body.append(h('p', {}, `도착의 운: ${info.luck}`));
+      md.body.append(h('div', { class: 'arrival-cards' }, ...shown.map((c) => h('div', { class: `arrival-card k-${c.kind}` },
+        h('div', { class: 'ac-head' }, h('span', { class: 'ac-kind' }, c.kind), h('b', {}, c.name)),
+        h('p', { class: 'small' }, c.text)))));
+    }
+    if (info.cards.some((c) => c.revealM !== undefined)) md.body.append(h('p', { class: 'muted small' }, '점검이 미처 닿지 못한 곳도 있다.'));
+    const ok = h('button', { class: 'btn primary' }, '개척을 시작한다');
+    ok.addEventListener('click', () => md.close());
+    md.body.append(h('div', { class: 'row center' }, ok));
   }
 
   function pick(i: number, by: 'player' | 'auto-recommend' | 'auto-prob'): void {
@@ -751,6 +822,7 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
   layout();
   showTab();
   render();
+  showArrivalReport();
   void ses.start().catch(onErr);
 
   return () => {

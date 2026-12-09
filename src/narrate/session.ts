@@ -5,7 +5,7 @@
 import { modelOf, type AiConfig } from '../ai/config';
 import { AiError, type AiErrorKind } from '../ai/providers';
 import { log } from '../app/log';
-import { advance, commitChoice } from '../sim/sim';
+import { advance, commitChoice, endByPlayer } from '../sim/sim';
 import { pendingChoice } from '../sim/story/engine';
 import { rng } from '../sim/rng';
 import type { MonthSummary, SimState } from '../sim/types';
@@ -168,6 +168,23 @@ export class PlaySession {
     return this.choose(a.idx, a.by);
   }
 
+  /**
+   * 여기서 끝내기(v0.14 결말 '중단'): 기다리던 선택을 거두고 결말 장을 만든다.
+   * 결말 장은 선택 없이 AI가 마지막 장면과 에필로그를 쓴다.
+   */
+  endHere(): Promise<void> {
+    return this.run(async () => {
+      if (this.ended) return;
+      const s = this.state;
+      if (s.story?.pending && s.story.pending.idx === undefined) s.story.pending = undefined;
+      this.branches.clear();
+      this.branchFor = undefined;
+      endByPlayer(s);
+      log.info('app', `여기서 끝내기: ${dateLabel(s, s.m)}`);
+      await this.produce();
+    });
+  }
+
   // ---------------------------------------------------------------- 장 만들기
 
   private async produce(): Promise<void> {
@@ -180,6 +197,9 @@ export class PlaySession {
     advance(s, this.rec.series, Infinity, (st) => this.views.put(st));
     this.pruneViews();
     const { chapter, packet } = this.makeChapter(s, from, this.rec.chapters.length);
+    // 여기서 끝내기로 만든 결말 장은 앞 장과 같은 구간 번호를 받을 수 있다(장 번호는 겹치지 않게)
+    const prevSeg = this.rec.chapters[this.rec.chapters.length - 1]?.seg;
+    if (prevSeg !== undefined && chapter.seg <= prevSeg) chapter.seg = packet.seg = prevSeg + 1;
     if (chapter.choiceSeg !== undefined && this.rec.chapters.length % FRAME_EVERY === 0) this.rec.frames.push(makeFrame(s, chapter.choiceSeg));
     this.rec.chapters.push(chapter);
     if (s.ended) this.rec.ended = { ...s.ended };
@@ -224,10 +244,19 @@ export class PlaySession {
   }
 
   private async narrateChapter(ch: Chapter, packet: Packet, branch?: string): Promise<void> {
+    if (this.rec.settings.noAi) {
+      ch.narration = codeNarration(packet, 0, 'AI 없이 보기');
+      ch.pending = false;
+      if (!branch) this.busy = null;
+      this.notify();
+      if (!branch) await this.save();
+      return;
+    }
     if (this.aiOff) {
       ch.narration = codeNarration(packet, 0, `AI를 쓰지 않는다(${this.aiOff})`);
       ch.pending = false;
       this.rec.usage.fallbacks++;
+      if (!branch) this.busy = null;
       this.notify();
       await this.save();
       return;
@@ -335,7 +364,8 @@ export class PlaySession {
   viewAt(m: number): { state: SimState; exact: boolean } {
     const v = this.views.get(m);
     if (v) return { state: v, exact: true };
-    if (m >= this.state.m) return { state: this.state, exact: m === this.state.m };
+    // 결말 장은 끝난 달 다음 달까지 덮는다(끝난 상태가 곧 그 달의 상태다)
+    if (m >= this.state.m) return { state: this.state, exact: m === this.state.m || !!this.state.ended };
     const ch = this.rec.chapters.find((c) => c.from <= m && m <= c.to);
     if (ch && !this.noFill.has(ch.seg)) {
       const t0 = performance.now();

@@ -2,7 +2,7 @@
 // 그래프는 월별 요약(기록 v4의 series)을 재생 커서 달까지 그린다. 표·목록은 커서 달의 보기 상태를 쓴다.
 
 import { BASIC, DERIVED, FAC, RES_IDS, RES_NAME, type ResId } from '../sim/data';
-import { modActive } from '../sim/model';
+import { modActive, modValue } from '../sim/model';
 import type { MonthSummary, Modifier, SimState } from '../sim/types';
 import { metricName } from '../sim/story/engine';
 import { adDate, arrivalYear, num, policyName } from '../narrate/brief';
@@ -198,13 +198,20 @@ export class StatsPanel {
 
   private modifiers(v: SimState): void {
     const act = v.modifiers.filter((md) => modActive(md, v.m));
-    const SRC: Record<Modifier['source'], string> = { card: '도착 카드', earth: '지구', event: '사건', facility: '시설', location: '위치', choice: '선택', discovery: '발견', tech: '기술', era: '시대' };
-    const KIND: Record<string, string> = { efficiency: '전역 효율', facilityEff: '시설 효율', upkeep: '유지보수', leapCost: '도약 비용', risk: '위험 확률', society: '사회', yield: '산출', modifier: '다른 모디파이어', morale: '사기' };
+    const SRC: Record<Modifier['source'], string> = { card: '도착 카드', earth: '지구', event: '사건', facility: '시설', location: '위치', choice: '선택', discovery: '발견', tech: '기술', era: '시대', labor: '노동' };
+    const KIND: Record<string, string> = { efficiency: '전역 효율', facilityEff: '시설 효율', upkeep: '유지보수', leapCost: '도약 비용', risk: '위험 확률', society: '사회', yield: '산출', modifier: '다른 모디파이어', morale: '사기', aiCap: 'AI 용량', thaw: '해동 한도', harm: '나쁜 효과 감쇄', overwork: '비상 근무 부담' };
+    const CH: Record<string, string> = { morale: '사기', legitimacy: '정당성', birth: '자연 출생', accident: '생명유지 사고' };
+    const size = (md: Modifier, value: number) => {
+      if (md.channels) return Object.entries(md.channels).map(([k, c]) => `${CH[k] ?? k} ${k === 'birth' || k === 'accident' ? `×${(1 + c.v).toFixed(2)}→×${(1 + c.t).toFixed(2)}` : `${c.v.toFixed(1)}→${c.t}`}`).join(' · ');
+      if (md.target.kind === 'harm') return `−${Math.round(modValue(md, v.m) * 100)}%`;
+      return md.op === 'mul' ? `×${value.toFixed(3)}` : `${value >= 0 ? '+' : ''}${value.toFixed(2)}`;
+    };
     const left = (md: Modifier) => {
       const d = md.duration;
       if (d === 'permanent') return '영구';
       if ('months' in d) return `${Math.max(0, d.startM + d.months - v.m)}개월`;
       if ('decayPerYear' in d) return `감쇠 연 ${Math.round(d.decayPerYear * 100)}%`;
+      if ('ramp' in d) return `${Math.max(0, Math.round((d.ramp.startM + d.ramp.months - v.m) / 12))}년`;
       return '';
     };
     // 같은 이름·대상은 한 줄로 묶는다(곱은 곱, 합은 합)
@@ -225,7 +232,7 @@ export class StatsPanel {
     this.body.append(h('h4', {}, `지금 걸린 모디파이어 ${act.length}개`));
     const t = h('div', { class: 'tablewrap' });
     t.innerHTML = `<table class="tip-table mods"><thead><tr><th>이름</th><th>출처</th><th>대상</th><th>크기</th><th>남은 기간</th></tr></thead><tbody>${[...groups.values()]
-      .map(({ md, n, value }) => `<tr><td>${esc(md.label)}${n > 1 ? ` <span class="muted">×${n}</span>` : ''}</td><td>${SRC[md.source] ?? md.source}</td><td>${KIND[md.target.kind] ?? md.target.kind}${tgt(md)}${md.target.risk ? ` · ${esc(md.target.risk)}` : ''}</td><td>${md.op === 'mul' ? `×${value.toFixed(3)}` : `${value >= 0 ? '+' : ''}${value.toFixed(2)}`}</td><td>${left(md)}</td></tr>`)
+      .map(({ md, n, value }) => `<tr><td>${esc(md.label)}${n > 1 ? ` <span class="muted">×${n}</span>` : ''}</td><td>${SRC[md.source] ?? md.source}</td><td>${KIND[md.target.kind] ?? md.target.kind}${tgt(md)}${md.target.risk ? ` · ${esc(md.target.risk)}` : ''}</td><td>${size(md, value)}</td><td>${left(md)}</td></tr>`)
       .join('') || '<tr><td colspan="5" class="muted">없음</td></tr>'}</tbody></table>`;
     this.body.append(t);
     const mems = v.social?.memories ?? [];

@@ -813,3 +813,35 @@ details.why p { margin: 0 0 4px; }
   .p-m { grid-template-columns: 5.4em 1fr; }
   .p-ctl { flex-wrap: wrap; }
 }
+
+/* ================================================================ v0.14 출발 조건·도착 보고서·결말 */
+.mult-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 14px; flex: 1 1 100%; }
+.mult-item { display: flex; align-items: center; gap: 6px; }
+.mult-item > span:first-child { min-width: 7.5em; }
+.mult-item > span:last-child { white-space: nowrap; }
+.grade-box { flex: 1 1 420px; }
+.grade-name { font-weight: 700; font-size: 1.08em; }
+.grade-name.g0, .grade-name.g1 { color: var(--c-death); }
+.grade-name.g2 { color: var(--c-warn); }
+.grade-name.g3 { color: var(--text); }
+.grade-name.g4, .grade-name.g5, .grade-name.g6 { color: var(--ok); }
+.grade-bars { display: grid; grid-template-columns: 1fr; gap: 3px; margin-top: 6px; max-width: 420px; }
+.grade-bar { display: grid; grid-template-columns: 6.5em 1fr 2.5em; align-items: center; gap: 8px; font-size: 0.88em; }
+.gb-track { height: 8px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.gb-fill { display: block; height: 100%; background: var(--c-accent); }
+.gb-val { text-align: right; font-variant-numeric: tabular-nums; }
+.arrival-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin: 8px 0; }
+.arrival-card { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel-2); }
+.arrival-card.k-행운 { border-color: #2e6b4a; }
+.arrival-card.k-불행 { border-color: #7a3b3b; }
+.arrival-card.k-양면 { border-color: #6b5a2c; }
+.arrival-card p { margin: 4px 0 0; }
+.ac-head { display: flex; gap: 8px; align-items: baseline; }
+.ac-kind { font-size: 0.78em; color: var(--muted); }
+.k-행운 .ac-kind { color: var(--ok); }
+.k-불행 .ac-kind { color: var(--c-death); }
+.k-양면 .ac-kind { color: var(--c-warn); }
+.p-end-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.p-end-tags .p-badge { margin-left: 0; }
+.p-end-score b { font-size: 1.3em; color: var(--c-milestone); }
+.p-end-more { margin: 6px 0; text-align: left; max-height: 40vh; overflow: auto; }

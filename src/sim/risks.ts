@@ -4,6 +4,7 @@ import { FAC, FLARE, FLARE_DMG, FLARE_TUNE, LOSS, RESEARCH, RES_NAME, flareDist,
 import { addMod, capOf, event, fmt, modMul, popSplit } from './model';
 import { addResearch, guardChance, labLoss, totalLabCap } from './research';
 import { riskMul } from './story/directive';
+import { overworkEffect } from './overwork';
 import { between, rng } from './rng';
 import type { Base, SimState, Trace } from './types';
 import { cohesionSoftenC, disasterAverted, earthNews, resolveDisaster } from './social';
@@ -49,7 +50,8 @@ export function lossAt(s: SimState, r: () => number, base: Base, sev: Sev, opts:
   const frac = Math.min(1, between(r, f0, f1) * mul);
   const labs = totalLabCap(s);
   for (const f of Object.values(base.fac)) {
-    if (f.type === 'shipreactor') continue;
+    // 개척선 원자로와 거점 본부(6-3, v0.14 결정: 고정 시설)는 피해를 입지 않는다
+    if (f.type === 'shipreactor' || f.type === 'hq') continue;
     const w = opts.facs ? opts.facs(f.type) : r() < 0.5 ? 1 : 0;
     if (w <= 0 || f.cap <= 0) continue;
     const lost = f.cap * frac * w;
@@ -253,7 +255,7 @@ export function risksStep(s: SimState): void {
     if (crowd || microbe) {
       const pop = popSplit(s).awake;
       const med = capOf(s, 'medical') >= pop ? 0.5 : 1;
-      const rate = (0.05 + (crowd ? 0.15 : 0)) * med * riskMul(s, 'disease');
+      const rate = (0.05 + (crowd ? 0.15 : 0)) * med * riskMul(s, 'disease') * modMul(s, 'risk', undefined, 'disease');
       if (r() < P(rate)) {
         const g = guardChance(s);
         if (g > 0 && r() < g) {
@@ -273,7 +275,8 @@ export function risksStep(s: SimState): void {
     const r = rng(s.seed, '생명유지', m);
     for (const base of s.bases) {
       if (base.residents < 1) continue;
-      const rate = 0.02 * (base.env === 'E4' || base.env === 'E8' ? 2 : 1) * riskMul(s, 'lifesupport');
+      // 비상 근무 피로(v0.14): 사고 확률 ×(1 + 채널 값), 최종 ×1.1/1.25/1.5
+      const rate = 0.02 * (base.env === 'E4' || base.env === 'E8' ? 2 : 1) * riskMul(s, 'lifesupport') * (1 + overworkEffect(s, 'accident'));
       if (r() >= P(rate)) continue;
       const tr: Trace = { base: rate, factors: [{ name: '환경', value: base.env }] };
       const { sev, out: res } = resolveDisaster(s, r, base, pickSev(r, [0.8, 0.2, 0]), tr, 'lifesupport', { facs: (t) => (t === 'housing' ? 0.2 : 0), people: 1 });
@@ -287,13 +290,13 @@ export function risksStep(s: SimState): void {
 
 // ---------------------------------------------------------------- 지구 링크(15-2)
 
-const TECH_TARGETS = ['mine', 'smelter', 'greenhouse', 'hydro', 'chipfab', 'partsfab', 'goodsplant', 'propplant', 'solar', 'fission', 'icemine', 'dronefab'];
+export const TECH_TARGETS = ['mine', 'smelter', 'greenhouse', 'hydro', 'chipfab', 'partsfab', 'goodsplant', 'propplant', 'solar', 'fission', 'icemine', 'dronefab'];
 
 export function earthStep(s: SimState): void {
   if (s.m % 12 !== 6) return;
   if (s.m < s.earth.silentUntil) return;
   const r = rng(s.seed, '지구', s.m);
-  const link = Math.min(3, s.world.era.link + (hasFac(s, 'earthcomm') ? 1 : 0));
+  const link = Math.min(3, s.world.era.link + (hasFac(s, 'earthcomm') ? 1 : 0) + (s.start?.linkBonus ?? 0));
   const n = link >= 3 ? 2 : 1;
   for (let i = 0; i < n; i++) {
     const x = r();

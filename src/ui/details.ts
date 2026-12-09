@@ -189,6 +189,14 @@ export function laborInfo(v: SimState): { free: number } {
   return { free: used + left > 0 ? left / (used + left) : 0 };
 }
 
+/** 비상 근무(v0.14): 단계·하루 근무 시간·사람 1명 관리력 */
+export function overworkText(v: SimState): string {
+  const lv = v.overwork?.level ?? 0;
+  const hours = [6, 8, 10, 12][lv];
+  const mul = [1, 1.4, 1.7, 2][lv];
+  return lv ? `비상 근무 ${lv}단계 — 하루 ${hours}시간, 사람 1명 관리력 ×${mul}(사기·정당성·출생·사고에 부담)` : `평시 — 하루 ${hours}시간`;
+}
+
 export function laborDetail(v: SimState): string {
   const L = v.laborUse;
   const byJob = new Map<string, { h: number; d: number; a: number; ai: number }>();
@@ -213,6 +221,7 @@ export function laborDetail(v: SimState): string {
     row(['드론 감독', `감독 1이 ${v.world.era.droneSpan}대`]),
     row(['공사에 쓴 일손', num(siteL)]),
     row(['여유(쓰지 않은 몫)', pct(laborInfo(v).free)]),
+    row(['근무', overworkText(v)]),
   ])}<b class="sub">투입처</b>${table(['분류', '사람', '드론', '안드로이드', 'AI'], rows)}`;
 }
 

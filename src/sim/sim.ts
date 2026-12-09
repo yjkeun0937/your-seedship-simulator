@@ -5,7 +5,10 @@ import {
   allocateLabor, capStep, energyStep, newNet, peopleConsumption, productionStep, transportStep, upkeepStep,
 } from './economy';
 import { initState, type SimOptions } from './init';
-import { event, gestating, modActive, popSplit, researchBonus, thawingCount } from './model';
+import { capOf, event, gestating, modActive, modMul, popSplit, researchBonus, thawingCount } from './model';
+import { overworkStep } from './overwork';
+import { cardsStep } from './start';
+import { ensureHQ } from './sites';
 import { researchStep, resetResearchMonth } from './research';
 import { maxPopNow } from './capacity';
 import { operate } from './operator';
@@ -20,6 +23,11 @@ import { commitChoice, pendingChoice, storyBegin, storyEnd } from './story/engin
  * (달 번호는 그대로). commitChoice로 선택을 넣고 다시 부르면 그 달의 나머지를 이어서 계산한다(v0.12).
  */
 export function stepMonth(s: SimState): 'choice' | void {
+  // 옛 판(v0.14 전 기록)의 거점에 본부를 소급해 붙인다(한 번)
+  if (s.hqChecked === undefined) {
+    ensureHQ(s);
+    s.hqChecked = true;
+  }
   if (!s.story?.pending) {
     s.monthEvents = [];
     const lastBirths = s.vitalMonth[0];
@@ -39,6 +47,7 @@ export function stepMonth(s: SimState): 'choice' | void {
   s.flow = Object.fromEntries(RES_IDS.map((k) => [k, { prod: 0, use: 0 }])) as SimState['flow'];
   const net = newNet();
   allocateLabor(s);
+  overworkStep(s);
   energyStep(s, net);
   upkeepStep(s, net);
   productionStep(s, net);
@@ -57,6 +66,7 @@ export function stepMonth(s: SimState): 'choice' | void {
   techStep(s);
   risksStep(s);
   earthStep(s);
+  cardsStep(s);
   // 비축 상한은 달의 모든 수입·지출(도약 비용, 플레어 수리, 포획·지구 보급 포함)을 더한 순변화에 마지막으로 건다.
   // 생산을 먼저 상한으로 자른 뒤 비용을 빼면 같은 달 생산으로 낼 수 있는 비용까지 비축에서 빠진다
   capStep(s, before);
@@ -65,11 +75,42 @@ export function stepMonth(s: SimState): 'choice' | void {
 }
 
 function checkEnd(s: SimState): void {
+  if (s.ended) {
+    // 이야기 엔진(안정 정착 '여기서 기록을 맺는다')이나 플레이어 중단이 끝냈다
+    if (!s.events.some((e) => e.kind === 'ending')) event(s, 'ending', ENDING_TEXT[s.ended.kind] ?? `결말: ${s.ended.kind}`);
+    return;
+  }
   const sp = popSplit(s);
-  const total = sp.awake + s.people.dormant + thawingCount(s) + gestating(s);
-  if (total < 0.5) {
-    s.ended = { kind: '전멸', m: s.m };
-    event(s, 'ending', '전멸: 사람이 모두 사라졌다');
+  const humans = sp.awake + s.people.dormant + thawingCount(s) + gestating(s);
+  const w = (s.endWatch ??= { regressM: 0, asleepM: 0, noHumanM: 0 });
+  const machines = s.androids + Object.values(s.aiBase).reduce((a, b) => a + b, 0);
+  if (humans < 0.5) {
+    // 기계가 아이를 다시 키울 수 있으면(배아·인공자궁·안드로이드나 AI) 10년을 기다린다(기계가 키운 세대, 17-1)
+    const canRaise = s.people.embryos.earth + s.people.embryos.local >= 1 && capOf(s, 'wombs') >= 1 && machines > 0;
+    w.noHumanM = canRaise ? w.noHumanM + 1 : 999;
+    if (w.noHumanM >= 120) {
+      const kind = machines > 0 ? 'AI만 생존' : '전멸';
+      s.ended = { kind, m: s.m };
+      event(s, 'ending', ENDING_TEXT[kind]);
+      return;
+    }
+  } else w.noHumanM = 0;
+  // 잠든 배(v0.14): 깨어 있는 사람이 0인 채 10년(동면자만 남음)
+  w.asleepM = sp.awake + thawingCount(s) < 0.5 && s.people.dormant > 0 ? w.asleepM + 1 : 0;
+  if (w.asleepM >= 120) {
+    const kind = machines > 0 ? '잠든 배' : '전멸';
+    s.ended = { kind, m: s.m };
+    event(s, 'ending', ENDING_TEXT[kind]);
+    return;
+  }
+  // 퇴보 고착(17-1): 효율이 시대값 × 0.6 아래이고 첨단 부품을 자급하지 못하는 상태가 50년
+  const eff = s.world.era.e * modMul(s, 'efficiency');
+  const chipSelf = s.flow.chip.prod >= s.flow.chip.use * 0.9 && s.flow.chip.prod > 0;
+  w.regressM = eff < s.world.era.e * 0.6 && !chipSelf ? w.regressM + 1 : 0;
+  if (w.regressM === 1) event(s, 'milestone', `퇴보: 설비 효율이 시대 기준의 60% 아래로 떨어지고 첨단 부품을 자급하지 못한다`);
+  if (w.regressM >= 600) {
+    s.ended = { kind: '퇴보 고착', m: s.m };
+    event(s, 'ending', ENDING_TEXT['퇴보 고착']);
     return;
   }
   if (sp.adults + sp.elders < 0.5 && s.androids + (s.aiBase[s.world.homeSystem] ?? 0) > 0 && (s.people.embryos.earth + s.people.embryos.local > 0 || sp.children > 0)) {
@@ -77,8 +118,26 @@ function checkEnd(s: SimState): void {
   }
   if (s.m + 1 >= 400 * 12) {
     s.ended = { kind: '기록 상한', m: s.m };
-    event(s, 'ending', '기록 상한(도착 후 400년)');
+    event(s, 'ending', ENDING_TEXT['기록 상한']);
   }
+}
+
+/** 결말 사건 문장(17-1) */
+export const ENDING_TEXT: Record<string, string> = {
+  전멸: '전멸: 사람이 모두 사라졌다',
+  'AI만 생존': 'AI만 생존: 사람은 모두 사라졌고, 관리 AI와 기계들만 정착지를 지킨다',
+  '잠든 배': '잠든 배: 깨어 있는 사람이 모두 사라진 채 10년이 지났다. 개척선 AI가 잠든 사람들을 지킨다',
+  '퇴보 고착': '퇴보 고착: 50년 동안 퇴보에서 벗어나지 못했다. 정착지는 낮은 기술에 머문다',
+  '안정 정착': '안정 정착: 정착지가 오래 안정되어 여기서 기록을 맺는다',
+  중단: '기록 중단: 플레이어가 여기서 기록을 끝냈다',
+  '기록 상한': '기록 상한(도착 후 400년)',
+};
+
+/** 플레이어 중단(메뉴 '여기서 끝내기', v0.14) */
+export function endByPlayer(s: SimState): void {
+  if (s.ended) return;
+  s.ended = { kind: '중단', m: s.m };
+  event(s, 'ending', ENDING_TEXT['중단']);
 }
 
 export function summarize(s: SimState): MonthSummary {

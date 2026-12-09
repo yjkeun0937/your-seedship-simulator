@@ -2,7 +2,8 @@
 // 기획: 프로젝트 문서 `claude/개발-현황-v0.12-준비.md` 5장. 조정값은 `socialTuning.ts`.
 
 import { FAC, type ResId, type Sev } from './data';
-import { capOf, event, modAdd, popSplit } from './model';
+import { capOf, event, modAdd, popSplit, survivalDrive } from './model';
+import { overworkEffect } from './overwork';
 import { guardChance } from './research';
 import { lossAt } from './risks';
 import { liveWeight } from './economy';
@@ -100,12 +101,14 @@ function memVal(m: SocialMemory, now: number, v: number): number {
   return v * 0.5 ** (t * 3);
 }
 
-/** 한 지표에 걸린 사회 기억의 합(상한 ±25) */
-export function memSum(s: SimState, key: Key): number {
+/**
+ * 한 지표에 걸린 사회 기억의 합(상한 ±25). negMul: 나쁜 기억(음수)에 곱하는 배율(생존 열망, v0.14)
+ */
+export function memSum(s: SimState, key: Key, negMul = 1): number {
   let v = 0;
   for (const m of soc(s).memories) {
     const e = m.effects[key];
-    if (e) v += memVal(m, s.m, e);
+    if (e) v += memVal(m, s.m, e) * (e < 0 ? negMul : 1);
   }
   return clamp(v, -SOCIAL.memoryCap, SOCIAL.memoryCap);
 }
@@ -513,7 +516,11 @@ export function societyStep(s: SimState): void {
   const goodsMonths = s.stock.goods / Math.max(1, s.lastFlow.goods.use);
   const q = 1 - sh.goods + M.plenty * clamp((goodsMonths - 6) / 18, 0, 1);
   st.expect += (q - st.expect) * M.expectRate;
-  const occ = awake / Math.max(1, capOf(s, 'housing') * 20);
+  // capOf('housing')는 이미 사람 수다(v0.14: 예전 식은 20을 한 번 더 곱해 과밀 항이 걸리지 않았다)
+  const occ = awake / Math.max(1, capOf(s, 'housing'));
+  // 생존 열망(v0.14, 긴급 출발): 사람의 마음에 걸리는 나쁜 효과 × (1 − sd)
+  const sd = survivalDrive(s);
+  const harmMul = 1 - sd;
   const growth = st.popHist.length > 1 ? st.popHist[st.popHist.length - 1] / Math.max(1, st.popHist[0]) - 1 : 0;
   const acc = st.accHist.reduce((a, b) => a + b, 0) / awake;
   const cf = comfortOf(s);
@@ -525,7 +532,8 @@ export function societyStep(s: SimState): void {
     생활: M.living * clamp(q - st.expect, -0.5, 0.5),
     환경: -M.harsh * harsh,
     과밀: -M.crowd * clamp((occ - 0.9) / 0.1, 0, 1),
-    노동: -M.overwork * clamp(laborShortFrac(s) * 2, 0, 1) + (s.laborUse.idle > 0.1 && !s.op.crisis ? M.leisure : 0),
+    노동: -M.overwork * clamp(laborShortFrac(s) * 2, 0, 1) + (s.laborUse.idle > 0.1 && !s.op.crisis && !(s.overwork?.level) ? M.leisure : 0),
+    '비상 근무': overworkEffect(s, 'morale'),
     안전: -Math.min(M.deathMax, M.death * acc),
     전망: M.outlook * clamp(growth / 0.1, -1, 1),
     위기: -Math.min(M.crisisMax, M.crisisPerMonth * s.op.crisisMonths) * buf,
@@ -533,6 +541,13 @@ export function societyStep(s: SimState): void {
     기억: memSum(s, 'morale') + modAdd(s, 'morale'),
     방침: societyAdd(s, 'morale'),
   };
+  if (sd > 0) {
+    // 기억은 좋은 기억과 나쁜 기억을 나눠 나쁜 쪽만 줄인다. 나머지 음수 항은 통째로 줄인다.
+    // 각 항은 그대로 보이고, 줄인 몫을 '생존 열망' 항 하나로 더한다(합은 같다, 호버에서 크기가 보이게)
+    let relief = memSum(s, 'morale', harmMul) - memSum(s, 'morale');
+    for (const k of Object.keys(mt)) if (k !== '기억' && mt[k] < 0) relief += -mt[k] * sd;
+    mt['생존 열망'] = relief;
+  }
   const mT = clamp(Object.values(mt).reduce((a, b) => a + b, 0), 0, 100);
   so.morale += (mT - so.morale) * M.rate;
 
@@ -547,7 +562,7 @@ export function societyStep(s: SimState): void {
     양극화: -C.polarization * so.polarization,
     사기: C.morale * (so.morale - 50),
     고향: C.home * localSh,
-    기억: memSum(s, 'cohesion'),
+    기억: memSum(s, 'cohesion', harmMul),
     방침: societyAdd(s, 'cohesion'),
   };
   const cT = clamp(Object.values(ct).reduce((a, b) => a + b, 0), 0, 100);
@@ -558,8 +573,9 @@ export function societyStep(s: SimState): void {
     기본: G.base,
     사기: G.morale * (so.morale - 50),
     위기: -Math.min(G.crisisMax, G.crisisPerMonth * s.op.crisisMonths),
-    기억: memSum(s, 'legitimacy'),
+    기억: memSum(s, 'legitimacy', harmMul),
     방침: societyAdd(s, 'legitimacy'),
+    '비상 근무': overworkEffect(s, 'legitimacy') * harmMul,
   };
   const gT = clamp(Object.values(gt).reduce((a, b) => a + b, 0), 0, 100);
   so.legitimacy += (gT - so.legitimacy) * G.rate;

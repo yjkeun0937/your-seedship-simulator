@@ -20,6 +20,8 @@ export interface PlaySettings {
   holdInfinite: boolean;
   /** 선택안별 다음 구간 미리 생성 */
   pregenerate: boolean;
+  /** AI 없이 바로 보기(v0.14): AI를 부르지 않고 코드 문장으로 진행한다 */
+  noAi?: boolean;
 }
 
 export type ChoiceBy = 'player' | 'auto-recommend' | 'auto-prob';
@@ -82,9 +84,9 @@ export const FRAME_EVERY = 10;
 
 /**
  * 시뮬레이션 결과가 지금 엔진과 같은 엔진 버전(다시 계산해도 같은 세계가 나온다).
- * v0.13·v0.13.1은 화면용 기록만 더했고 계산은 0.12.3과 같다(헤드리스 동일성 확인).
+ * v0.14는 시작 조건·거점 본부·일손 ×2·비상 근무로 계산이 바뀌어 목록을 새로 시작한다.
  */
-export const SAME_ENGINE = new Set([VERSION, '0.13', '0.12.3']);
+export const SAME_ENGINE = new Set([VERSION]);
 
 export function coreState(s: SimState): Frame['state'] {
   const { events: _e, decisions: _d, monthEvents: _me, story, ...rest } = s;

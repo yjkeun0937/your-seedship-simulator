@@ -264,6 +264,19 @@ export const POLICIES: PolicyDef[] = [
       return `공사 ${cancel.length}곳 취소(자재 80% 회수)`;
     },
   },
+  // 안정 정착 선택지(17-1, v0.14). 의제 목록에는 넣지 않고 안정 정착 판정 때만 쓴다
+  {
+    id: 'stay', name: '계속 지켜본다', kind: 'directive', hint: '기록을 이어 간다. 정착지의 다음 이야기를 본다',
+    affinity: { expand: 1 }, effects: [], goal: { metric: 'morale', better: 'up' }, feasible: () => false,
+  },
+  {
+    id: 'close!', name: '여기서 기록을 맺는다', kind: 'action', hint: '안정 정착으로 이 판의 기록을 끝낸다(결말 화면)',
+    affinity: { expand: -1 }, effects: [], goal: { metric: 'morale', better: 'up' }, feasible: () => false,
+    apply: (s) => {
+      s.ended = { kind: '안정 정착', m: s.m };
+      return '안정 정착: 여기서 기록을 맺는다';
+    },
+  },
 ];
 
 export const POLICY: Record<string, PolicyDef> = Object.fromEntries(POLICIES.map((p) => [p.id, p]));

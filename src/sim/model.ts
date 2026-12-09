@@ -10,6 +10,7 @@ export function modActive(md: Modifier, m: number): boolean {
   const d = md.duration;
   if (d === 'permanent') return true;
   if ('months' in d) return m < d.startM + d.months;
+  if ('ramp' in d) return m < d.ramp.startM + d.ramp.months || d.ramp.to !== 0;
   if ('decayPerYear' in d) return 1 - d.decayPerYear * ((m - d.startM) / 12) > 0;
   return true;
 }
@@ -36,6 +37,26 @@ function strength(s: SimState, md: Modifier): number {
   const d = md.duration;
   if (d !== 'permanent' && 'decayPerYear' in d) k *= Math.max(0, 1 - d.decayPerYear * ((s.m - d.startM) / 12));
   return k;
+}
+
+/** 선형 램프 모디파이어의 지금 값(v0.14: 생존 열망). 램프가 아니면 value */
+export function modValue(md: Modifier, m: number): number {
+  const d = md.duration;
+  if (d !== 'permanent' && 'ramp' in d) {
+    const t = Math.max(0, Math.min(1, (m - d.ramp.startM) / Math.max(1, d.ramp.months)));
+    return d.ramp.from + (d.ramp.to - d.ramp.from) * t;
+  }
+  return md.value;
+}
+
+/**
+ * 생존 열망(v0.14, 긴급 출발): 사람의 마음에 걸리는 나쁜 효과를 줄이는 비율(0~0.75).
+ * 사기 목표의 음수 항, 결속·정당성의 음수 기억, 비상 근무의 정당성 불이익에 (1 − 이 값)을 곱한다
+ */
+export function survivalDrive(s: SimState): number {
+  let v = 0;
+  for (const md of s.modifiers) if (md.target.kind === 'harm' && modActive(md, s.m)) v = Math.max(v, modValue(md, s.m));
+  return Math.max(0, Math.min(0.95, v));
 }
 
 /** kind(와 시설)에 걸린 곱 모디파이어의 곱 */
@@ -221,18 +242,39 @@ export function gestating(s: SimState): number {
   return s.gest.reduce((a, g) => a + g.n, 0);
 }
 
+/** 거점 본부(6-3, v0.14)의 기술 수준 배율: T1 ×1.0 · T2 ×1.2 · T3 ×1.4(도약이 끝나는 달에 바뀐다) */
+export function hqMul(s: SimState): number {
+  return s.tech.level >= 3 ? 1.4 : s.tech.level === 2 ? 1.2 : 1.0;
+}
+
+/** 본부 거주 인원(1기) */
+export const hqHousing = (s: SimState) => (FAC.hq.housing ?? 5) * hqMul(s);
+
+/**
+ * 한 거점의 주거 정원(사람 수). active: 가동률을 곱한다. min: 가동률 하한(인구 배분용).
+ * 거주 시설(용량 1 = 20명)과 거점 본부(5명 × 기술 배율)를 더한다
+ */
+export function housingAt(s: SimState, b: Base, active = true, min = 0): number {
+  const h = b.fac.housing;
+  const q = b.fac.hq;
+  const ha = h ? h.cap * (FAC.housing.housing ?? 20) * (active ? Math.max(min, h.active) : 1) : 0;
+  const qa = q ? q.cap * hqHousing(s) * (active ? Math.max(min, q.active) : 1) : 0;
+  return ha + qa;
+}
+
 export function capOf(s: SimState, key: 'housing' | 'childcare' | 'medical' | 'wombs' | 'comfort'): number {
   let v = 0;
   for (const b of s.bases) for (const f of Object.values(b.fac)) {
     const d = FAC[f.type];
-    const per = d[key];
+    const per = f.type === 'hq' && key === 'housing' ? hqHousing(s) : d[key];
     if (per) v += per * f.cap * (key === 'wombs' ? 1 : f.active);
   }
   return v;
 }
 
 export function aiCap(s: SimState, system: string): number {
-  let v = s.aiBase[system] ?? 0;
+  // 카드(AI 자기 개선·AI 목표 표류, v0.14)는 개척선 AI 용량에 곱한다
+  let v = (s.aiBase[system] ?? 0) * modMul(s, 'aiCap');
   for (const b of s.bases) {
     const sys = b.loc === 'star' ? 'star' : s.world.bodies[b.body]?.system;
     if (sys !== system) continue;
