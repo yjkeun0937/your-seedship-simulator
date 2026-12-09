@@ -317,13 +317,34 @@ function complete(s: SimState, st: Site): void {
       space: def.space + (st.kitSpace ?? 0), maxSpace: def.maxSpace === 'body' ? body?.space ?? def.space : def.maxSpace, fac: {}, residents: 0,
       gravity: st.baseKind === 'habitat' ? 1 : st.loc === 'surface' ? body?.gravity ?? 0 : 0, createdM: s.m,
     };
+    const hq = addHQ(base);
     s.bases.push(base);
-    event(s, 'newbase', `새 거점: ${name}(${def.name})`, { ref: base.id });
+    event(s, 'newbase', `새 거점: ${name}(${def.name})${hq ? ' — 거점 본부가 함께 섰다' : ''}`, { ref: base.id });
     if (st.intent) {
       const nx = startBuild(s, base, st.intent.fac, st.intent.n, `새 거점의 첫 시설(${facName(st.intent.fac)})`);
       if (nx) nx.pri = Math.max(nx.pri ?? 1, st.intent.pri ?? 2);
     }
   }
+}
+
+/** 거점 본부의 공간(용량 1) */
+export const HQ_SPACE = 100;
+
+/** 거점 본부(6-3, v0.14)를 둘 거점: 개척선·스웜 빼고 모두 */
+export const hasHQSlot = (b: Base) => b.kind !== 'ship' && b.kind !== 'swarm';
+
+/** 새 거점에 본부를 넣는다. 본부 공간만큼 거점 처음 공간을 늘린다(꾸러미 거점과 같은 방식) */
+export function addHQ(base: Base): boolean {
+  if (!hasHQSlot(base) || base.fac.hq) return false;
+  base.fac.hq = { type: 'hq', cap: 1, active: 1, labor: { h: 0, d: 0, a: 0, ai: 0 } };
+  base.space += HQ_SPACE;
+  if (typeof base.maxSpace === 'number' && base.maxSpace < base.space) base.maxSpace = base.space;
+  return true;
+}
+
+/** 옛 판(이어서 하기): 본부가 없는 거점에 소급해 붙인다(v0.14 결정) */
+export function ensureHQ(s: SimState): void {
+  for (const b of s.bases) addHQ(b);
 }
 
 const fmtCap = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
@@ -405,7 +426,8 @@ function discover(s: SimState, body: string): void {
   const F = RESEARCH.discoveryFind;
   let rp = between(r, RESEARCH.discoveryBase[0], RESEARCH.discoveryBase[1]) * s.world.era.e;
   const keys = (['base', 'vol', 'rare', 'fis', 'n2'] as const).filter((k2) => b.grades[k2] !== '-');
-  if (r() < 0.1 && keys.length) {
+  // 카드 '자원·환경이 관측보다 좋음'(v0.14): 특이 광상 확률 ×2
+  if (r() < 0.1 * (s.start?.depositMul ?? 1) && keys.length) {
     const kk = keys[Math.floor(r() * keys.length)];
     const order = ['-', 'E', 'D', 'C', 'B', 'A', 'S'] as const;
     const i = Math.min(6, order.indexOf(b.grades[kk]) + 1);

@@ -121,18 +121,22 @@ export interface Society {
 
 export interface Modifier {
   id: string;
-  source: 'card' | 'earth' | 'event' | 'facility' | 'location' | 'choice' | 'discovery' | 'tech' | 'era';
+  source: 'card' | 'earth' | 'event' | 'facility' | 'location' | 'choice' | 'discovery' | 'tech' | 'era' | 'labor';
   target: {
-    kind: 'efficiency' | 'facilityEff' | 'upkeep' | 'leapCost' | 'risk' | 'society' | 'yield' | 'modifier' | 'morale';
+    /** harm: 나쁜 효과 감쇄(생존 열망, v0.14). overwork: 비상 근무 부담(채널별 값, 화면·추적용. 효과는 overwork.ts가 건다) */
+    kind: 'efficiency' | 'facilityEff' | 'upkeep' | 'leapCost' | 'risk' | 'society' | 'yield' | 'modifier' | 'morale' | 'aiCap' | 'thaw' | 'harm' | 'overwork';
     facility?: string;
     modifierId?: string;
     risk?: string;
   };
   op: 'mul' | 'add';
   value: number;
-  duration: 'permanent' | { months: number; startM: number } | { decayPerYear: number; startM: number };
+  duration: 'permanent' | { months: number; startM: number } | { decayPerYear: number; startM: number }
+    | { ramp: { from: number; to: number; months: number; startM: number } };
   label: string;
   startM: number;
+  /** 목표 추적 모디파이어(v0.14, 비상 근무 부담): 채널별 지금 값 v와 최종값 t */
+  channels?: Record<string, { v: number; t: number }>;
 }
 
 export interface TraceFactor {
@@ -153,7 +157,8 @@ export interface CodeEvent {
   m: number;
   kind:
     | 'policy' | 'complete' | 'newbase' | 'thaw' | 'thawEnd' | 'birth' | 'birthFail' | 'podLoss' | 'shortage' | 'blackout' | 'risk' | 'earth'
-    | 'explore' | 'discovery' | 'leap' | 'leapEnd' | 'relocate' | 'alert' | 'milestone' | 'capture' | 'ending' | 'choice' | 'judge' | 'social';
+    | 'explore' | 'discovery' | 'leap' | 'leapEnd' | 'relocate' | 'alert' | 'milestone' | 'capture' | 'ending' | 'choice' | 'judge' | 'social'
+    | 'card' | 'labor';
   text: string;
   ref?: string;
   data?: Record<string, number | string>;
@@ -270,6 +275,8 @@ export interface SimState {
     needUrg?: Record<string, number>;
     /** 자원 조건은 됐는데 연구가 모자라 도약을 못 함 */
     leapWait?: boolean;
+    /** 비상 근무로 메운 일손(v0.14) */
+    otExtraUsed?: number;
     chipTight?: boolean; energyPlan?: number; foodNoRoom?: number; seedshipPush?: boolean; deathAvg?: number; capF?: number;
     /** 자재가 모자라 막힌 양(다음 달 그 자재의 생산을 늘린다) */
     blocked: Partial<Record<ResId, number>>;
@@ -281,4 +288,14 @@ export interface SimState {
   earth: { silentUntil: number; frontier: number; universal: number };
   /** 이야기 엔진(v0.11). 없으면 선택 없이 진행한다 */
   story?: import('./story/types').StoryState;
+  /** 시작 조건(v0.14): 항목 배수·운·카드·출발 여건 등급·여건 보정 D */
+  start?: import('./start').StartInfo;
+  /** 지연 공개 카드(v0.14) */
+  cardQueue?: import('./start').QueuedCard[];
+  /** 비상 근무(v0.14) */
+  overwork?: import('./overwork').OverworkState;
+  /** 거점 본부 소급 확인을 했다(v0.14) */
+  hqChecked?: boolean;
+  /** 결말 판정용 카운터(v0.14): 퇴보 개월, 깨어 있는 사람 0 개월, 사람 0 개월 */
+  endWatch?: { regressM: number; asleepM: number; noHumanM: number };
 }

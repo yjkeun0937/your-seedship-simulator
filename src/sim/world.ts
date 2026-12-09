@@ -73,6 +73,9 @@ export interface World {
   swarmFlux: number;
 }
 
+/** 큰 소행성의 지형 계수(6-1) */
+export const ASTEROID_TERRAIN = 40;
+
 export const k = (dv: number, ve: number) => 1.3 * (Math.exp(dv / ve) - 1);
 
 const parseSize = (desc: string) => Number(/(?:지름|길이) (\d+) km/.exec(desc)?.[1] ?? 20);
@@ -177,7 +180,8 @@ export function buildWorld(spec: SystemSpec, year: EraYear): World {
       const R2 = size / 2000;
       add({
         id: f.id, name: f.name, type: ftype, parent: b.id, system: b.id, au, gravity: 0.005, atmosphere: false, env: 'E5', flux, transmit: 1, heatCap: 1e6,
-        space: Math.round(5e5 * R2 * R2 * 4), grades: gradesFor(ftype, au, snow, metal, size), dv: [0.05, 0.05, 0.3],
+        // 지형 계수 40(v0.14 결정, 20-5 ⑥): 무중력이라 천체 안팎으로 넓힐 수 있다. 예전 4에서 10배
+        space: Math.round(5e5 * R2 * R2 * ASTEROID_TERRAIN), grades: gradesFor(ftype, au, snow, metal, size), dv: [0.05, 0.05, 0.3],
         tectonic: 0, radiation: false, microbes: false, diameterKm: size, atmoHarvest: false, giant: false,
       });
     }

@@ -14,7 +14,8 @@
     "tune": "vite-node tools/tune.ts --",
     "story": "vite-node tools/storyReport.ts --",
     "social": "vite-node tools/socialReport.ts --",
-    "evalcalib": "vite-node tools/evalCalib.ts --"
+    "evalcalib": "vite-node tools/evalCalib.ts --",
+    "gradecalib": "vite-node tools/gradeCalib.ts --"
   },
   "devDependencies": {
     "typescript": "^5.9.3",

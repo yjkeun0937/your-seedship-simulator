@@ -2,8 +2,9 @@
 
 import { BASES, CHAIN_ORDER, FAC, PARTS, RES_IDS, RES_MASS, type Res, type ResId } from './data';
 import {
-  aiCap, capOf, chipPressure, event, extractCoef, facEff, gestating, locKey, modMul, popSplit, resZero, solarFactor, systemOf, thawingCount, upkeepOf,
+  aiCap, capOf, chipPressure, event, extractCoef, facEff, gestating, housingAt, hqHousing, hqMul, locKey, modMul, popSplit, resZero, solarFactor, systemOf, thawingCount, upkeepOf,
 } from './model';
+import { overworkDecide, overworkMul } from './overwork';
 import { labInputMul as labInputMulOf } from './research';
 import type { Base, Facility, SimState } from './types';
 import { ENV } from './data';
@@ -41,6 +42,8 @@ interface Job {
   pri: number;
   sys: string;
   siteIdx?: number;
+  /** 생존 일자리(비상 근무 판단, v0.14): 발전·본부·거주·식량·보육 최소·생존 공사 */
+  surv?: boolean;
 }
 
 export function allocateLabor(s: SimState): void {
@@ -55,6 +58,10 @@ export function allocateLabor(s: SimState): void {
     a: Math.max(0, s.androids - crew.a),
     ai: {} as Record<string, number>,
   };
+  // 비상 근무(v0.14): 사람 1명의 관리력 배율. 자동 운영자 계획(humanAvail)에는 늘어난 몫을 넣지 않는다
+  const otMul = overworkMul(s);
+  const baseH = pool.h;
+  pool.h *= otMul;
   const startH = pool.h, startD = pool.d, startA = pool.a;
   for (const sys of new Set([...Object.keys(s.aiBase), ...s.bases.map((b) => systemOf(s, b))])) pool.ai[sys] = aiCap(s, sys);
   const aiStart = Object.values(pool.ai).reduce((a, b) => a + b, 0);
@@ -79,7 +86,7 @@ export function allocateLabor(s: SimState): void {
         continue;
       }
       let need = d.labor * f.cap;
-      let pri = d.cat === 'energy' ? 0 : f.type === 'housing' || d.cat === 'bio' ? 1 : d.job === 1 ? 2 : d.job === 2 ? 3 : 4;
+      let pri = d.cat === 'energy' || f.type === 'hq' ? 0 : f.type === 'housing' || d.cat === 'bio' ? 1 : d.job === 1 ? 2 : d.job === 2 ? 3 : 4;
       if (f.type === 'childcare') {
         pri = 1.5;
         need *= ccCap > 0 ? Math.min(1, children / ccCap + 0.1) : 0;
@@ -102,7 +109,8 @@ export function allocateLabor(s: SimState): void {
         if ((r === 'chip' && chip.chipTight) || (r === 'parts' && chip.partsTight)) pri = Math.min(pri, 1.2);
         if (s.stock[r as ResId] >= s.cap[r as ResId] * 0.98) need *= Math.min(1, use / Math.max(1, s.lastFlow[r as ResId].prod));
       }
-      jobs.push({ base, f, need, job: d.job, care: !!d.care, pri, sys });
+      const surv = d.cat === 'energy' || d.cat === 'bio' || f.type === 'hq' || f.type === 'housing' || f.type === 'childcare';
+      jobs.push({ base, f, need, job: d.job, care: !!d.care, pri, sys, surv });
     }
   }
   s.sites.forEach((st, i) => {
@@ -112,7 +120,7 @@ export function allocateLabor(s: SimState): void {
     if (!base) return;
     // 생존이 걸린 공사(긴급도 3 이상)는 가동 중인 식량·주거 시설(1) 바로 다음(1.1)에 일손을 받는다.
     // 예전에는 1.8이라 '비축 6개월 미만' 산업 시설(1.2)·드론 공장(1.2)에 밀려 식량 위기 중 농장 공사가 10년 넘게 멈췄다(v0.11 수정)
-    jobs.push({ base, f: { type: '_site', cap: 1, active: 0, labor: { h: 0, d: 0, a: 0, ai: 0 } }, need: st.labor, job: 1, care: false, pri: (st.pri ?? 1) >= 3 ? 1.1 : 5, sys: systemOf(s, base), siteIdx: i });
+    jobs.push({ base, f: { type: '_site', cap: 1, active: 0, labor: { h: 0, d: 0, a: 0, ai: 0 } }, need: st.labor, job: 1, care: false, pri: (st.pri ?? 1) >= 3 ? 1.1 : 5, sys: systemOf(s, base), siteIdx: i, surv: (st.pri ?? 1) >= 3 });
   });
   jobs.sort((a, b) => a.pri - b.pri || (a.base.id === 'ship' ? -1 : 0));
 
@@ -131,6 +139,7 @@ export function allocateLabor(s: SimState): void {
     return dr - needSup * span;
   };
 
+  let survNeed = 0, survShort = 0;
   for (const j of jobs) {
     let rem = j.need;
     const L = j.f.labor;
@@ -159,7 +168,10 @@ export function allocateLabor(s: SimState): void {
       L.h += v;
       return v;
     };
-    if (j.job === 1) {
+    if (j.f.type === 'hq') {
+      // 거점 본부: 개척민만 채운다(v0.14 결정)
+      rem -= useH(rem);
+    } else if (j.job === 1) {
       let dr = Math.min(pool.d, rem / 4);
       dr = supervise(dr, j.sys);
       pool.d -= dr;
@@ -178,6 +190,10 @@ export function allocateLabor(s: SimState): void {
     } else {
       rem -= useH(rem);
       rem -= useA(rem, j.care ? 2 : 4);
+    }
+    if (j.surv) {
+      survNeed += j.need;
+      survShort += Math.max(0, rem);
     }
     const got = Math.max(0, Math.min(1, (j.need - Math.max(0, rem)) / j.need));
     if (j.siteIdx !== undefined) {
@@ -204,10 +220,14 @@ export function allocateLabor(s: SimState): void {
     if (f.outage.frac <= 1e-6) f.outage = undefined;
   }
   const aiLeft = Object.values(pool.ai).reduce((a, b) => a + b, 0);
+  overworkDecide(s, survNeed, survShort, pool.h, baseH);
+  // 비상 근무로 메운 일손(평시 일손을 넘게 쓴 몫). 자동 운영자는 이것을 '모자란 일손'으로 보고 드론·안드로이드를 늘린다
+  s.op.otExtraUsed = Math.max(0, startH - pool.h - baseH);
+  const extra = baseH * (otMul - 1);
   s.laborUse = {
     aiIdle: aiLeft,
     human: startH - pool.h, drone: startD - pool.d, android: startA - pool.a, ai: aiStart - aiLeft,
-    idle: startH > 0 ? pool.h / startH : 0, humanAvail: pool.h, droneAvail: pool.d, androidAvail: pool.a,
+    idle: startH > 0 ? pool.h / startH : 0, humanAvail: Math.max(0, pool.h - extra), droneAvail: pool.d, androidAvail: pool.a,
   };
 }
 
@@ -227,6 +247,11 @@ export function energyStep(s: SimState, net: Net): void {
   for (const base of s.bases) {
     for (const f of Object.values(base.fac)) {
       const d = FAC[f.type];
+      if (f.type === 'hq') {
+        // 거점 본부(6-3): 그 거점 유지 에너지 × 기술 배율, 설비 효율 없음
+        prod += BASES[base.kind].upkeepEnergy * hqMul(s) * f.cap * f.active;
+        continue;
+      }
       if (!d.energyOut) continue;
       const eff = facEff(s, base, f.type);
       let run = f.active;
@@ -402,6 +427,11 @@ export function productionStep(s: SimState, net: Net): void {
     for (const [base, f] of list) {
       let run = f.active;
       if (run <= 0 || f.cap <= 0) continue;
+      if (type === 'hq') {
+        // 거점 본부: 거주 인원분 식량(고정값, 설비 효율·사기 없음)
+        give(s, net, base.id, 'food', hqHousing(s) * 100 * f.cap * run);
+        continue;
+      }
       const eff = facEff(s, base, type);
       const ex = extractCoef(s, base, d);
       // 사기 → 사람 몫 생산성(v0.11.1): 산출에만 곱한다(투입은 그대로)
@@ -476,7 +506,7 @@ export function peopleConsumption(s: SimState, net: Net): void {
   const sp = popSplit(s);
   const thaw = thawingCount(s);
   // 거주 배정: 주거 정원(가동분)에 비례
-  const houses = s.bases.map((b) => (b.fac.housing ? b.fac.housing.cap * 20 * Math.max(0.2, b.fac.housing.active) : 0));
+  const houses = s.bases.map((b) => housingAt(s, b, true, 0.2));
   const totalH = houses.reduce((a, b) => a + b, 0);
   const people = sp.awake + thaw;
   s.bases.forEach((b, i) => (b.residents = totalH > 0 ? (people * houses[i]) / totalH : 0));

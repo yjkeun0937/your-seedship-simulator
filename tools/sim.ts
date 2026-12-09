@@ -9,6 +9,9 @@
 //   --seed     첫 내부 시드(기본 1), --runs 판 수(시드 seed, seed+1, …)
 //   --years    기간(기본 400년)
 //   --emergency 긴급 출발 준비 기간 1 · 3 · 5
+//   --luck     도착 운(v0.14): 카드없음 · 참담 · 불운 · 보통 · 다행 · 축복 · 무작위(기본 카드없음)
+//   --mult     항목 배수(v0.14): 예) dormant=1.5,stock=0.5 (dormant·embryos·wombs·kit·drones·stock·reactor·foodMonths·hydro)
+//   --story    이야기 엔진을 켠다(추천안 자동 선택)
 //   --out      출력 폴더(기본 sim-out/<시각>)
 //   --no-jsonl 판별 JSONL을 쓰지 않는다
 //
@@ -22,6 +25,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runSim } from '../src/sim/sim';
+import type { LuckLevel } from '../src/sim/start';
 import type { MonthSummary } from '../src/sim/types';
 import { buildReport, type RunSummary } from './simReport';
 
@@ -38,6 +42,14 @@ const seed0 = Number(opt('seed', '1'));
 const runs = Number(opt('runs', '3'));
 const yearsLen = Number(opt('years', '400'));
 const emergency = opt('emergency') ? (Number(opt('emergency')) as 1 | 3 | 5) : undefined;
+const luckArg = opt('luck', '카드없음')!;
+const luck = (luckArg === '카드없음' ? '카드 없음' : luckArg) as LuckLevel | '무작위';
+const mult: Record<string, number> = {};
+for (const kv of (opt('mult') ?? '').split(',').filter(Boolean)) {
+  const [k, v] = kv.split('=');
+  mult[k] = Number(v);
+}
+const story = flag('story') ? { chooser: 'recommend' as const } : undefined;
 const out = opt('out', join('sim-out', new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)))!;
 const writeJsonl = !flag('no-jsonl');
 
@@ -51,7 +63,7 @@ for (const sys of systems) {
       const seed = seed0 + k;
       const label = `${sys === 'keiron' ? '케이론' : `무작위${sys}`}-${year}${emergency ? `-긴급${emergency}` : ''}-s${seed}`;
       const t0 = Date.now();
-      const { state: s, series } = runSim({ seed, year, system: sys === 'keiron' ? 'keiron' : Number(sys), emergency, months: yearsLen * 12 });
+      const { state: s, series } = runSim({ seed, year, system: sys === 'keiron' ? 'keiron' : Number(sys), emergency, months: yearsLen * 12, start: { luck, mult }, story });
       const ms = Date.now() - t0;
       const pops = series.map((x) => x.pop[0] + x.pop[1] + x.pop[2]);
       const peak = Math.max(...pops);
@@ -77,11 +89,11 @@ for (const sys of systems) {
         writeFileSync(join(out, `${label}.events.jsonl`), s.events.map((x) => JSON.stringify(x)).join('\n'));
         writeFileSync(join(out, `${label}.decisions.jsonl`), s.decisions.map((x) => JSON.stringify(x)).join('\n'));
       }
-      console.log(`${label}: ${sum.ending}(${sum.endYear}년) 인구 10년 ${Math.round(at(10))} · 100년 ${Math.round(at(100))} · 400년 ${Math.round(at(400))} · 최대 ${Math.round(peak)} · 천체 ${sum.bodies} · T${sum.tech.toFixed(1)}${sum.leapYears.length ? `(도약 ${sum.leapYears.join('·')}년)` : ''} · 연구 ${Math.round(last.research[0]).toLocaleString()}(b ${last.research[3]}) · 위기 ${sum.crises} · ${(ms / 1000).toFixed(1)}s`);
+      console.log(`${label}: ${sum.ending}(${sum.endYear}년) 인구 10년 ${Math.round(at(10))} · 100년 ${Math.round(at(100))} · 400년 ${Math.round(at(400))} · 최대 ${Math.round(peak)} · 천체 ${sum.bodies} · T${sum.tech.toFixed(1)}${sum.leapYears.length ? `(도약 ${sum.leapYears.join('·')}년)` : ''} · 연구 ${Math.round(last.research[0]).toLocaleString()}(b ${last.research[3]}) · 위기 ${sum.crises} · 굶주림 ${Math.round(s.people.vital.deathsFamine)} · 비상근무 ${(s.overwork?.hist ?? [0, 0, 0, 0]).map((x) => Math.round((x / Math.max(1, s.m)) * 100)).join('/')}% · 사기10년 ${series[Math.min(series.length - 1, 119)]?.society[0].toFixed(0)} · ${s.start?.grade.name}(D ${s.start?.D}) · ${(ms / 1000).toFixed(1)}s`);
     }
   }
 }
 
 writeFileSync(join(out, 'summary.json'), JSON.stringify(summaries, null, 2));
-writeFileSync(join(out, 'report.html'), buildReport(`헤드리스 시뮬레이션 리포트 (v0.10) — ${systems.join(', ')} · ${years.join(', ')}`, summaries, allSeries));
+writeFileSync(join(out, 'report.html'), buildReport(`헤드리스 시뮬레이션 리포트 (v0.14) — ${systems.join(', ')} · ${years.join(', ')}`, summaries, allSeries));
 console.log(`\n출력: ${out}/report.html, summary.json${writeJsonl ? ', *.jsonl' : ''}`);

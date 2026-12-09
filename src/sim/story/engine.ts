@@ -7,6 +7,7 @@ import { pickSev } from '../risks';
 import { activeMemories, cohesionSoftenC, defyChoice, promiseBroken, promiseLate, judgeSuccess, leaderResult, provenRight, pushAxis, resolveDisaster } from '../social';
 import { SOCIAL } from '../socialTuning';
 import { rng } from '../rng';
+import { applyD } from '../start';
 import type { Base, CodeEvent, SimState, Trace } from '../types';
 import { AGENDAS, PEACE, pickAgenda, type AgendaDef } from './agenda';
 import { BASE_STRENGTH, FATIGUE, TAIL, directiveOf, reflectionOf, riskMul, voteDelay, wAt } from './directive';
@@ -119,7 +120,8 @@ function boundary(s: SimState): void {
   st.segEnd = s.m + len;
   const rec: SegmentRecord = { i: st.seg, startM: s.m, endM: st.segEnd, funSlot: null };
   st.cur = rec;
-  const choice = buildChoice(s, st.seg);
+  // 안정 정착(17-1, v0.14): 이번 경계에서 처음 판정되면 '여기서 기록을 맺을까?'를 묻는다(자동 결정은 첫째 '계속')
+  const choice = st.stable === s.m ? stableChoice(s) : buildChoice(s, st.seg);
   if (!choice) return;
   Object.assign(rec, { agenda: choice.agenda, question: choice.question, weight: choice.weight, options: choice.options, situation: choice.situation });
   st.asked[choice.agenda.topic] = s.m;
@@ -335,15 +337,18 @@ function rollJudge(s: SimState, p: PolicyDef, opt: OptionView, reflection: numbe
   const cat = opt.judge!.category;
   const r = rng(s.seed, '판정', st.seg);
   const die = r();
-  const pBase = JUDGE_P[cat];
+  const p0 = JUDGE_P[cat];
+  // 여건 보정 D(16-3, v0.14): logit(p') = logit(p) − D/100
+  const D = s.start?.D ?? 0;
+  const pBase = applyD(p0, D);
   const success = die < pBase;
   const delay = p.id === 'leap!' ? 6 : p.id === 'settle!' ? 4 : 3;
   const j: JudgeRecord = {
     id: `J${st.seg}`, policy: p.id, category: cat, p: pBase, die, success, applyM: s.m + delay,
-    trace: { base: pBase, factors: [{ name: '범주', value: cat }, { name: '근거', value: p.judge?.(s, opt.target)?.why ?? '' }, { name: '여건 보정 D', value: 0, how: '시작 조건 화면(v0.14) 전에는 0' }, { name: '반영률', value: reflection.toFixed(2), how: '판정 확률에는 곱하지 않는다' }], final: pBase, roll: die },
+    trace: { base: p0, factors: [{ name: '범주', value: cat }, { name: '근거', value: p.judge?.(s, opt.target)?.why ?? '' }, { name: '여건 보정 D', value: D, how: `logit(p) − D/100 → ${pBase.toFixed(2)}` }, ...(s.start?.dParts ?? []).map((x) => ({ name: `  D: ${x.name}`, value: x.value })), { name: '반영률', value: reflection.toFixed(2), how: '판정 확률에는 곱하지 않는다' }], final: pBase, roll: die },
   };
   st.judges.push(j);
-  event(s, 'judge', `판정 ${j.id} '${opt.label}' ${cat}(${Math.round(pBase * 100)}%) · 주사위 ${die.toFixed(2)} → ${success ? '성공' : '실패'}${success ? '' : `(결과는 ${delay}개월 뒤 드러난다)`}`, { trace: j.trace });
+  event(s, 'judge', `판정 ${j.id} '${opt.label}' ${cat}(${Math.round(pBase * 100)}%${D ? `, 여건 보정 D ${D > 0 ? '+' : ''}${D}` : ''}) · 주사위 ${die.toFixed(2)} → ${success ? '성공' : '실패'}${success ? '' : `(결과는 ${delay}개월 뒤 드러난다)`}`, { trace: j.trace });
   return j;
 }
 
@@ -523,7 +528,21 @@ function checkStable(s: SimState): void {
   const nb = s.bases.filter((b) => b.kind !== 'ship').length;
   if (s.sites.length > nb || s.society.morale < 60) return;
   st.stable = s.m;
-  event(s, 'milestone', `안정 정착: 30년 동안 인구가 10년마다 ±1% 안에 머물렀다. '여기서 기록을 맺을까?' — 자동 결정: 계속`);
+  event(s, 'milestone', `안정 정착: 30년 동안 인구가 10년마다 ±1% 안에 머물렀다. '여기서 기록을 맺을까?'를 묻는다(자동 결정은 계속)`);
+}
+
+/** 안정 정착 선택지(v0.14): 계속 지켜본다(추천·자동) / 여기서 기록을 맺는다 */
+function stableChoice(s: SimState): ReturnType<typeof buildChoice> {
+  const mk = (id: string, i: number): OptionView => {
+    const p = POLICY[id];
+    return { policy: id, kind: p.kind, label: p.name, hint: p.hint, affinity: p.affinity, p: i === 0 ? 0.7 : 0.3, score: i === 0 ? 1 : 0.5, room: 1 };
+  };
+  const options = [mk('stay', 0), mk('close!', 1)];
+  return {
+    agenda: { topic: 'stable', label: '안정 정착', score: 1, trace: { factors: [{ name: '판정', value: '30년 동안 10년마다 인구 ±1%, 공사 수 ≤ 거점 수, 사기 60 이상' }] } },
+    question: '정착지가 오래 안정되었다. 여기서 기록을 맺을까?',
+    weight: '중대', options, situation: situationOf(s, options),
+  };
 }
 
 // ---------------------------------------------------------------- 사건 고르기(9장)

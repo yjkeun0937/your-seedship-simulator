@@ -127,7 +127,14 @@ export interface FacDef {
   research?: number;
 }
 
-const F = (d: Omit<FacDef, 'space'> & { space?: number }): FacDef => ({ space: 100, ...d });
+/**
+ * 시설 일손 배율(v0.14 결정, 통합 기획서 20-5 ①의 (다)): 표의 운영 관리력 × 2.
+ * 개척선 원자로·연구소·거점 본부는 뺀다(연구소는 연구 인원 목표가 성인 비율로 정해져 있어 곱하면 연구 속도가 반이 된다).
+ * 사람이 모자라면 '비상 근무'(overwork.ts)가 사람 1명의 관리력을 1.4~2로 올린다.
+ */
+export const LABOR_MUL = 2;
+const NO_LABOR_MUL = new Set(['shipreactor', 'lab', 'hq']);
+const F = (d: Omit<FacDef, 'space'> & { space?: number }): FacDef => ({ space: 100, ...d, labor: NO_LABOR_MUL.has(d.id) ? d.labor : d.labor * LABOR_MUL });
 
 export const FAC: Record<string, FacDef> = Object.fromEntries(
   [
@@ -167,6 +174,9 @@ export const FAC: Record<string, FacDef> = Object.fromEntries(
     F({ id: 'atmoplant', name: '대기 개조 플랜트', cat: 'terra', tier: 3, adv: true, cost: [300, 200, 400], months: 16, labor: 6, job: 2, energy: 20000, inputs: { vol: 200, n2: 500 }, where: 'surface', manual: true }),
     F({ id: 'ecoseed', name: '생태 접종소', cat: 'terra', tier: 2, adv: true, cost: [100, 60, 300], months: 8, labor: 6, job: 3, energy: 500, inputs: { vol: 20, food: 200 }, where: 'surface', manual: true }),
     F({ id: 'mirror', name: '궤도 거울·차광막', cat: 'terra', tier: 3, adv: true, cost: [0, 1000, 500], months: 30, labor: 1, job: 2, energy: 0, where: 'space', manual: true }),
+    // 6-3 거점 본부(v0.14): 거점이 생길 때 함께 생긴다. 확장·이전·철거 불가, 재해 피해 없음. 산출은 고정값(설비 효율 없음)이고
+    // 기술 수준에 따라 ×1.0/1.2/1.4(hqMul). 거주 5명, 식량 = 거주 인원분, 에너지 = 그 거점 유지 에너지. 관리력 2는 사람만 채운다
+    F({ id: 'hq', name: '거점 본부', cat: 'life', tier: 1, cost: [0, 0, 0], months: 0, labor: 2, job: 1, energy: 0, outputs: { food: 500 }, energyOut: 0, housing: 5, where: 'any', manual: true }),
     // 8-6 생활
     F({ id: 'housing', name: '거주 시설', cat: 'life', tier: 1, cost: [80, 30, 50], months: 3, labor: 1, job: 1, energy: 40, inputs: { vol: 2, n2: 0.2 }, housing: 20, where: 'any' }),
     F({ id: 'amenity', name: '쾌적 시설', cat: 'life', tier: 1, cost: [60, 20, 0], months: 2, labor: 1, job: 1, energy: 20, inputs: { goods: 200 }, comfort: 50, where: 'any' }),
@@ -199,7 +209,7 @@ export const CHAIN_ORDER: string[] = [
   'smelter', 'propplant', 'fuelplant', 'ffuelplant', 'goodsplant', 'partsfab', 'chipfab',
   'dronefab', 'androidfab', 'compute', 'plasma',
   // 쾌적 시설은 보육·의료 다음에 소비재를 받는다(v0.11.3: 모자라면 여가부터 줄어든다)
-  'housing', 'medical', 'childcare', 'amenity', 'education', 'observatory', 'defense', 'earthcomm',
+  'hq', 'housing', 'medical', 'childcare', 'amenity', 'education', 'observatory', 'defense', 'earthcomm',
   'shipyard', 'massdriver', 'elevator', 'radiator', 'control', 'atmoplant', 'ecoseed', 'mirror', 'womb',
   'lab',
 ];
@@ -268,7 +278,7 @@ export const ERAS: Record<EraYear, Era> = {
   2050: {
     year: 2050, e: 1.0, level: 1, ve: [4.4, 20], droneSpan: 5, ai: 20, thawLimit: 30, birthBase: 0.95, shipSpinG: 0, link: 1, lifeExp: 85,
     dormant: 150, embryos: 5000, dormantSurvival: 0.9, shipSpace: 1500, reactorE: 1000, reactorFuel: 'fuel', shipHousing: 2, shipHydro: 8, wombs: 4,
-    drones: 60, androids: 0, kit: { greenhouse: 6, housing: 4, mine: 2, icemine: 1, solar: 4, smelter: 1, goodsplant: 1, partsfab: 1, chipfab: 1, raremine: 1 }, kitBases: ['outpost'],
+    drones: 60, androids: 0, kit: { greenhouse: 6, housing: 4, mine: 2, icemine: 1, solar: 4, smelter: 1, goodsplant: 1, partsfab: 1, chipfab: 1, raremine: 1, lab: 1 }, kitBases: ['outpost'],
     stock: { alloy: 200, parts: 3000, chip: 600, prop: 100, fuel: 400, rare: 100 }, goodsMonths: 12, foodMonths: 12,
   },
   2070: {

@@ -1,6 +1,7 @@
 // 사람(11장), 사회 지표(14장), 기술 도약(8-11).
 
 import { BASES, FAC, LEAP, LEAP_ENERGY_SHARE, LEAP_SHARE, RESEARCH, gravityBirthMult } from './data';
+import { overworkEffect } from './overwork';
 import { addMod, buildCost, capOf, event, fmt, gravityOf, modMul, popSplit, researchBonus, thawingCount } from './model';
 import { between, binomial, poisson, rng } from './rng';
 import type { SimState } from './types';
@@ -58,7 +59,9 @@ export function peopleStep(s: SimState): void {
   const foodF = foodMonths >= 24 || !(s.op.foodNoRoom ?? 0) || !OP.foodBirthResponse ? 1 : Math.max(0.3, Math.min(1, (foodRatio - 0.9) / 0.2 + 0.3));
   // 수용 한계(11-8): 최대 인구에 가까워지면 출산을 조금씩 줄인다(최근 사망을 따라 출생 목표를 잡는다)
   s.op.deathAvg = (s.op.deathAvg ?? deaths + deathsFam) * 0.9 + (deaths + deathsFam) * 0.1;
-  const exp0 = (sp.women * 2.2) / 25 / 12 * (1 - famine) * Math.min(housingF, foodF);
+  // 비상 근무(v0.14): 시간이 없어 자연 출생이 준다(최종 ×1/0.9/0.8, 채널은 서서히 다가간다)
+  const owF = 1 + overworkEffect(s, 'birth');
+  const exp0 = (sp.women * 2.2) / 25 / 12 * (1 - famine) * Math.min(housingF, foodF) * owF;
   const capF = capacityBirthFactor(s, sp.awake, exp0);
   s.op.capF = capF;
   const exp = exp0 * capF;
