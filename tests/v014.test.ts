@@ -155,7 +155,7 @@ describe('AI 연결(v0.14)', () => {
 
   it('엔진 목록을 새로 시작했다', () => {
     expect(VERSION).toBe('0.14.1');
-    expect([...SAME_ENGINE]).toEqual(['0.14.1', '0.14']);
+    expect([...SAME_ENGINE]).toEqual(['0.14.1']);
   });
 
   const settings = { autoDecide: 'recommend' as const, holdSec: 10, holdInfinite: false, pregenerate: false };

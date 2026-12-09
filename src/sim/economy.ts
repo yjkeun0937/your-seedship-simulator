@@ -120,7 +120,7 @@ export function allocateLabor(s: SimState): void {
     if (!base) return;
     // 생존이 걸린 공사(긴급도 3 이상)는 가동 중인 식량·주거 시설(1) 바로 다음(1.1)에 일손을 받는다.
     // 예전에는 1.8이라 '비축 6개월 미만' 산업 시설(1.2)·드론 공장(1.2)에 밀려 식량 위기 중 농장 공사가 10년 넘게 멈췄다(v0.11 수정)
-    jobs.push({ base, f: { type: '_site', cap: 1, active: 0, labor: { h: 0, d: 0, a: 0, ai: 0 } }, need: st.labor, job: 1, care: false, pri: (st.pri ?? 1) >= 3 ? 1.1 : 5, sys: systemOf(s, base), siteIdx: i, surv: (st.pri ?? 1) >= 3 });
+    jobs.push({ base, f: { type: '_site', cap: 1, active: 0, labor: { h: 0, d: 0, a: 0, ai: 0 } }, need: st.labor, job: 1, care: false, pri: (st.pri ?? 1) >= 3 ? 1.1 : st.pledge ? 1.9 : 5, sys: systemOf(s, base), siteIdx: i, surv: (st.pri ?? 1) >= 3 });
   });
   jobs.sort((a, b) => a.pri - b.pri || (a.base.id === 'ship' ? -1 : 0));
 

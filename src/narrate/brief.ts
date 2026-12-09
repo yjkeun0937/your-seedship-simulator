@@ -207,6 +207,11 @@ export function threadsOf(s: SimState): Thread[] {
     for (const x of nb.slice(0, 3)) out.push({ who: '집단', sinceM: x.startM, text: `세우는 중인 새 거점: ${s.world.bodies[x.body ?? '']?.name ?? x.body} ${BASES[x.baseKind ?? 'outpost']?.name ?? ''} (${adDate(s, x.startM)} 착수, ${x.phase === 'travel' ? '이동 중' : x.phase === 'gather' ? '자재 모으는 중' : '건설 중'})` });
     if (s.tech.leap) out.push({ who: '집단', sinceM: s.tech.leap.startM, text: `기술 도약 T${s.tech.leap.to} 진행 ${Math.round(s.tech.leap.progress * 100)}%` });
     if (s.earth.silentUntil > s.m) out.push({ who: '집단', sinceM: s.m, text: '지구와의 연락이 끊겨 있다' });
+    // v0.14.1: 약속 공사(선택이 확정한 공사)
+    for (const st of s.sites.filter((x) => x.pledge)) {
+      const b = s.bases.find((x) => x.id === st.base);
+      out.push({ who: '집단', sinceM: st.startM, text: `약속 공사: ${b?.name ?? ''} ${FAC[st.fac ?? '']?.name ?? st.fac} 짓는 중(${st.reason.replace(/^약속 공사: /, '')}, ${st.phase === 'gather' ? '자재를 모으는 중' : '건설 중'})` });
+    }
     // v0.14: 비상 근무와 생존 열망
     const ow = s.overwork;
     if (ow && ow.level > 0) out.push({ who: '집단', sinceM: ow.ep?.startM ?? s.m, text: `비상 근무 ${ow.level}단계 중(하루 ${[6, 8, 10, 12][ow.level]}시간 근무, ${adDate(s, ow.ep?.startM ?? s.m)}부터) — 지친 사람들이 교대를 버티고 있다` });

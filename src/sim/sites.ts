@@ -265,7 +265,7 @@ export function sitesStep(s: SimState, take: (r: ResId, amt: number, baseId: str
   // 생존이 걸리지 않은 공사가 24개월 동안 일손을 거의 못 받았으면 취소하고 자재 80%를 돌려받는다(꾸러미는 꾸러미로).
   // '새 공사를 열지 않기'(공사 교착 방지)만으로는 이미 쌓인 공사가 풀리지 않아, 자재가 묶인 채 10년 넘게 멈춘 판이 있었다
   // 이전 공사는 취소하지 않는다(v0.11.4: 옮기던 시설이 통째로 사라졌다 — 2050-5 시드에서 인공자궁 4대를 잃어 400년 동안 150명에 머묾)
-  const stale = s.sites.filter((x) => (x.stallM ?? 0) >= STALL_CANCEL_M && (x.pri ?? 1) < 3 && x.kind !== 'relocate');
+  const stale = s.sites.filter((x) => (x.stallM ?? 0) >= STALL_CANCEL_M && (x.pri ?? 1) < 3 && x.kind !== 'relocate' && !x.pledge);
   for (const st of stale) {
     (s.siteCancelled ??= []).push(st.id);
     for (const r of Object.keys(st.got) as ResId[]) {
@@ -354,17 +354,31 @@ const fmtCap = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
 
 // ---------------------------------------------------------------- 탐사 미션(12-4)
 
+/**
+ * 탐사선 비용(v0.14.1): 개척선에 싣고 온 탐사선(2050 2척, 2070·2090 3척)을 먼저 쓰고, 다 쓰면 만든다.
+ * 만드는 값은 합금 300 · 부품 600 · 첨단 100(v0.14까지 100 · 300 · 50: 2070에서 생산 한 달치도 안 되어 공짜에 가까웠다)
+ */
+export const PROBE_COST = { alloy: 300, parts: 600, chip: 100 };
+export function probeCost(s: SimState): { alloy: number; parts: number; chip: number } {
+  return (s.probes ?? 0) > 0 ? { alloy: 0, parts: 0, chip: 0 } : PROBE_COST;
+}
+/** 탐사선을 지금 보낼 수 있나(자재는 비용 + 절반의 예비) */
+export function probeAffordable(s: SimState): boolean {
+  const c = probeCost(s);
+  return s.stock.alloy >= c.alloy * 1.5 && s.stock.parts >= c.parts * 1.5 && s.stock.chip >= c.chip * 1.5;
+}
+
 export function startExplore(s: SimState, body: string, reason: string): boolean {
   const b = s.world.bodies[body];
   if (!b || s.explored[body] || s.missions.some((m) => m.body === body)) return false;
   const drones = b.type.startsWith('ast') ? 5 : b.parent ? 10 : 20;
   const free = s.drones - s.missions.reduce((a, m) => a + m.drones, 0) - s.sites.reduce((a, x) => a + x.crew.d, 0);
   if (free < drones + 10) return false;
-  // 탐사선: 부품 300 + 첨단 50(부품 분리 전에는 첨단 200)
-  const need = { alloy: 100, parts: 300, chip: 50 };
+  const need = probeCost(s);
   const dv = travelDv(s.world, s.world.home, body) + (b.giant ? 0 : b.dv[1]);
   const prop = (10 + 0.5 * drones) * k(dv, s.world.era.ve[1]);
-  if (s.stock.alloy < need.alloy + 50 || s.stock.parts < need.parts + 150 || s.stock.chip < need.chip + 25 || s.stock.prop < prop) return false;
+  if (!probeAffordable(s) || s.stock.prop < prop) return false;
+  if ((s.probes ?? 0) > 0) s.probes = (s.probes ?? 0) - 1;
   s.stock.alloy -= need.alloy;
   s.stock.parts -= need.parts;
   s.flow.parts.use += need.parts;

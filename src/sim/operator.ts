@@ -14,7 +14,7 @@ import { PRIO_NEEDS, catOfNeed, chipReserveOk, knob, needMul, prioBlocked, prioC
 import { ax01, comfortOf } from './social';
 import { siteCost, startBuild, startExplore, startNewBase, startRelocate, startSpace } from './sites';
 import { gravityBirthMult } from './data';
-import type { Base, Loc, SimState, TraceFactor } from './types';
+import type { Base, Loc, Pledge, Site, SimState, TraceFactor } from './types';
 import type { SimBody } from './world';
 
 type Need = ResId | 'energy' | 'housing' | 'childcare' | 'medical' | 'amenity' | 'drones' | 'androids' | 'observatory' | 'habitat' | 'wombs';
@@ -216,6 +216,62 @@ function candidateLocs(s: SimState): Loc2[] {
   return out;
 }
 
+// ---------------------------------------------------------------- 약속 공사(v0.14.1)
+
+/** 약속 공사의 규모: 그 시설 보유 용량의 5%(1~10) */
+function pledgeN(s: SimState, fac: string): number {
+  const have = s.bases.reduce((a, b) => a + (b.fac[fac]?.cap ?? 0), 0);
+  return Math.max(1, Math.min(10, Math.round(have * 0.05)));
+}
+
+/**
+ * 약속 공사를 놓는다(v0.14.1). 선택이 정한 시설은 필요(부족)와 상관없이 짓는다.
+ * 있는 거점 중 지을 수 있는 곳을 점수(필요가 있으면 운영자 점수, 없으면 사는 사람 수)로 고르고,
+ * 자리가 없으면 가장 나은 거점을 넓히기 시작한다(다음 달 다시 놓는다). dry면 놓을 수 있는지만 본다.
+ */
+export function placeForced(s: SimState, pl: Pledge, dry = false): { ok: boolean; site?: Site; why?: string } {
+  const facs = pl.fac ? [pl.fac] : (PRODUCERS[pl.need as Need] ?? []);
+  const bal = dry ? undefined : balance(s);
+  const centers = dry ? undefined : demandCenters(s);
+  const cands: { base: Base; fac: string; n: number; score: number }[] = [];
+  for (const fac of facs) {
+    const def = FAC[fac];
+    if (!def || def.manual) continue;
+    for (const base of s.bases) {
+      if (base.kind === 'swarm' && fac !== 'swarm') continue;
+      const l: Loc2 = { base, body: base.body, loc: base.loc, env: base.env };
+      if (!allowed(def, l, s)) continue;
+      let n = pl.n ?? pledgeN(s, fac);
+      let score = 1 + base.residents;
+      if (!dry && pl.need) {
+        const c = scoreCand(s, pl.need as Need, fac, l, 1, bal!, centers!);
+        if (!c) continue;
+        score = c.score;
+        // 전력은 시설마다 출력이 크게 달라 '사용량의 5%'만큼으로 정한다
+        if (pl.need === 'energy' && pl.n === undefined) n = Math.max(1, Math.min(10, Math.ceil((s.energy.use * 0.05) / Math.max(1, c.outPer))));
+      }
+      cands.push({ base, fac, n, score });
+    }
+  }
+  if (!cands.length) return { ok: false, why: '지을 수 있는 거점이 없다' };
+  cands.sort((a, b) => b.score - a.score);
+  const fit = cands.find((c) => spaceFree(s, c.base) >= FAC[c.fac].space * c.n - 1e-6);
+  if (dry) return fit || cands.some((c) => c.base.kind !== 'ship' && c.base.kind !== 'swarm' && c.base.space + FAC[c.fac].space * c.n <= c.base.maxSpace) ? { ok: true } : { ok: false, why: '자리가 없다' };
+  if (fit) {
+    const st = startBuild(s, fit.base, fit.fac, fit.n, `약속 공사: ${pl.label}`);
+    if (!st) return { ok: false, why: '착공 실패' };
+    st.pri = Math.max(st.pri ?? 1, 2.6);
+    st.pledge = pl.tag;
+    s.decisions.push({ m: s.m, what: `${fit.base.name}: ${facName(fit.fac)} +${fit.n} 착공(약속 공사)`, why: pl.label });
+    return { ok: true, site: st };
+  }
+  // 자리가 없다: 가장 나은 거점을 넓힌다(이미 넓히는 중이면 기다린다)
+  const grow = cands.find((c) => c.base.kind !== 'ship' && c.base.kind !== 'swarm' && c.base.space + FAC[c.fac].space * c.n <= c.base.maxSpace);
+  if (!grow) return { ok: false, why: '넓힐 수 있는 거점이 없다' };
+  if (!s.sites.some((x) => x.kind === 'space' && x.base === grow.base.id)) startSpace(s, grow.base, Math.max(300, FAC[grow.fac].space * grow.n * 1.2), `약속 공사 자리: ${pl.label}`);
+  return { ok: false, why: `${grow.base.name} 공간을 넓히는 중` };
+}
+
 // ---------------------------------------------------------------- 수요 중심과 수송 비용
 
 interface Place { key: string; body: string; loc: Loc; sys: string }
@@ -284,6 +340,8 @@ function demandCenters(s: SimState): Partial<Record<ResId, Place>> {
 /** 운영 비용 환산값: 상시 에너지 1 = 태양광 설비 약 0.2, 자원 1단위의 재료 가치 */
 /** 노는 기계가 이 비율 미만일 때만 드론·안드로이드를 더 만든다 */
 const OP_IDLE_BUILD = 0.05;
+/** 방침 없이 스스로 탐사하는 가치 문턱(v0.14.1: 0.3 → 0.8, 탐사는 주로 선택지의 몫) */
+const OP_AUTO_EXPLORE = 0.8;
 
 const RES_VALUE: Record<ResId, number> = { base: 0.05, vol: 0.05, rare: 0.5, fis: 1, n2: 0.1, alloy: 0.5, prop: 0.2, fuel: 2, ffuel: 5, goods: 0.005, parts: 0.06, chip: 0.2, food: 0.005 };
 
@@ -477,7 +535,7 @@ export function operate(s: SimState): void {
   if (crisis && s.op.crisisMonths === 1) event(s, 'alert', `위기: ${[s.op.energyCut > 0 ? `전력 부족 ${fmt(s.op.energyCut)}` : '', s.op.upkeepShort > 0 ? `유지보수 부족 ${s.op.upkeepShort}곳` : '', s.shortage.food > 0.02 ? `식량 부족 ${Math.round(s.shortage.food * 100)}%` : ''].filter(Boolean).join(', ')} — 긴급하지 않은 공사를 멈춘다`);
   // 위기가 6개월 넘게 이어지면 긴급하지 않은 공사를 취소하고 자재를 돌려받는다(80%)
   if (s.op.crisisMonths >= 6) {
-    const cancel = s.sites.filter((x) => (x.pri ?? 1) < 3 && x.phase === 'gather' && x.kind !== 'newbase' && !x.kit);
+    const cancel = s.sites.filter((x) => (x.pri ?? 1) < 3 && x.phase === 'gather' && x.kind !== 'newbase' && !x.kit && !x.pledge);
     for (const st of cancel) for (const r of Object.keys(st.got) as ResId[]) s.stock[r] += (st.got[r] ?? 0) * 0.8;
     if (cancel.length) {
       s.sites = s.sites.filter((x) => !cancel.includes(x));
@@ -933,17 +991,21 @@ export function operate(s: SimState): void {
       if (s.explored[b.id] || s.missions.some((m) => m.body === b.id)) continue;
       if (rareOnly && !rareBody(s, b.id)) continue;
       let v = 0;
+      let wantB = false;
       for (const k of ['base', 'vol', 'rare', 'fis', 'n2'] as const) {
         const g = { S: 1.5, A: 1.2, B: 1, C: 0.6, D: 0.3, E: 0.1, '-': 0 }[b.grades[k]];
         v += g * (wantRes.has(k) ? 1.5 : 0.4);
+        if (wantRes.has(k) && g >= 1) wantB = true;
       }
+      // 방침 없이 스스로 하는 탐사(v0.14.1)는 지금 모자란 자원이 B 등급 이상인 천체만. 나머지는 선택지(탐사 확대·지정 탐사)의 몫
+      if (!pe && !wantB) continue;
       if (b.giant) v += (b.grades.he3 === 'A' ? 1 : 0.4) * (s.tech.level >= 3 ? 1 : 0.3);
       if (['mask', 'ocean', 'pressure'].includes(b.type)) v += 1;
       const months = s.world.systems[b.system]?.monthsHub ?? 1;
       v /= 1 + months / 12;
       if (!best || v > best.v) best = { id: b.id, v };
     }
-    if (best && best.v > (pe ? 0.1 : 0.3) && startExplore(s, best.id, `탐사 가치 ${best.v.toFixed(2)}${pe ? ' [방침 우선권]' : ''}`)) {
+    if (best && best.v > (pe ? 0.1 : OP_AUTO_EXPLORE) && startExplore(s, best.id, `탐사 가치 ${best.v.toFixed(2)}${pe ? ' [방침 우선권]' : ''}`)) {
       s.op.lastExploreM = s.m;
       s.decisions.push({ m: s.m, what: `탐사 미션: ${s.world.bodies[best.id].name}`, why: `가치 ${best.v.toFixed(2)}(필요 자원: ${[...wantRes].join(', ') || '없음'})` });
     }
