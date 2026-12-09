@@ -73,6 +73,9 @@ export function siteCost(s: SimState, fac: string, base: { env: Base['env'] }, n
 export function startBuild(s: SimState, base: Base, fac: string, n: number, reason: string): Site | undefined {
   const def = FAC[fac];
   if (!def || n <= 0) return undefined;
+  // 꾸러미가 있으면 꾸러미 몫만 한 공사로 짓는다(v0.14). 섞으면 꾸러미 아닌 몫의 자재(합금 등)가
+  // 바닥났을 때 꾸러미까지 모으기 단계에 갇힌다(제련소 꾸러미가 합금을 기다리는 잠김)
+  if ((s.kits[fac] ?? 0) >= 1) n = Math.min(n, s.kits[fac]);
   if (spaceFree(s, base) < def.space * n - 1e-6) return undefined;
   const { need, boot } = siteCost(s, fac, base, n);
   if (boot.length) reason = `${reason} (자기 생산물 없음: ${boot.map((r) => RES_NAME[r]).join('·')} 몫을 대체 자재로, 기간 ×${BOOT_MONTHS})`;

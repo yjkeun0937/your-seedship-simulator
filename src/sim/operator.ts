@@ -627,7 +627,7 @@ export function operate(s: SimState): void {
     if (['fuel', 'ffuel', 'chip', 'parts', 'alloy'].includes(r) && sup < dem) urg = Math.max(urg, months < 24 ? 3 : months < 60 ? 2 : 1);
     // v0.14 처방 ②: 생존 시설(농장·거주)의 투입 자원과 소비재도 같은 규칙. 예전에는 '3개월분 미만'이 되어야 긴급이라
     // 초반 위기 모드(긴급 공사만 허용) 동안 질소 수집소를 못 지어 질소가 바닥나고 농장·거주가 멈췄다
-    if (['n2', 'vol', 'goods'].includes(r) && sup < dem) urg = Math.max(urg, months < 24 ? 3 : months < 60 ? 2 : 1);
+    if (['n2', 'vol', 'goods', 'base'].includes(r) && sup < dem) urg = Math.max(urg, months < 24 ? 3 : months < 60 ? 2 : 1);
     if ((r === 'chip' || r === 'parts' || r === 'alloy') && s.op.upkeepShort > 0) urg = 3;
     if (r === 'food' && s.shortage.food > 0.02) urg = 3;
     pushNeed(r, gap, urg, `수요 ${fmt(dem)}/월, 공급 ${fmt(sup)}/월, 비축 ${months.toFixed(1)}개월`);
@@ -729,7 +729,15 @@ export function operate(s: SimState): void {
     // 약속 가능한 자재 = 비축 + 3개월 생산 − 3개월 소비 − 이미 약속한 site 자재
     const free = (r: ResId) => s.stock[r] - outstanding[r] - 3 * Math.max(0, s.lastFlow[r].use - s.lastFlow[r].prod);
     const affordable = kit || (Object.entries(need) as [ResId, number][]).every(([r, v]) => v <= 0 || free(r) >= v);
-    const urgentOk = (Object.entries(need) as [ResId, number][]).every(([r, v]) => v <= 0 || s.stock[r] - outstanding[r] >= v * 0.5);
+    let urgentOk = (Object.entries(need) as [ResId, number][]).every(([r, v]) => v <= 0 || s.stock[r] - outstanding[r] >= v * 0.5);
+    // v0.14 처방 ③: 정전 중 발전소는 합금·부품이 없어도 기반 물자로 대신할 수 있으면 착공한다(site의 비상 대체 자재와 같은 환산:
+    // 합금 1 → 기반 2, 부품 1 → 기반 1 + 합금 0.5 → 기반 2). 예전에는 착공 판단에서 막혀 합금 0 → 발전 없음 → 제련소 정지의 교착이 났다
+    // 교착일 때만: 정전이 수요의 10%를 넘고, 지난달 합금 생산이 0이다(제련소가 전력이 없어 멈췄다)
+    if (!urgentOk && nd.need === 'energy' && s.op.energyCut > Math.max(1, s.energy.use) * 0.1 && s.lastFlow.alloy.prod <= 0) {
+      const sh = (r: ResId) => Math.max(0, need[r as keyof typeof need] - Math.max(0, s.stock[r] - outstanding[r]));
+      const baseNeed = need.base + 2 * sh('alloy') + 2 * sh('parts');
+      urgentOk = s.stock.base - outstanding.base >= baseNeed * 0.5 && sh('chip') <= 0;
+    }
     if (!affordable && !(nd.urgency >= 3 && urgentOk)) return 'stop';
     if (!kit && gathering >= maxGather && nd.urgency < 3) return 'stop';
     if (!best.l.base) {
