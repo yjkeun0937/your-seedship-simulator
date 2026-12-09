@@ -2,9 +2,10 @@
 // 기획: `claude/v0.12-기획.md` 3장, 통합 기획서 18-2(0~100 단위로 고침)
 
 import { BASES, FAC, RES_NAME, type ResId } from '../sim/data';
-import { chipPressure, spaceUsed, gestating, popSplit, researchBonus, researchNeed, thawingCount } from '../sim/model';
+import { chipPressure, spaceUsed, gestating, modValue, popSplit, researchBonus, researchNeed, thawingCount } from '../sim/model';
 import { activeMemories, axisBase, comfortOf, AXES, AXIS_NAME } from '../sim/social';
 import { maxPopNow } from '../sim/capacity';
+import { endingSummary } from '../sim/ending';
 import { metricName, selectEventItems } from '../sim/story/engine';
 import { POLICY } from '../sim/story/policies';
 import type { MonthSummary, SimState } from '../sim/types';
@@ -206,6 +207,11 @@ export function threadsOf(s: SimState): Thread[] {
     for (const x of nb.slice(0, 3)) out.push({ who: '집단', sinceM: x.startM, text: `세우는 중인 새 거점: ${s.world.bodies[x.body ?? '']?.name ?? x.body} ${BASES[x.baseKind ?? 'outpost']?.name ?? ''} (${adDate(s, x.startM)} 착수, ${x.phase === 'travel' ? '이동 중' : x.phase === 'gather' ? '자재 모으는 중' : '건설 중'})` });
     if (s.tech.leap) out.push({ who: '집단', sinceM: s.tech.leap.startM, text: `기술 도약 T${s.tech.leap.to} 진행 ${Math.round(s.tech.leap.progress * 100)}%` });
     if (s.earth.silentUntil > s.m) out.push({ who: '집단', sinceM: s.m, text: '지구와의 연락이 끊겨 있다' });
+    // v0.14: 비상 근무와 생존 열망
+    const ow = s.overwork;
+    if (ow && ow.level > 0) out.push({ who: '집단', sinceM: ow.ep?.startM ?? s.m, text: `비상 근무 ${ow.level}단계 중(하루 ${[6, 8, 10, 12][ow.level]}시간 근무, ${adDate(s, ow.ep?.startM ?? s.m)}부터) — 지친 사람들이 교대를 버티고 있다` });
+    const sv = s.modifiers.find((x) => x.id === 'md-survival');
+    if (sv) { const v = modValue(sv, s.m); if (v > 0.05) out.push({ who: '집단', sinceM: 0, text: `생존 열망(긴급 출발로 떠나온 사람들의 버팀, 나쁜 일의 영향 −${Math.round(v * 100)}%) — 해마다 조금씩 옅어진다` }); }
   }
   return out
     .sort((a, b) => b.sinceM - a.sinceM)
@@ -222,7 +228,7 @@ const ROUTINE = new Set(['complete', 'birth', 'birthFail', 'social', 'thaw', 'th
 const COLLAPSE = new Set(['complete', 'birth', 'birthFail']);
 const groupAt = (kind: string) => (COLLAPSE.has(kind) ? 2 : ROUTINE.has(kind) ? 3 : 6);
 /** 처음 있는 일이나 사회에 깊게 남는 일(사회 기억 이름) */
-const BIG_SOCIAL = /추모|깊은 슬픔|누구의 탓|첫 울음|우리 땅의 아이|이곳의 세대|저주받은 땅|재해에 강한|우리만이 아니다|새 시대|함께 넘긴 겨울|영웅의 선물|참 리더|무능한 지도부/;
+const BIG_SOCIAL = /추모|깊은 슬픔|누구의 탓|첫 울음|우리 땅의 아이|이곳의 세대|저주받은 땅|재해에 강한|우리만이 아니다|새 시대|함께 넘긴 겨울|영웅의 선물|참 리더|무능한 지도부|함께 버틴 교대|지친 사람들|약속된 휴식|끝나지 않던 교대/;
 
 /** ★ 큰 사건(v0.12.1): 중대·치명 재해, 깨어 있는 인구의 1% 이상(또는 30명 이상) 사망, 처음 있는 일 */
 export function isBig(kind: string, text: string, awake: number): boolean {
@@ -230,6 +236,9 @@ export function isBig(kind: string, text: string, awake: number): boolean {
   const d = text.match(/사망 ([\d,]+)명/);
   if (d && Number(d[1].replace(/,/g, '')) >= Math.max(30, awake * 0.01)) return true;
   if (['newbase', 'leap', 'leapEnd', 'discovery', 'ending', 'blackout'].includes(kind)) return true;
+  // v0.14: 도착 점검 보고서(카드), 지연 카드가 드러난 날, 비상 근무 3단계와 해제
+  if (kind === 'card') return true;
+  if (kind === 'labor' && /3단계 선포|해제/.test(text)) return true;
   return kind === 'social' && BIG_SOCIAL.test(text);
 }
 
@@ -290,10 +299,16 @@ export function buildPacket(s: SimState, from: number, series?: MonthSummary[]):
     events,
     evaluation,
     choice,
-    ending: s.ended ? { ...s.ended } : undefined,
+    ending: s.ended ? endingBlock(s, series) : undefined,
     brief: stateBrief(s, prev),
     threads: threadsOf(s),
   };
+}
+
+/** 결말 블록(v0.14): 결말 화면과 같은 태그·통계를 AI에 넘긴다(에필로그 재료) */
+function endingBlock(s: SimState, series?: MonthSummary[]): NonNullable<Packet['ending']> {
+  const e = endingSummary(s, series);
+  return { ...s.ended!, tags: e.tags, stats: e.stats.map((x) => `${x.label} ${x.value}`) };
 }
 
 export const policyName = (id: string) => POLICY[id]?.name ?? id;

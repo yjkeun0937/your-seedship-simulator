@@ -596,6 +596,7 @@ export const KIND_NAME: Record<string, string> = {
   complete: '완공', birth: '출생', birthFail: '인공자궁 출산 실패', podLoss: '동면 포드 손실', risk: '위험 사건', explore: '탐사', discovery: '발견', newbase: '새 거점',
   thaw: '해동', thawEnd: '해동 마침', shortage: '부족', blackout: '정전', policy: '운영', earth: '지구 소식', alert: '위기', milestone: '이정표', capture: '포획',
   leap: '기술 도약', leapEnd: '기술 도약 완료', relocate: '이전', choice: '선택', judge: '판정', social: '사회', ending: '결말',
+  card: '도착 점검', labor: '비상 근무',
 };
 const kindName = (k: string) => KIND_NAME[k] ?? k;
 const short = (t: string) => (t.length > 24 ? `${t.slice(0, 24)}…` : t);

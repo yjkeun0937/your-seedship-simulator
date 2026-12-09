@@ -1,11 +1,12 @@
-// 새 이야기 창(v0.12 최소): 출발 연도, 항성계, 출발 상황, 선택안 수, 구간 길이, AI 확인.
-// 출발 조건 화면(카드·여건 등급·꾸러미 조정)은 v0.14.
+// 새 이야기 창: 출발 연도, 항성계, 출발 상황, 출발 조건(v0.14: 운·개척선 항목 배수·여건 등급), 선택안 수, 구간 길이, AI 확인.
 
 import { freeCallsLeft, isReady, loadAi, modelNameOf, planOf, PROVIDERS, type AiConfig } from '../ai/config';
 import { loadSettings, saveSettings, segMonthsOf, SEGMENT_YEAR_STEPS, type Settings } from '../app/settings';
 import type { PlaySettings } from '../narrate/record';
 import type { SimOptions } from '../sim/sim';
-import { generateSystem } from '../sim/starsystem';
+import { generateSystem, keironSystem } from '../sim/starsystem';
+import { buildWorld } from '../sim/world';
+import { gradeOf, LUCK_LEVELS, MULT_KEYS, MULT_LABEL, MULT_STEPS, normMult, shipNumbers, type LuckLevel, type MultKey } from '../sim/start';
 import { openAiSettings } from './aiSettingsView';
 import { clear, h } from './dom';
 import { openModal } from './modal';
@@ -29,6 +30,8 @@ export function openNewGame(onStart: (g: NewGame, cfg: AiConfig) => void): void 
   let year: 2050 | 2070 | 2090 = 2070;
   let system: 'keiron' | number = 'keiron';
   let emergency: 0 | 1 | 3 | 5 = 0;
+  let luck: LuckLevel | '무작위' = '보통';
+  const mult: Partial<Record<MultKey, number>> = {};
   const m = openModal('새 이야기');
   const body = h('div', { class: 'new-game' });
   m.body.append(body);
@@ -42,6 +45,7 @@ export function openNewGame(onStart: (g: NewGame, cfg: AiConfig) => void): void 
       const r = h('input', { type: 'radio', name: 'ng-year', checked: y === year });
       r.addEventListener('change', () => {
         year = y;
+        draw();
       });
       yRow.append(h('label', { class: 'radio' }, r, label));
     }
@@ -75,8 +79,50 @@ export function openNewGame(onStart: (g: NewGame, cfg: AiConfig) => void): void 
     }
     eSel.addEventListener('change', () => {
       emergency = Number(eSel.value) as typeof emergency;
+      draw();
     });
     eRow.append(eSel);
+    if (emergency) eRow.append(h('span', { class: 'muted small' }, `생존 열망 ${emergency === 1 ? 'I' : emergency === 3 ? 'II' : 'III'}: 처음 수십 년 나쁜 일의 영향을 줄인다`));
+    // 출발 조건(v0.14): 운, 개척선 항목 배수, 출발 여건 등급
+    const luckRow = h('div', { class: 'field' }, h('span', { class: 'field-label' }, '도착의 운'));
+    const lSel = h('select', {});
+    for (const v of [...LUCK_LEVELS, '무작위'] as const) lSel.append(h('option', { value: v, selected: v === luck }, v));
+    lSel.addEventListener('change', () => {
+      luck = lSel.value as typeof luck;
+    });
+    luckRow.append(lSel, h('span', { class: 'muted small' }, '도착 점검 보고서의 행운·불행 카드. 카드 없음은 기준 판'));
+    const nm = normMult(mult);
+    const ship = shipNumbers(year, nm);
+    const shown: Record<MultKey, string> = {
+      dormant: `${ship.dormant}명`, embryos: `${Math.round(ship.embryos)}개`, wombs: `${ship.wombs}대`, kit: `×${nm.kit}`, drones: `${ship.drones}대`,
+      stock: `×${nm.stock}`, reactor: `${Math.round(ship.reactorE)}`, foodMonths: `${Math.round(ship.foodMonths)}개월`, hydro: `${ship.hydro}`,
+    };
+    const multBox = h('div', { class: 'mult-grid' });
+    for (const k of MULT_KEYS) {
+      const sel = h('select', {});
+      for (const v of MULT_STEPS) sel.append(h('option', { value: v, selected: v === nm[k] }, `×${v}`));
+      sel.addEventListener('change', () => {
+        mult[k] = Number(sel.value);
+        draw();
+      });
+      multBox.append(h('label', { class: 'mult-item' }, h('span', {}, MULT_LABEL[k]), sel, h('span', { class: 'muted small' }, shown[k])));
+    }
+    const reset = h('button', { class: 'btn small' }, '모두 ×1');
+    reset.addEventListener('click', () => {
+      for (const k of MULT_KEYS) delete mult[k];
+      draw();
+    });
+    const multRow = h('div', { class: 'field' }, h('span', { class: 'field-label' }, '개척선에 실은 것'), multBox, reset);
+    const spec = system === 'keiron' ? keironSystem() : generateSystem(system);
+    const grade = gradeOf(buildWorld(spec, year), year, nm, emergency || undefined);
+    const gradeBox = h('div', { class: 'grade-box' },
+      h('div', { class: `grade-name g${grade.index}` }, grade.name),
+      h('div', { class: 'muted small' }, grade.desc),
+      h('div', { class: 'grade-bars' }, ...grade.bars.map((b) => h('div', { class: 'grade-bar' },
+        h('span', { class: 'gb-label' }, b.label),
+        h('span', { class: 'gb-track' }, h('span', { class: 'gb-fill', style: `width:${Math.round(Math.max(0, Math.min(1, b.value)) * 100)}%` })),
+        h('span', { class: 'gb-val muted small' }, `${Math.round(b.value * 100)}`)))));
+    const gradeRow = h('div', { class: 'field' }, h('span', { class: 'field-label' }, '출발 여건'), gradeBox);
     // 선택안 수, 구간 길이
     const oRow = h('div', { class: 'field' }, h('span', { class: 'field-label' }, '선택안 수'));
     for (const [v, label] of [['2', '2개'], ['2-3', '2~3개']] as const) {
@@ -106,7 +152,8 @@ export function openNewGame(onStart: (g: NewGame, cfg: AiConfig) => void): void 
     const note = h('p', { class: 'muted' }, '400년 한 판은 약 200구간이고, 구간마다 AI를 한 번 부른다. 선택안별 미리 생성을 켜면 선택안 수만큼 더 부른다(설정).');
 
     const start = h('button', { class: 'btn primary big' }, '출발');
-    start.addEventListener('click', () => {
+    const quick = h('button', { class: 'btn big', title: 'AI를 부르지 않고 코드 문장으로 바로 진행한다(호출·비용 없음)' }, 'AI 없이 바로 보기');
+    const go = (noAi: boolean) => {
       saveSettings(st);
       const c = loadAi();
       const pre = st.pregenerate === 'on' || (st.pregenerate === 'plan' && planOf(c).pregenerateDefault);
@@ -117,15 +164,18 @@ export function openNewGame(onStart: (g: NewGame, cfg: AiConfig) => void): void 
           year,
           system,
           emergency: emergency || undefined,
+          start: { luck, mult: { ...mult } },
           story: { chooser: 'external', options: st.optionCount === '2' ? 2 : '2-3', segMonths: segMonthsOf(st) },
         },
-        settings: { autoDecide: st.autoDecide, holdSec: st.holdSec, holdInfinite: st.holdInfinite, pregenerate: pre },
-        title: `${sysName} · ${year}년 출발${emergency ? ` · 긴급(${emergency}년)` : ''}`,
+        settings: { autoDecide: st.autoDecide, holdSec: st.holdSec, holdInfinite: st.holdInfinite, pregenerate: pre && !noAi, ...(noAi ? { noAi: true } : {}) },
+        title: `${sysName} · ${year}년 출발${emergency ? ` · 긴급(${emergency}년)` : ''} · ${grade.name}`,
       };
       m.close();
       onStart(g, c);
-    });
-    body.append(yRow, sRow, eRow, oRow, segRow, aiRow, ...(warn ? [warn] : []), note, h('div', { class: 'row center' }, start));
+    };
+    start.addEventListener('click', () => go(false));
+    quick.addEventListener('click', () => go(true));
+    body.append(yRow, sRow, eRow, luckRow, multRow, gradeRow, oRow, segRow, aiRow, ...(warn ? [warn] : []), note, h('div', { class: 'row center' }, quick, start));
   };
   draw();
 }

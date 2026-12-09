@@ -87,7 +87,9 @@ export function userBlock(p: Packet, history: HistoryItem[], titles: string[] = 
   }
   if (p.ending) {
     L.push('');
-    L.push(`[결말] ${p.ending.kind}. 이 판의 기록이 여기서 끝난다. ending에 결말 문장을 쓴다.`);
+    L.push(`[결말] ${p.ending.kind}. 이 판의 기록이 여기서 끝난다. 마지막 장면은 끝나는 순간을 그리고, ending에는 도착부터 지금까지를 돌아보는 에필로그 3~5문장을 쓴다.`);
+    if (p.ending.tags?.length) L.push(`결말 태그: ${p.ending.tags.join(' · ')}`);
+    if (p.ending.stats?.length) L.push(`결말 통계: ${p.ending.stats.join(' · ')}`);
   }
   return L.join('\n');
 }
@@ -185,7 +187,7 @@ export function parseNarration(text: string, p: Packet, fallback: Narration): Pa
 
 export function codeNarration(p: Packet, attempts = 0, error?: string): Narration {
   const firstChoice = p.events.find((e) => e.kind === 'choice' && e.text.startsWith('선택:'));
-  const title = firstChoice ? firstChoice.text.replace(/^선택:\s*/, '').split(' — ')[0] : p.seg === 0 ? '도착' : `구간 ${p.seg}`;
+  const title = firstChoice ? firstChoice.text.replace(/^선택:\s*/, '').split(' — ')[0] : p.ending ? '기록의 끝' : p.seg === 0 ? '도착' : `구간 ${p.seg}`;
   const lines = p.events.filter((e) => e.kind !== 'choice').slice(0, 3).map((e) => e.text.replace(/\(.*$/, '').trim());
   return {
     seg: p.seg,
@@ -195,7 +197,7 @@ export function codeNarration(p: Packet, attempts = 0, error?: string): Narratio
     scenes: [],
     question: p.choice?.question,
     options: p.choice?.options.map((o) => ({ id: o.id, label: o.label, hint: o.hint })),
-    ending: p.ending ? `${p.ending.kind}: 기록이 여기서 끝난다.` : undefined,
+    ending: p.ending ? `${p.ending.kind}: 기록이 여기서 끝난다.${p.ending.tags?.length ? ` ${p.ending.tags.join(' · ')}.` : ''}` : undefined,
     attempts,
     error,
   };

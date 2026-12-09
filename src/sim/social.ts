@@ -542,10 +542,11 @@ export function societyStep(s: SimState): void {
     방침: societyAdd(s, 'morale'),
   };
   if (sd > 0) {
-    // 기억은 좋은 기억과 나쁜 기억을 나눠 나쁜 쪽만 줄인다. 나머지 음수 항은 통째로 줄인다
-    mt.기억 = memSum(s, 'morale', harmMul) + modAdd(s, 'morale');
-    for (const k of Object.keys(mt)) if (k !== '기억' && mt[k] < 0) mt[k] *= harmMul;
-    mt['생존 열망'] = 0;
+    // 기억은 좋은 기억과 나쁜 기억을 나눠 나쁜 쪽만 줄인다. 나머지 음수 항은 통째로 줄인다.
+    // 각 항은 그대로 보이고, 줄인 몫을 '생존 열망' 항 하나로 더한다(합은 같다, 호버에서 크기가 보이게)
+    let relief = memSum(s, 'morale', harmMul) - memSum(s, 'morale');
+    for (const k of Object.keys(mt)) if (k !== '기억' && mt[k] < 0) relief += -mt[k] * sd;
+    mt['생존 열망'] = relief;
   }
   const mT = clamp(Object.values(mt).reduce((a, b) => a + b, 0), 0, 100);
   so.morale += (mT - so.morale) * M.rate;

@@ -61,7 +61,8 @@ export interface Packet {
   /** 지난 방침 평가 한 줄 */
   evaluation?: string;
   choice?: PacketChoice;
-  ending?: { kind: string; m: number };
+  /** 결말(v0.14: 태그와 결말 통계를 함께 넘긴다) */
+  ending?: { kind: string; m: number; tags?: string[]; stats?: string[] };
   /** C 상태 요약 */
   brief: string;
   threads: Thread[];
