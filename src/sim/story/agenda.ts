@@ -118,7 +118,7 @@ export const AGENDAS: AgendaDef[] = [
   {
     // v0.14.1(기획자 결정): 비상 근무가 이어지는데 평시 의제('큰 걱정은 없다')가 나오던 문제
     id: 'labor', label: '인력 부족', question: '일손이 모자라 교대가 길어지고 있다. 어떻게 할까?', wait: 60,
-    options: ['dronefab!', 'automate', 'androidfab!', 'births-', 'ration', 'cleanup!'],
+    options: ['dronefab!', 'drones+', 'androidfab!', 'androids+', 'births-', 'ration', 'cleanup!'],
     pressure: (s) => {
       const lv = s.overwork?.level ?? 0;
       if (!lv) return { P: 0, U: 1, why: '평시 근무' };

@@ -16,7 +16,7 @@ describe('의제 인력 부족과 평시 질문', () => {
     expect(labor.pressure(s).P).toBe(0);
     s.overwork = { level: 2 } as never;
     expect(labor.pressure(s).P).toBeGreaterThan(0.35);
-    expect(labor.options).toEqual(expect.arrayContaining(['dronefab!', 'automate', 'androidfab!']));
+    expect(labor.options).toEqual(expect.arrayContaining(['dronefab!', 'drones+', 'androidfab!', 'androids+']));
     for (const id of labor.options) expect(POLICY[id]?.name).toBeTruthy();
   });
   it('비상 근무 중 평시 질문은 큰 걱정이 없다고 하지 않는다', () => {
@@ -38,11 +38,22 @@ describe('약속 공사', () => {
     const ev = s.events.filter((e) => e.text.startsWith('약속 공사 착공'));
     expect(ev.length).toBeGreaterThan(3);
   }, 60_000);
-  it('연구 투자: 연구소가 평소 목표의 1.5배(최소 2기) 아래면 연구소 1기를 약속한다', () => {
+  it('연구 투자: 운영자 목표와 상관없이 연구소 1기를 약속한다(v0.14.2)', () => {
     const s = initState({ seed: 1, year: 2050, system: 'keiron' });
     for (let i = 0; i < 24; i++) stepMonth(s);
     const spec = POLICY.research.pledge!(s);
     expect(spec?.fac).toBe('lab');
+  });
+  it('의제 인력 부족: 드론 우선과 안드로이드 우선이 따로 있고, 안드로이드 우선은 T2 이상', () => {
+    const s = initState({ seed: 1, year: 2050, system: 'keiron' });
+    s.overwork = { level: 2 } as never;
+    expect(POLICY['drones+'].feasible(s)).toBeTruthy();
+    expect(POLICY['androids+'].feasible(s)).toBe(false);
+    expect(POLICY['drones+'].pledge!(s)?.fac).toBe('dronefab');
+    const t = initState({ seed: 1, year: 2070, system: 'keiron' });
+    t.overwork = { level: 1 } as never;
+    expect(POLICY['androids+'].feasible(t)).toBeTruthy();
+    expect(POLICY['androids+'].pledge!(t)?.fac).toBe('androidfab');
   });
   it('실행형 드론 공장 건설은 바로 착공하거나 대기열에 넣는다', () => {
     const s = initState({ seed: 1, year: 2050, system: 'keiron' });

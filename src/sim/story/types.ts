@@ -4,7 +4,7 @@ import type { ResId } from '../data';
 import type { Trace } from '../types';
 
 /** 우선권 범주(5-4). 건설 범주는 운영자 필요(Need) 묶음, 탐사·새 거점은 따로 */
-export type PrioCat = 'food' | 'parts' | 'energy' | 'life' | 'leisure' | 'safety' | 'explore' | 'newbase' | 'automate';
+export type PrioCat = 'food' | 'parts' | 'energy' | 'life' | 'leisure' | 'safety' | 'explore' | 'newbase' | 'drones' | 'androids';
 
 /** 운영자 손잡이(연속 보정) */
 export type OpKnob = 'caution' | 'wombTarget' | 'researchShare' | 'labChipMonths' | 'margin' | 'holdDrones' | 'holdNewBase' | 'comfort';

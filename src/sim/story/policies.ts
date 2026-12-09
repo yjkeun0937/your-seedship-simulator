@@ -1,7 +1,7 @@
 // 선택안 목록(4-4, 5-8, 6장): 방침형 12개 + 실행형 4개. 효과의 숫자는 모두 여기 있다(AI는 고르기만, v0.12).
 
 import { comfortOf } from '../social';
-import { FAC, RESEARCH } from '../data';
+import { RESEARCH } from '../data';
 import { capOf, chipPressure, popSplit, researchNeed } from '../model';
 import { balance, placeForced } from '../operator';
 import { leapMul, leapPlan, startLeap } from '../people';
@@ -122,7 +122,6 @@ function lifePledge(s: SimState): { need: string } {
   return { need: r[0].need };
 }
 
-const labCap = (s: SimState) => s.bases.reduce((a, b) => a + (b.fac.lab?.cap ?? 0), 0) + s.sites.filter((x) => x.fac === 'lab').reduce((a, x) => a + x.cap, 0);
 const fabCap = (s: SimState, fac: string) => s.bases.reduce((a, b) => a + (b.fac[fac]?.cap ?? 0), 0) + s.sites.filter((x) => x.fac === fac).reduce((a, x) => a + x.cap, 0);
 
 // ---------------------------------------------------------------- 목록
@@ -204,22 +203,30 @@ export const POLICIES: PolicyDef[] = [
     feasible: (s) => (popSplit(s).children > 0 ? {} : false),
   },
   {
-    // v0.14.1: 의제 '인력 부족'. 사람 대신 일할 기계를 앞세운다
-    id: 'automate', name: '드론·자동화 우선', kind: 'directive', hint: '드론·안드로이드 공장과 기계 증산을 앞세워 사람의 교대를 줄인다',
-    affinity: { ai: 2, expand: 1 }, effects: [{ ch: 'prio', cat: 'automate' }],
-    goal: { metric: 'overwork', better: 'down' }, trace: { ai: 0.03 },
+    // v0.14.1: 의제 '인력 부족'. v0.14.2(기획자 요청): 드론과 안드로이드를 나눴다
+    id: 'drones+', name: '드론 우선', kind: 'directive', hint: '드론 공장과 드론 증산, 드론을 감독할 AI 용량을 앞세워 1차 일을 기계에 맡긴다',
+    affinity: { ai: 1, expand: 1 }, effects: [{ ch: 'prio', cat: 'drones' }],
+    goal: { metric: 'overwork', better: 'down' }, trace: { ai: 0.02 },
     feasible: (s) => ((s.overwork?.level ?? 0) > 0 ? {} : false),
-    // 약속 공사: 드론 공장 → (T2 이상) 안드로이드 공장 → 연산 센터(AI 용량: 2차 일과 드론 감독, 2 + 성인 200명당 1기까지). 이미 있는 공장을 또 짓지 않는다
-    pledge: (s) => (fabCap(s, 'dronefab') < 1 ? { fac: 'dronefab', n: 1 } : s.tech.level >= 2 && fabCap(s, 'androidfab') < 1 ? { fac: 'androidfab', n: 1 } : fabCap(s, 'compute') < 2 + Math.floor(popSplit(s).adults / 200) ? { fac: 'compute', n: 1 } : undefined),
+    // 약속 공사: 드론 공장(없으면) → 연산 센터(AI 용량: 드론 감독과 2차 일, 2 + 성인 200명당 1기까지)
+    pledge: (s) => (fabCap(s, 'dronefab') < 1 ? { fac: 'dronefab', n: 1 } : fabCap(s, 'compute') < 2 + Math.floor(popSplit(s).adults / 200) ? { fac: 'compute', n: 1 } : undefined),
+  },
+  {
+    id: 'androids+', name: '안드로이드 우선', kind: 'directive', hint: '안드로이드 공장과 증산을 앞세워 2·3차 일(공정·돌봄·연구)을 기계에 맡긴다(T2 이상)',
+    affinity: { ai: 2 }, effects: [{ ch: 'prio', cat: 'androids' }],
+    goal: { metric: 'overwork', better: 'down' }, trace: { ai: 0.03 },
+    feasible: (s) => ((s.overwork?.level ?? 0) > 0 && s.tech.level >= 2 ? {} : false),
+    // 약속 공사: 안드로이드 공장 1(1 + 성인 300명당 1기까지)
+    pledge: (s) => (fabCap(s, 'androidfab') < 1 + Math.floor(popSplit(s).adults / 300) ? { fac: 'androidfab', n: 1 } : undefined),
   },
   {
     id: 'research', name: '연구 투자', kind: 'directive', hint: '연구 인원을 늘리고 연구소를 서둘러 짓는다',
     affinity: { expand: 1, ai: 1 }, effects: [{ ch: 'knob', knob: 'researchShare', k: 0.5 }, { ch: 'knob', knob: 'labChipMonths', k: -3, flat: true }],
     goal: { metric: 'researchRate', better: 'up' },
     feasible: (s) => (popSplit(s).adults > 50 ? {} : false),
-    // 약속 공사: 연구소 1. 다만 연구소가 평소 목표(성인 × 4% ÷ 6)의 1.5배(최소 2기)를 넘으면 짓지 않는다.
-    // 없으면 자동 추천이 연구 투자를 거듭 고르는 2050 판에서 100년에 연구소 20기·도약 48년(목표 70~120년)이 되었다
-    pledge: (s) => (labCap(s) >= Math.max(2, (popSplit(s).adults * RESEARCH.staffShare.below * 1.5) / FAC.lab.labor) ? undefined : { fac: 'lab', n: 1 }),
+    // 약속 공사: 연구소 1. 운영자의 연구소 목표(성인 × 4% ÷ 6)는 그대로 두고, 고른 방침은 그 상한을 넘어 늘 짓는다(v0.14.2, 기획자 결정).
+    // 기술 도약이 전반적으로 크게 앞당겨지면 도약 연구 기준을 고친다
+    pledge: () => ({ fac: 'lab', n: 1 }),
   },
   {
     id: 'safety', name: '안전 강화', kind: 'directive', hint: '관측·의료를 앞세우고 점검을 늘린다. 새 거점은 미룬다',
