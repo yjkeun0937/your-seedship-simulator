@@ -71,3 +71,59 @@ export function transportFlows(s: SimState): RouteFlow[] {
   }
   return [...routes.values()].sort((a, b) => b.t - a.t);
 }
+
+/**
+ * 수송 화살표 유지(v0.14.3 → v0.14.4).
+ * 엔진의 수송은 달마다 켜졌다 꺼지는 경로·자원이 많아(자재 조달·비축 출입) 화살표가 깜빡였다.
+ * v0.14.3은 경로 단위로만 유지해, 같은 경로에서 자원 묶음(기본·파생·식량)이 달마다 바뀌면 여전히 깜빡였다.
+ * 지금은 '경로 × 자원'마다 기억한다:
+ * - 그 달 질량이 HOLD_MIN_T(t/월) 이상일 때만 '보였다'로 새로 기록한다(문턱 근처의 오락가락을 막는다)
+ * - 마지막으로 보인 달부터 HOLD개월 동안 마지막 양으로 계속 그린다
+ * - 반대 방향 같은 자원이 REV개월 이어지면 방향이 바뀐 것으로 보고 버린다
+ * - 커서가 뒤로 가거나 한 번에 24개월 넘게 건너뛰면 기억을 비운다
+ */
+export class FlowHold {
+  static HOLD = 3;
+  static REV = 2;
+  static HOLD_MIN_T = 0.05;
+  private held = new Map<string, { m: number; amt: number; from: string; to: string; r: ResId }>();
+  private run = new Map<string, { m: number; n: number }>();
+  private lastM = -1;
+
+  step(s: SimState): RouteFlow[] {
+    if (s.m < this.lastM || s.m - this.lastM > 24) {
+      this.held.clear();
+      this.run.clear();
+    }
+    const newMonth = s.m !== this.lastM;
+    this.lastM = s.m;
+    for (const f of transportFlows(s)) {
+      for (const [r, amt] of Object.entries(f.res) as [ResId, number][]) {
+        if (amt * RES_MASS[r] < FlowHold.HOLD_MIN_T) continue;
+        const k = `${f.from}>${f.to}|${r}`;
+        this.held.set(k, { m: s.m, amt, from: f.from, to: f.to, r });
+        if (newMonth) {
+          const q = this.run.get(k);
+          this.run.set(k, { m: s.m, n: q && q.m === s.m - 1 ? q.n + 1 : 1 });
+        }
+      }
+    }
+    const ids = new Set(s.bases.map((b) => b.id));
+    const out = new Map<string, RouteFlow>();
+    for (const [k, h] of this.held) {
+      const rev = this.run.get(`${h.to}>${h.from}|${h.r}`);
+      const flipped = h.m < s.m && !!rev && rev.m === s.m && rev.n >= FlowHold.REV;
+      if (s.m - h.m > FlowHold.HOLD || flipped || !ids.has(h.from) || !ids.has(h.to)) {
+        this.held.delete(k);
+        continue;
+      }
+      const rk = `${h.from}>${h.to}`;
+      let f = out.get(rk);
+      if (!f) out.set(rk, (f = { from: h.from, to: h.to, res: {}, t: 0, prop: 0, cross: false }));
+      f.res[h.r] = h.amt;
+      f.t += h.amt * RES_MASS[h.r];
+    }
+    for (const k of [...this.run.keys()]) if (this.run.get(k)!.m < s.m - 1) this.run.delete(k);
+    return [...out.values()].sort((a, b) => b.t - a.t);
+  }
+}

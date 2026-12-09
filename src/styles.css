@@ -331,6 +331,8 @@ h3 {
   gap: 5px;
   cursor: pointer;
 }
+.field.top { align-items: flex-start; }
+.radio-col { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
 .radio.disabled {
   opacity: 0.5;
   cursor: not-allowed;
@@ -581,7 +583,10 @@ select {
 .p-stats.trend .p-stat.fixed.has-trend { width: calc(var(--w) + 44px); }
 .p-stat .v-row { display: flex; align-items: center; min-width: 0; }
 .p-stat .v-row .v { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.p-stat .cell-spark { flex: 0 0 auto; margin-left: auto; }
+.p-stat .cell-spark { flex: 0 0 auto; margin-right: 5px; }
+.p-stat .cell-spark .spark { margin-left: 0; }
+.p-stat.labor[data-state="warn"] small:first-child { color: var(--c-warn); }
+.p-stat.labor[data-state="bad"] small:first-child { color: var(--bad); }
 .p-stat .cell-spark:empty { display: none; }
 .p-stat small { overflow: hidden; text-overflow: ellipsis; }
 .p-stat.soc1 { padding: 1px 4px; text-align: center; align-items: center; }

@@ -205,9 +205,11 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
   const cell = (label: string, w: number, tip?: () => string, cls = '', trend?: (rs: MonthSummary[]) => number[]) => {
     const val = h('span', { class: 'v' });
     const spark = h('span', { class: 'cell-spark' });
-    const el = h('span', { class: `p-stat fixed ${cls}${trend ? ' has-trend' : ''}`, style: `--w:${w}em` }, h('small', {}, label), h('span', { class: 'v-row' }, val, spark));
+    const lab = h('small', {}, label);
+    // v0.14.4(기획자 요청): 추이 그래프를 값 앞에 둔다
+    const el = h('span', { class: `p-stat fixed ${cls}${trend ? ' has-trend' : ''}`, style: `--w:${w}em` }, lab, h('span', { class: 'v-row' }, spark, val));
     if (tip) attachTip(el, () => (trend ? withTrend(tip(), trend(recent(rec.series, cursor, TREND_TIP_N))) : tip()));
-    return { el, val, spark, trend };
+    return { el, val, spark, trend, lab };
   };
   /** 말풍선 제목(첫 </b>) 아래에 추이 그래프(폭은 상자에 맞추고 높이는 두 줄 정도) */
   const withTrend = (html: string, vals: number[]) => {
@@ -224,14 +226,14 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
     return rs.map((x) => ix.reduce((a, i) => a + x.stock[i], 0));
   };
   const cDate = cell('날짜', 7.4, () => `<b>${esc(dateLabel(V(), cursor))}</b><br>${view.exact ? '' : '<span class="warn">이 달의 상세 상태를 다시 만들 수 없어 장 끝 상태를 보인다</span>'}`, 'date');
-  const cPop = cell('인구', 7.6, () => popDetail(V(), rec.series), '', awakeOf);
+  const cPop = cell('인구', 14.2, () => popDetail(V(), rec.series), '', awakeOf);
   const cBasic = cell('기본 자원', 7.2, () => resDetail(V(), 'basic', rec.series), '', (rs) => sumOfIds(rs, BASIC));
   const cDerived = cell('파생 자원', 7.2, () => resDetail(V(), 'derived', rec.series), '', (rs) => sumOfIds(rs, DERIVED));
   const cFood = cell('식량', 8.2, () => foodDetail(V()), '', (rs) => sumOfIds(rs, ['food']));
   const cEnergy = cell('에너지', 7.6, () => energyDetail(V()), '', (rs) => rs.map((x) => x.energy[0]));
-  const cLabor = cell('관리력', 8.4, () => laborDetail(V()), '', (rs) => rs.map((x) => 100 * (1 - x.labor[4])));
+  const cLabor = cell('관리력', 10, () => laborDetail(V()), 'labor', (rs) => rs.map((x) => 100 * (1 - x.labor[4])));
   const cTech = cell('기술', 9.6, () => techDetail(V(), rec.series));
-  const cTrans = cell('추진제', 5, () => transportDetail(V()));
+  const cTrans = cell('추진제', 6, () => transportDetail(V()));
   // 사회(v0.14.3): 지표마다 칸을 나눴다(어느 숫자가 어느 지표인지 바로 보이게)
   const SOC_NAME: Record<SocKey, string> = { morale: '사기', cohesion: '결속', legitimacy: '정당성', polarization: '양극화' };
   const socCells = (['morale', 'cohesion', 'legitimacy', 'polarization'] as SocKey[]).map((k) => cell(SOC_NAME[k], 3.6, () => socialDetail(V(), k), 'soc1'));
@@ -306,7 +308,8 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
     stats1.classList.toggle('trend', v);
     drawTop();
   });
-  const ctl = h('div', { class: 'p-ctl' }, ppBtn, trendBtn, ...speedBtns, skipBtn, h('span', { class: 'sep' }), arrowsBtn, orbitBtn, resetBtn, panelBtn, fsBtn);
+  // v0.14.4(기획자 요청): 추이 단추를 재생 단추 앞으로
+  const ctl = h('div', { class: 'p-ctl' }, trendBtn, ppBtn, ...speedBtns, skipBtn, h('span', { class: 'sep' }), arrowsBtn, orbitBtn, resetBtn, panelBtn, fsBtn);
   top.append(h('div', { class: 'p-menu-wrap' }, menuBtn, menu), stats1, ctl);
 
   function toggleFullscreen(): void {
@@ -319,7 +322,9 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
     cDate.val.textContent = adDate(v, cursor);
     cDate.el.title = sinceArrival(cursor);
     const sp = popSplit(v);
-    cPop.val.innerHTML = `${num(sp.awake)}${v.people.dormant ? ` <small>동면 ${num(v.people.dormant)}</small>` : ''}`;
+    // v0.14.4(기획자 요청): 사람 + 드론·안드로이드. 동면은 이름 줄로
+    cPop.lab.textContent = v.people.dormant ? `인구 · 동면 ${num(v.people.dormant)}` : '인구';
+    cPop.val.innerHTML = `${num(sp.awake)} <small>드론 ${num(v.drones)} · 안드로이드 ${num(v.androids)}</small>`;
     const rs = recent(rec.series, cursor, 13);
     for (const [c, ids] of [[cBasic, BASIC], [cDerived, DERIVED]] as const) {
       const arr = sumOfIds(rs, ids);
@@ -335,7 +340,11 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
     cEnergy.val.textContent = `${num(v.energy.prod)}/${num(v.energy.use)}`;
     cEnergy.el.dataset.state = v.op.energyCut > 0 ? 'bad' : '';
     const owLv = v.overwork?.level ?? 0;
-    cLabor.val.textContent = `여유 ${Math.round(laborInfo(v).free * 100)}%${owLv ? ` · 비상 ${owLv}단계` : ''}`;
+    // v0.14.4(기획자 요청): 총량/사용량 ±% (+ 여유, − 부족). 비상 단계는 이름 줄에
+    const li = laborInfo(v);
+    const mg = Math.round(li.margin * 100);
+    cLabor.lab.textContent = owLv ? `관리력 · 비상 ${owLv}단계` : '관리력';
+    cLabor.val.innerHTML = `${num(li.total)}/${num(li.used)} <small class="${mg < 0 ? 'down' : 'up'}">${mg < 0 ? '−' : '+'}${Math.abs(mg)}%</small>`;
     cLabor.el.dataset.state = owLv >= 2 ? 'bad' : owLv ? 'warn' : '';
     const need = researchNeed(v);
     cTech.val.textContent = `T${v.tech.level}${v.tech.leap ? ` 도약 ${Math.round(v.tech.leap.progress * 100)}%` : ''} · ${num(v.research)}${Number.isFinite(need) ? `/${num(need)}` : ''}`;
