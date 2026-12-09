@@ -16,7 +16,7 @@ import { peopleStep, societyStep, techStep } from './people';
 import { earthStep, risksStep } from './risks';
 import { missionsStep, sitesStep } from './sites';
 import type { MonthSummary, SimState } from './types';
-import { commitChoice, pendingChoice, storyBegin, storyEnd } from './story/engine';
+import { commitChoice, pendingChoice, pledgeStep, storyBegin, storyEnd } from './story/engine';
 
 /**
  * 한 달을 계산한다. 이야기 엔진의 선택자가 'external'이면 구간 경계 달의 앞부분에서 멈추고 'choice'를 돌려준다
@@ -42,6 +42,8 @@ export function stepMonth(s: SimState): 'choice' | void {
   if (s.story) storyEnd(s);
   resetResearchMonth(s);
   operate(s);
+  // 약속 공사(v0.14.1): 선택이 확정한 공사를 놓는다
+  if (s.story || s.op.pledges?.length) pledgeStep(s);
   const before = { ...s.stock } as Record<ResId, number>;
   // 이번 달 흐름은 새로 센다(지난달 값은 자동 운영자가 이미 썼다)
   s.flow = Object.fromEntries(RES_IDS.map((k) => [k, { prod: 0, use: 0 }])) as SimState['flow'];

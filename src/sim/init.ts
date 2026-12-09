@@ -131,6 +131,7 @@ export function initState(opt: SimOptions): SimState {
     op: { surplusMonths: {}, lastExploreM: -99, thawPlan: 0, wantDrones: 0, wantAndroids: 0, transportPenalty: 0, droneIdle: 0, energyCut: 0, upkeepShort: 0, crisisMonths: 0, crisis: false, blocked: {} },
     kits,
     kitBases,
+    probes: era.probes,
     earth: { silentUntil: -1, frontier: 0, universal: 1 },
     story: opt.story ? initStory(opt.story) : undefined,
   };

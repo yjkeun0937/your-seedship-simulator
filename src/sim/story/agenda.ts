@@ -92,7 +92,9 @@ export const AGENDAS: AgendaDef[] = [
     pressure: (s) => {
       const left = Object.values(s.world.bodies).filter((b) => !s.explored[b.id]).length;
       const disc = s.events.some((e) => e.kind === 'discovery' && e.m > s.m - 24);
-      return { P: clamp(left / 10) * 0.5 + (disc ? 0.3 : 0), U: 1, why: `미탐사 천체 ${left}곳${disc ? ', 최근 발견' : ''}` };
+      // v0.14.1: 도착 후 3년은 묻지 않고(먼저 자리를 잡는다), 압력 상한 0.3(초반 의제를 탐사가 차지하던 문제)
+      if (s.m < 36) return { P: 0, U: 1, why: `미탐사 천체 ${left}곳(도착 후 3년은 정착 먼저)` };
+      return { P: Math.min(0.3, clamp(left / 10) * 0.3 + (disc ? 0.15 : 0)), U: 1, why: `미탐사 천체 ${left}곳${disc ? ', 최근 발견' : ''}` };
     },
   },
   {
@@ -114,10 +116,28 @@ export const AGENDAS: AgendaDef[] = [
     },
   },
   {
+    // v0.14.1(기획자 결정): 비상 근무가 이어지는데 평시 의제('큰 걱정은 없다')가 나오던 문제
+    id: 'labor', label: '인력 부족', question: '일손이 모자라 교대가 길어지고 있다. 어떻게 할까?', wait: 60,
+    options: ['dronefab!', 'drones+', 'androidfab!', 'androids+', 'births-', 'ration', 'cleanup!'],
+    pressure: (s) => {
+      const lv = s.overwork?.level ?? 0;
+      if (!lv) return { P: 0, U: 1, why: '평시 근무' };
+      const since = s.m - (s.overwork?.ep?.startM ?? s.m);
+      // 2050은 비상 근무가 거의 늘 켜져 있어(판의 70~96%) 압력을 낮게 두고 60개월에 한 번꼴로 묻는다
+      return { P: clamp(0.2 * lv + Math.min(0.2, since / 120)), U: lv >= 3 ? 1.5 : 1, why: `비상 근무 ${lv}단계(하루 ${[6, 8, 10, 12][lv]}시간), ${Math.floor(since / 12)}년째` };
+    },
+  },
+  {
     id: 'earth', label: '지구 침묵', question: '지구와의 연락이 끊겼다.', wait: 120, options: ['life', 'consensus'],
     pressure: (s) => ({ P: s.earth.silentUntil > s.m ? 0.6 : 0, U: 1, why: '지구 링크 두절' }),
   },
 ];
+
+/** 평시 의제의 질문(v0.14.1): 비상 근무 중이면 '큰 걱정은 없다'라고 하지 않는다 */
+export function peaceQuestion(s: SimState): string {
+  const lv = s.overwork?.level ?? 0;
+  return lv ? `급한 불은 없지만 교대가 길다(비상 근무 ${lv}단계). 앞으로 무엇에 힘을 쓸까?` : PEACE.question;
+}
 
 export const PEACE: AgendaDef = {
   id: 'peace', label: '평시: 발전 방향', question: '큰 걱정은 없다. 앞으로 무엇에 힘을 쓸까?', wait: 0, options: ['explore', 'research', 'life', 'leisure', 'newbase', 'births+', 'energy'],

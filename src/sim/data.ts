@@ -269,6 +269,8 @@ export interface Era {
   androids: number;
   kit: Record<string, number>;
   kitBases: BaseKind[];
+  /** 개척선에 싣고 온 탐사선(v0.14.1) */
+  probes: number;
   stock: Res;
   goodsMonths: number;
   foodMonths: number;
@@ -278,20 +280,20 @@ export const ERAS: Record<EraYear, Era> = {
   2050: {
     year: 2050, e: 1.0, level: 1, ve: [4.4, 20], droneSpan: 5, ai: 20, thawLimit: 30, birthBase: 0.95, shipSpinG: 0, link: 1, lifeExp: 85,
     dormant: 150, embryos: 5000, dormantSurvival: 0.9, shipSpace: 1500, reactorE: 1000, reactorFuel: 'fuel', shipHousing: 2, shipHydro: 8, wombs: 4,
-    drones: 60, androids: 0, kit: { greenhouse: 6, housing: 4, mine: 2, icemine: 1, solar: 4, smelter: 1, goodsplant: 1, partsfab: 1, chipfab: 1, raremine: 1, lab: 1 }, kitBases: ['outpost'],
+    drones: 60, androids: 0, kit: { greenhouse: 6, housing: 4, mine: 2, icemine: 1, solar: 4, smelter: 1, goodsplant: 1, partsfab: 1, chipfab: 1, raremine: 1, lab: 1 }, kitBases: ['outpost'], probes: 2,
     stock: { alloy: 200, parts: 3000, chip: 600, prop: 100, fuel: 400, rare: 100 }, goodsMonths: 12, foodMonths: 12,
   },
   2070: {
     year: 2070, e: 1.2, level: 2, ve: [9, 30], droneSpan: 20, ai: 100, thawLimit: 30, birthBase: 0.99, shipSpinG: 0, link: 2, lifeExp: 95,
     dormant: 500, embryos: 20000, dormantSurvival: 0.98, shipSpace: 5000, reactorE: 5000, reactorFuel: 'fuel', shipHousing: 6, shipHydro: 26, wombs: 40,
-    drones: 240, androids: 10, kit: { greenhouse: 20, housing: 10, mine: 4, icemine: 1, solar: 10, smelter: 1, partsfab: 1 }, kitBases: ['settlement'],
+    drones: 240, androids: 10, kit: { greenhouse: 20, housing: 10, mine: 4, icemine: 1, solar: 10, smelter: 1, partsfab: 1 }, kitBases: ['settlement'], probes: 3,
     stock: { alloy: 300, parts: 18000, chip: 3600, prop: 500, fuel: 2000, rare: 400 }, goodsMonths: 24, foodMonths: 18,
   },
   2090: {
     year: 2090, e: 1.5, level: 3, ve: [9, 60], droneSpan: 50, ai: 1000, thawLimit: 100, birthBase: 0.995, shipSpinG: 0.5, link: 3, lifeExp: 115,
     dormant: 1500, embryos: 100000, dormantSurvival: 0.995, shipSpace: 20000, reactorE: 50000, reactorFuel: 'ffuel', shipHousing: 20, shipHydro: 90, wombs: 200,
     drones: 2000, androids: 100,
-    kit: { greenhouse: 60, housing: 40, mine: 12, icemine: 4, raremine: 2, solar: 20, smelter: 4, partsfab: 3, chipfab: 1, dronefab: 1 }, kitBases: ['settlement', 'settlement', 'station'],
+    kit: { greenhouse: 60, housing: 40, mine: 12, icemine: 4, raremine: 2, solar: 20, smelter: 4, partsfab: 3, chipfab: 1, dronefab: 1 }, kitBases: ['settlement', 'settlement', 'station'], probes: 3,
     stock: { alloy: 3000, parts: 120000, chip: 24000, prop: 5000, ffuel: 400, rare: 4000 }, goodsMonths: 36, foodMonths: 24,
   },
 };

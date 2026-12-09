@@ -4,7 +4,7 @@ import type { ResId } from '../data';
 import type { Trace } from '../types';
 
 /** 우선권 범주(5-4). 건설 범주는 운영자 필요(Need) 묶음, 탐사·새 거점은 따로 */
-export type PrioCat = 'food' | 'parts' | 'energy' | 'life' | 'leisure' | 'safety' | 'explore' | 'newbase';
+export type PrioCat = 'food' | 'parts' | 'energy' | 'life' | 'leisure' | 'safety' | 'explore' | 'newbase' | 'drones' | 'androids';
 
 /** 운영자 손잡이(연속 보정) */
 export type OpKnob = 'caution' | 'wombTarget' | 'researchShare' | 'labChipMonths' | 'margin' | 'holdDrones' | 'holdNewBase' | 'comfort';
@@ -41,6 +41,8 @@ export interface Directive {
   goal: { metric: string; start: number; better: 'up' | 'down'; trend?: number };
   weight: Weight;
   trace: Trace;
+  /** 약속 공사(v0.14.1): 방침이 시행되면 관련 시설 공사 하나를 확정해 착공한다 */
+  pledge?: { fac?: string; n?: number; site?: string; placedM?: number; blocked?: string; done?: boolean };
 }
 
 export type Weight = '사소' | '중요' | '중대' | '비가역';

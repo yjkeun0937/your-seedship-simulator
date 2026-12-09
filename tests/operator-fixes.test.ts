@@ -34,9 +34,10 @@ describe('v0.11 운영자 약점 수정(이야기 엔진 앞)', () => {
     expect(s.sites.some((x) => x.id === 'stuck')).toBe(false);
     expect(s.decisions.some((d) => d.what.startsWith('멈춘 공사'))).toBe(true);
   });
-  it('노는 드론: 2050 판 100년 평균으로 노는 드론이 30% 아래다(수정 전 약 90%)', () => {
+  // v0.14.1: 운영자의 자동 탐사를 줄여(탐사는 주로 선택지 몫) 탐사에 묶이던 드론이 놀게 되어 30% → 35%(시드 1: 31.8%)
+  it('노는 드론: 2050 판 100년 평균으로 노는 드론이 35% 아래다(수정 전 약 90%)', () => {
     let idle = 0, n = 0;
     runSim({ seed: 1, year: 2050, system: 'keiron', months: 1200, onMonth: (s) => { if (s.drones > 0) { idle += s.laborUse.droneAvail / s.drones; n++; } } });
-    expect(idle / n).toBeLessThan(0.3);
+    expect(idle / n).toBeLessThan(0.35);
   });
 });

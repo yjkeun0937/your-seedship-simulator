@@ -78,7 +78,8 @@ export function mountPlay(root: HTMLElement, opts: PlayScreenOptions): () => voi
   const prefs = loadPrefs();
   if (window.innerWidth < 900) prefs.panel = false;
   let speed = settings.defaultSpeed as number;
-  let playing = true;
+  // 새 판은 멈춘 채로 시작한다(v0.14.1, 기획자 요청): 도착 점검 보고서와 첫 화면을 볼 시간을 준다. 이어서 하기는 그대로 재생
+  let playing = rec.chapters.length > 0;
   const lastCh = rec.chapters[rec.chapters.length - 1];
   let cursor = lastCh ? lastCh.from : 0;
   let acc = 0;

@@ -39,6 +39,18 @@ export interface Base {
 
 export type SiteKind = 'build' | 'newbase' | 'space' | 'relocate';
 
+/** 약속 공사(v0.14.1): 선택(방침·실행형)이 확정한 공사. 시설을 정하거나(fac), 필요를 정하고 운영자가 시설·자리를 고른다(need) */
+export interface Pledge {
+  tag: string;
+  label: string;
+  fac?: string;
+  need?: string;
+  n?: number;
+  /** 대기열에 들어온 달 */
+  m: number;
+  blocked?: string;
+}
+
 export interface Site {
   id: string;
   kind: SiteKind;
@@ -79,6 +91,8 @@ export interface Site {
   kit?: number;
   /** 일손을 거의 못 받은 채 이어진 건설 개월 수(교착 풀기) */
   stallM?: number;
+  /** 약속 공사(v0.14.1): 방침·실행형 선택이 확정한 공사(방침 id). 위기·멈춤으로 취소하지 않는다 */
+  pledge?: string;
 }
 
 export interface Mission {
@@ -280,6 +294,8 @@ export interface SimState {
     chipTight?: boolean; energyPlan?: number; foodNoRoom?: number; seedshipPush?: boolean; deathAvg?: number; capF?: number;
     /** 자재가 모자라 막힌 양(다음 달 그 자재의 생산을 늘린다) */
     blocked: Partial<Record<ResId, number>>;
+    /** 약속 공사 대기열(v0.14.1): 선택이 확정한 공사. 자리가 없으면 넓히며 다음 달 다시 놓는다 */
+    pledges?: Pledge[];
   };
   /** 개척선 화물의 시설 꾸러미(자재가 이미 있는 site) */
   kits: Record<string, number>;
@@ -294,6 +310,8 @@ export interface SimState {
   cardQueue?: import('./start').QueuedCard[];
   /** 비상 근무(v0.14) */
   overwork?: import('./overwork').OverworkState;
+  /** 개척선에 싣고 온 탐사선(v0.14.1). 다 쓰면 탐사선을 만든다 */
+  probes?: number;
   /** 거점 본부 소급 확인을 했다(v0.14) */
   hqChecked?: boolean;
   /** 결말 판정용 카운터(v0.14): 퇴보 개월, 깨어 있는 사람 0 개월, 사람 0 개월 */

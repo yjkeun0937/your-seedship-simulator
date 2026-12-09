@@ -117,6 +117,9 @@ export const PRIO_NEEDS: Record<PrioCat, string[]> = {
   safety: ['observatory', 'medical'],
   explore: [],
   newbase: [],
+  // 의제 '인력 부족'(v0.14.1): 드론 우선 / 안드로이드 우선(v0.14.2에서 나눔)
+  drones: ['drones'],
+  androids: ['androids'],
 };
 
 /** 자원 → 여유분 손잡이 범주 */

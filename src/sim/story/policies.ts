@@ -2,10 +2,10 @@
 
 import { comfortOf } from '../social';
 import { RESEARCH } from '../data';
-import { chipPressure, popSplit, researchNeed } from '../model';
-import { balance } from '../operator';
+import { capOf, chipPressure, popSplit, researchNeed } from '../model';
+import { balance, placeForced } from '../operator';
 import { leapMul, leapPlan, startLeap } from '../people';
-import { startExplore, startNewBase } from '../sites';
+import { probeAffordable, startExplore, startNewBase } from '../sites';
 import type { SimState } from '../types';
 import { PRIO_NEEDS, chipReserveOk, rareBody, settleTargets } from './directive';
 import type { AxisKey, DirectiveEffect, JudgeCat, PrioCat } from './types';
@@ -29,6 +29,11 @@ export interface PolicyDef {
   apply?: (s: SimState, target?: string) => string;
   /** 실행형: 판정(7장). 위험할 때만 */
   judge?: (s: SimState, target?: string) => { category: JudgeCat; why: string } | undefined;
+  /**
+   * 약속 공사(v0.14.1, 기획자 결정): 방침이 시행되면(표결 지연 뒤) 관련 시설 공사 하나를 필요와 상관없이 확정해 짓는다.
+   * fac(시설)이나 need(운영자 필요: 시설·자리는 운영자가 고른다) 중 하나
+   */
+  pledge?: (s: SimState) => { fac?: string; need?: string; n?: number } | undefined;
 }
 
 // ---------------------------------------------------------------- 지표
@@ -66,6 +71,9 @@ export function metric(s: SimState, name: string, target?: string): number {
     case 'crisis': return s.op.crisisMonths;
     case 'comfort': return comfortOf(s).ratio;
     case 'newbaseStarts': return s.story?.newbaseStarts.length ?? 0;
+    case 'overwork': return s.overwork?.level ?? 0;
+    case 'drones': return s.drones;
+    case 'androids': return s.androids;
     default: return 0;
   }
 }
@@ -98,10 +106,23 @@ const freeDrones = (s: SimState) => s.drones - s.missions.reduce((a, m) => a + m
 function prioRoom(s: SimState, cat: PrioCat): { room: number; note?: string } {
   const urg = s.op.needUrg ?? {};
   const needs = PRIO_NEEDS[cat].filter((n) => urg[n] !== undefined);
-  if (!needs.length) return { room: 0.6, note: '지금 모자라지 않다 — 여유분만 늘린다' };
+  if (!needs.length) return { room: 0.6, note: '지금 모자라지 않다 — 약속 공사 하나와 여유분만 더한다' };
   if (needs.every((n) => (urg[n] ?? 0) >= 3)) return { room: 0.4, note: '이미 최우선으로 짓는 중 — 추가 효과는 여유분 상향·착공 +1' };
   return { room: 1 };
 }
+
+/** 생활 개선의 약속 공사: 주거·보육·의료 중 여유가 가장 적은 것 */
+function lifePledge(s: SimState): { need: string } {
+  const sp = popSplit(s);
+  const r = [
+    { need: 'housing', v: capOf(s, 'housing') / Math.max(1, sp.awake) },
+    { need: 'childcare', v: sp.children > 0 ? (capOf(s, 'childcare') * 20) / sp.children : 9 },
+    { need: 'medical', v: (s.bases.reduce((a, b) => a + (b.fac.medical?.cap ?? 0), 0) * 500) / Math.max(1, sp.awake) },
+  ].sort((a, b) => a.v - b.v);
+  return { need: r[0].need };
+}
+
+const fabCap = (s: SimState, fac: string) => s.bases.reduce((a, b) => a + (b.fac[fac]?.cap ?? 0), 0) + s.sites.filter((x) => x.fac === fac).reduce((a, x) => a + x.cap, 0);
 
 // ---------------------------------------------------------------- 목록
 
@@ -125,24 +146,28 @@ export const POLICIES: PolicyDef[] = [
     affinity: { risk: -1, expand: -1 }, effects: [{ ch: 'prio', cat: 'food' }, { ch: 'knob', knob: 'margin', k: 0.25, cat: 'food' }],
     goal: { metric: 'foodMonths', better: 'up' }, trace: { risk: -0.02 },
     feasible: () => ({}), room: (s) => prioRoom(s, 'food'),
+    pledge: () => ({ need: 'food' }),
   },
   {
     id: 'parts', name: '부품 자립', kind: 'directive', hint: '부품·첨단 부품·합금 공장을 앞세우고 드론 증산을 미룬다',
     affinity: { risk: -1, ai: 1 }, effects: [{ ch: 'prio', cat: 'parts' }, { ch: 'knob', knob: 'margin', k: 0.25, cat: 'parts' }, { ch: 'knob', knob: 'holdDrones', k: 1, flat: true }],
     goal: { metric: 'partsMonths', better: 'up' },
     feasible: () => ({}), room: (s) => prioRoom(s, 'parts'),
+    pledge: (s) => { const cp = chipPressure(s); return { need: s.stock.chip / Math.max(1, cp.load) < s.stock.parts / Math.max(1, cp.partsLoad) ? 'chip' : 'parts' }; },
   },
   {
     id: 'energy', name: '전력 증강', kind: 'directive', hint: '발전 시설을 앞세운다',
     affinity: { expand: 1 }, effects: [{ ch: 'prio', cat: 'energy' }, { ch: 'knob', knob: 'margin', k: 0.25, cat: 'energy' }],
     goal: { metric: 'energyMargin', better: 'up' },
     feasible: () => ({}), room: (s) => prioRoom(s, 'energy'),
+    pledge: () => ({ need: 'energy' }),
   },
   {
     id: 'life', name: '생활 개선', kind: 'directive', hint: '주거·보육·의료를 앞세운다',
     affinity: { expand: -2 }, effects: [{ ch: 'prio', cat: 'life' }, { ch: 'society', key: 'morale', a: 4 }],
     goal: { metric: 'morale', better: 'up' }, trace: { expand: -0.02 },
     feasible: () => ({}), room: (s) => prioRoom(s, 'life'),
+    pledge: (s) => lifePledge(s),
   },
   {
     // v0.11.3: 생활 개선(기본 생활)과 역할을 나눈 여가 방침. 결의가 생기면 결의 안건으로도 쓴다
@@ -151,6 +176,7 @@ export const POLICIES: PolicyDef[] = [
     effects: [{ ch: 'prio', cat: 'leisure' }, { ch: 'knob', knob: 'comfort', k: 0.5 }, { ch: 'knob', knob: 'margin', k: 0.25, cat: 'leisure' }],
     goal: { metric: 'comfort', better: 'up' }, trace: { expand: -0.01, consensus: 0.01 },
     feasible: () => ({}), room: (s) => prioRoom(s, 'leisure'),
+    pledge: () => ({ need: 'amenity' }),
   },
   {
     id: 'ration', name: '배급제', kind: 'directive', hint: '식량·소비재를 덜 쓰고 불만을 감수한다',
@@ -177,10 +203,30 @@ export const POLICIES: PolicyDef[] = [
     feasible: (s) => (popSplit(s).children > 0 ? {} : false),
   },
   {
+    // v0.14.1: 의제 '인력 부족'. v0.14.2(기획자 요청): 드론과 안드로이드를 나눴다
+    id: 'drones+', name: '드론 우선', kind: 'directive', hint: '드론 공장과 드론 증산, 드론을 감독할 AI 용량을 앞세워 1차 일을 기계에 맡긴다',
+    affinity: { ai: 1, expand: 1 }, effects: [{ ch: 'prio', cat: 'drones' }],
+    goal: { metric: 'overwork', better: 'down' }, trace: { ai: 0.02 },
+    feasible: (s) => ((s.overwork?.level ?? 0) > 0 ? {} : false),
+    // 약속 공사: 드론 공장(없으면) → 연산 센터(AI 용량: 드론 감독과 2차 일, 2 + 성인 200명당 1기까지)
+    pledge: (s) => (fabCap(s, 'dronefab') < 1 ? { fac: 'dronefab', n: 1 } : fabCap(s, 'compute') < 2 + Math.floor(popSplit(s).adults / 200) ? { fac: 'compute', n: 1 } : undefined),
+  },
+  {
+    id: 'androids+', name: '안드로이드 우선', kind: 'directive', hint: '안드로이드 공장과 증산을 앞세워 2·3차 일(공정·돌봄·연구)을 기계에 맡긴다(T2 이상)',
+    affinity: { ai: 2 }, effects: [{ ch: 'prio', cat: 'androids' }],
+    goal: { metric: 'overwork', better: 'down' }, trace: { ai: 0.03 },
+    feasible: (s) => ((s.overwork?.level ?? 0) > 0 && s.tech.level >= 2 ? {} : false),
+    // 약속 공사: 안드로이드 공장 1(1 + 성인 300명당 1기까지)
+    pledge: (s) => (fabCap(s, 'androidfab') < 1 + Math.floor(popSplit(s).adults / 300) ? { fac: 'androidfab', n: 1 } : undefined),
+  },
+  {
     id: 'research', name: '연구 투자', kind: 'directive', hint: '연구 인원을 늘리고 연구소를 서둘러 짓는다',
     affinity: { expand: 1, ai: 1 }, effects: [{ ch: 'knob', knob: 'researchShare', k: 0.5 }, { ch: 'knob', knob: 'labChipMonths', k: -3, flat: true }],
     goal: { metric: 'researchRate', better: 'up' },
     feasible: (s) => (popSplit(s).adults > 50 ? {} : false),
+    // 약속 공사: 연구소 1. 운영자의 연구소 목표(성인 × 4% ÷ 6)는 그대로 두고, 고른 방침은 그 상한을 넘어 늘 짓는다(v0.14.2, 기획자 결정).
+    // 기술 도약이 전반적으로 크게 앞당겨지면 도약 연구 기준을 고친다
+    pledge: () => ({ fac: 'lab', n: 1 }),
   },
   {
     id: 'safety', name: '안전 강화', kind: 'directive', hint: '관측·의료를 앞세우고 점검을 늘린다. 새 거점은 미룬다',
@@ -188,6 +234,7 @@ export const POLICIES: PolicyDef[] = [
     effects: [{ ch: 'prio', cat: 'safety' }, { ch: 'knob', knob: 'margin', k: 0.1 }, { ch: 'knob', knob: 'holdNewBase', k: 1, flat: true }, { ch: 'risk', risk: 'lifesupport', k: -0.4 }, { ch: 'risk', risk: 'disease', k: -0.3 }, { ch: 'risk', risk: 'exploreLoss', k: -0.3 }],
     goal: { metric: 'accidents', better: 'down' }, trace: { risk: -0.03 },
     feasible: () => ({}), room: (s) => prioRoom(s, 'safety'),
+    pledge: (s) => (s.bases.some((b) => b.fac.observatory) ? { need: 'medical' } : { fac: 'observatory', n: 1 }),
   },
   {
     id: 'consensus', name: '합의 회복', kind: 'directive', hint: '논의를 넓혀 갈등을 줄인다',
@@ -204,7 +251,7 @@ export const POLICIES: PolicyDef[] = [
       if (!t) return false;
       const b = s.world.bodies[t.id];
       const need = b.type.startsWith('ast') ? 5 : b.parent ? 10 : 20;
-      if (freeDrones(s) < need + 10 || s.stock.alloy < 150 || s.stock.parts < 450 || s.stock.chip < 75) return false;
+      if (freeDrones(s) < need + 10 || !probeAffordable(s)) return false;
       return { target: t.id, label: b.name };
     },
     apply: (s, t) => (t && startExplore(s, t, '선택지: 지정 탐사') ? `${s.world.bodies[t].name} 탐사 미션 출발` : '탐사 미션을 보내지 못했다'),
@@ -254,11 +301,26 @@ export const POLICIES: PolicyDef[] = [
     },
   },
   {
+    // v0.14.1: 의제 '인력 부족'의 실행형. 드론 공장 공사를 약속 공사로 바로 놓는다
+    id: 'dronefab!', name: '드론 공장 건설', kind: 'action', hint: '드론 공장을 바로 짓는다(사람 대신 1차 일을 할 드론)',
+    affinity: { ai: 1, expand: 1 }, effects: [], goal: { metric: 'drones', better: 'up' }, trace: { ai: 0.02 },
+    feasible: (s) => (placeForced(s, { tag: 'dronefab!', label: '드론 공장 건설', fac: 'dronefab', n: 1, m: s.m }, true).ok ? {} : false),
+    room: (s) => (fabCap(s, 'dronefab') >= 1 ? { room: 0.6, note: '드론 공장이 이미 있다 — 증설' } : { room: 1 }),
+    apply: (s) => queuePledge(s, { tag: 'dronefab!', label: '드론 공장 건설', fac: 'dronefab', n: 1 }),
+  },
+  {
+    id: 'androidfab!', name: '안드로이드 공장 건설', kind: 'action', hint: '안드로이드 공장을 바로 짓는다(2·3차 일도 하는 기계, T2 이상)',
+    affinity: { ai: 2 }, effects: [], goal: { metric: 'androids', better: 'up' }, trace: { ai: 0.03 },
+    feasible: (s) => (s.tech.level >= 2 && placeForced(s, { tag: 'androidfab!', label: '안드로이드 공장 건설', fac: 'androidfab', n: 1, m: s.m }, true).ok ? {} : false),
+    room: (s) => (fabCap(s, 'androidfab') >= 1 ? { room: 0.6, note: '안드로이드 공장이 이미 있다 — 증설' } : { room: 1 }),
+    apply: (s) => queuePledge(s, { tag: 'androidfab!', label: '안드로이드 공장 건설', fac: 'androidfab', n: 1 }),
+  },
+  {
     id: 'cleanup!', name: '공사 정리', kind: 'action', hint: '급하지 않은 공사를 지금 멈추고 자재를 돌려받는다',
     affinity: { risk: -1, consensus: -1 }, effects: [], goal: { metric: 'crisis', better: 'down' },
-    feasible: (s) => (s.op.crisisMonths >= 3 && s.sites.some((x) => (x.pri ?? 1) < 3 && x.kind !== 'newbase' && !x.kit) ? {} : false),
+    feasible: (s) => (s.op.crisisMonths >= 3 && s.sites.some((x) => (x.pri ?? 1) < 3 && x.kind !== 'newbase' && !x.kit && !x.pledge) ? {} : false),
     apply: (s) => {
-      const cancel = s.sites.filter((x) => (x.pri ?? 1) < 3 && x.kind !== 'newbase' && !x.kit);
+      const cancel = s.sites.filter((x) => (x.pri ?? 1) < 3 && x.kind !== 'newbase' && !x.kit && !x.pledge);
       for (const st of cancel) for (const r of Object.keys(st.got) as (keyof typeof st.got)[]) s.stock[r] += (st.got[r] ?? 0) * 0.8;
       s.sites = s.sites.filter((x) => !cancel.includes(x));
       return `공사 ${cancel.length}곳 취소(자재 80% 회수)`;
@@ -278,6 +340,15 @@ export const POLICIES: PolicyDef[] = [
     },
   },
 ];
+
+/** 약속 공사를 대기열에 넣고 바로 한 번 놓아 본다(실행형). 자리가 없으면 다음 달부터 다시 놓는다 */
+export function queuePledge(s: SimState, pl: { tag: string; label: string; fac?: string; need?: string; n?: number }): string {
+  const item = { ...pl, m: s.m };
+  const r = placeForced(s, item);
+  if (r.ok && r.site) return `약속 공사 착공: ${pl.label}`;
+  (s.op.pledges ??= []).push({ ...item, blocked: r.why });
+  return `약속 공사 예정: ${pl.label}(${r.why})`;
+}
 
 export const POLICY: Record<string, PolicyDef> = Object.fromEntries(POLICIES.map((p) => [p.id, p]));
 

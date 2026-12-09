@@ -9,7 +9,8 @@ import { SOCIAL } from '../socialTuning';
 import { rng } from '../rng';
 import { applyD } from '../start';
 import type { Base, CodeEvent, SimState, Trace } from '../types';
-import { AGENDAS, PEACE, pickAgenda, type AgendaDef } from './agenda';
+import { AGENDAS, PEACE, peaceQuestion, pickAgenda, type AgendaDef } from './agenda';
+import { placeForced } from '../operator';
 import { BASE_STRENGTH, FATIGUE, TAIL, directiveOf, reflectionOf, riskMul, voteDelay, wAt } from './directive';
 import { POLICY, metric, type PolicyDef } from './policies';
 import type { AxisKey, Directive, JudgeCat, JudgeRecord, OptionView, SegmentRecord, Situation, StoryOptions, StoryState, Weight } from './types';
@@ -141,6 +142,39 @@ export function commitChoice(s: SimState, idx: number, by: string): void {
   pend.by = by;
 }
 
+/**
+ * 약속 공사(v0.14.1, 기획자 결정: 결정된 방침은 관련 건물을 확정적으로 짓는다).
+ * 방침이 시행되는 달(표결 지연 뒤)에 그 방침의 약속 공사를 대기열에 넣고, 대기열을 매달 놓아 본다.
+ * 같은 방침의 앞 약속 공사가 아직 끝나지 않았으면 겹쳐 놓지 않는다. 36개월 동안 놓지 못하면 거둔다.
+ */
+export function pledgeStep(s: SimState): void {
+  const d = directiveOf(s);
+  if (d && !d.pledge && s.m >= d.startM + d.delayM) {
+    const p = POLICY[d.policy];
+    const spec = p?.pledge?.(s);
+    const busy = s.sites.some((x) => x.pledge === d.policy) || (s.op.pledges ?? []).some((x) => x.tag === d.policy);
+    if (!spec) d.pledge = { done: true };
+    else if (busy) d.pledge = { done: true, blocked: '앞 약속 공사가 아직 진행 중' };
+    else {
+      (s.op.pledges ??= []).push({ tag: d.policy, label: `${p.name} 방침`, ...spec, m: s.m });
+      d.pledge = { ...spec, placedM: s.m, done: true };
+    }
+  }
+  const q = s.op.pledges;
+  if (!q?.length) return;
+  for (const pl of [...q]) {
+    const r = placeForced(s, pl);
+    if (r.ok && r.site) {
+      q.splice(q.indexOf(pl), 1);
+      const base = s.bases.find((b) => b.id === r.site!.base);
+      event(s, 'policy', `약속 공사 착공: ${base?.name ?? ''} ${FAC[r.site.fac!]?.name ?? r.site.fac} +${r.site.cap} — ${pl.label}`, { ref: base?.id });
+    } else if (s.m - pl.m >= 36) {
+      q.splice(q.indexOf(pl), 1);
+      event(s, 'policy', `약속 공사를 놓지 못했다: ${pl.label}(${r.why ?? '자리 없음'})`);
+    } else pl.blocked = r.why;
+  }
+}
+
 /** 지금 기다리는 선택(없으면 undefined) */
 export function pendingChoice(s: SimState): SegmentRecord | undefined {
   const st = s.story;
@@ -211,7 +245,7 @@ export function buildChoice(s: SimState, seg: number): { agenda: NonNullable<Seg
   const weight: Weight = options.some((o) => o.policy === 'leap!') ? '중대' : pr.U >= 2 && isAction ? '중대' : pr.U >= 1.5 ? '중요' : '사소';
   return {
     agenda: { topic: def.id, label: def.label, score: pick.score, trace: pick.trace },
-    question: `${def.question}${pr.why && def !== PEACE ? ` (${pr.why})` : ''}`,
+    question: def === PEACE ? peaceQuestion(s) : `${def.question}${pr.why ? ` (${pr.why})` : ''}`,
     weight, options, situation: situationOf(s, options),
   };
 }
