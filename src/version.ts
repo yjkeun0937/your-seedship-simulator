@@ -1,2 +1,2 @@
 // 버전은 0.1, 0.2 … 0.9, 0.10, 0.11 순으로 올린다(소수가 아니라 순번).
-export const VERSION = '0.14';
+export const VERSION = '0.14.1';
