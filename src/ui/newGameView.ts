@@ -40,14 +40,16 @@ export function openNewGame(onStart: (g: NewGame, cfg: AiConfig) => void): void 
     clear(body);
     const cfg = loadAi();
     // 출발 연도
-    const yRow = h('div', { class: 'field' }, h('span', { class: 'field-label' }, '출발 연도'));
+    // v0.14.4(기획자 요청): 연도마다 한 줄
+    const yCol = h('div', { class: 'radio-col' });
+    const yRow = h('div', { class: 'field top' }, h('span', { class: 'field-label' }, '출발 연도'), yCol);
     for (const [y, label] of YEARS) {
       const r = h('input', { type: 'radio', name: 'ng-year', checked: y === year });
       r.addEventListener('change', () => {
         year = y;
         draw();
       });
-      yRow.append(h('label', { class: 'radio' }, r, label));
+      yCol.append(h('label', { class: 'radio' }, r, label));
     }
     // 항성계
     const sRow = h('div', { class: 'field' }, h('span', { class: 'field-label' }, '항성계'));

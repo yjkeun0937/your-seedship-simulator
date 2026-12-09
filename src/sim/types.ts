@@ -265,7 +265,10 @@ export interface SimState {
   energy: { prod: number; use: number };
   laborUse: {
     /** 감독·일을 배정하고 남은 AI 용량 */
-    aiIdle?: number; human: number; drone: number; android: number; ai: number; idle: number; humanAvail: number; droneAvail: number; androidAvail: number };
+    aiIdle?: number;
+    /** 이번 달 일자리 수요 합과 못 채운 몫(관리력 단위, v0.14.4 화면용, 계산에 쓰지 않음) */
+    need?: number; short?: number;
+    human: number; drone: number; android: number; ai: number; idle: number; humanAvail: number; droneAvail: number; androidAvail: number };
   /** net: 화면용 거점별 순수지(v0.13, 계산에 쓰지 않음) */
   transport: { prop: number; short: number; net?: Record<string, Partial<Record<ResId, number>>> };
   shortage: { food: number; goods: number; housing: number; childcare: number };

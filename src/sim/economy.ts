@@ -139,7 +139,7 @@ export function allocateLabor(s: SimState): void {
     return dr - needSup * span;
   };
 
-  let survNeed = 0, survShort = 0;
+  let survNeed = 0, survShort = 0, needAll = 0, shortAll = 0;
   for (const j of jobs) {
     let rem = j.need;
     const L = j.f.labor;
@@ -191,6 +191,8 @@ export function allocateLabor(s: SimState): void {
       rem -= useH(rem);
       rem -= useA(rem, j.care ? 2 : 4);
     }
+    needAll += j.need;
+    shortAll += Math.max(0, rem);
     if (j.surv) {
       survNeed += j.need;
       survShort += Math.max(0, rem);
@@ -225,7 +227,7 @@ export function allocateLabor(s: SimState): void {
   s.op.otExtraUsed = Math.max(0, startH - pool.h - baseH);
   const extra = baseH * (otMul - 1);
   s.laborUse = {
-    aiIdle: aiLeft,
+    aiIdle: aiLeft, need: needAll, short: shortAll,
     human: startH - pool.h, drone: startD - pool.d, android: startA - pool.a, ai: aiStart - aiLeft,
     idle: startH > 0 ? pool.h / startH : 0, humanAvail: Math.max(0, pool.h - extra), droneAvail: pool.d, androidAvail: pool.a,
   };

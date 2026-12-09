@@ -69,7 +69,8 @@ function trim(pts: P[], a: ScreenNode, b: ScreenNode): P[] {
   return pts.slice(i0, i1 + 1);
 }
 
-const K = [0.18, 0.32, -0.18, 0.48, -0.32, 0.66, -0.48];
+/** 휘는 정도 후보(양쪽으로 시험한다) */
+const KS = [0.18, 0.32, 0.48, 0.66];
 const KIND_ORDER = ['기본 자원', '파생 자원', '식량·소비재', '사람', '탐사'];
 
 /** 곡선을 법선 방향으로 d만큼 평행 이동한다 */
@@ -86,18 +87,22 @@ function offsetCurve(pts: P[], d: number): P[] {
 const widthOf = (ar: ArrowSpec, maxBy: Map<string, number>) => 1.3 + 3.2 * Math.sqrt(Math.max(0, ar.weight) / (maxBy.get(ar.group) || 1));
 
 /**
- * 0.3.3: 묶음마다 지난번에 휜 쪽(a→b 기준 왼쪽 +1 / 오른쪽 −1)을 기억한다.
- * 공전·포커스로 화면 위치가 조금씩 움직이면 '중심에서 먼 쪽' 판정이 곡선 바로 위에서 오락가락해
- * 화살표가 짧은 주기로 위·아래로 번갈아 휘었다. 지난번과 반대로 휘려면 점수가 충분히 나아야 한다.
+ * 곡선 기억(v0.14.4, 0.3.3의 '휜 쪽 기억'을 넓힘).
+ * 0.3.3은 휜 쪽(왼쪽/오른쪽)만 기억해서, 공전으로 다른 천체가 곡선 가까이 지나가거나 다른 화살표와 엇갈리면
+ * 휘는 정도(0.18 ↔ 0.66)가 한 프레임에 바뀌어 화살표가 크게 튀었다(빠른 배속일수록 잦았다).
+ * 이제는 묶음마다 휘는 값 k(a→b 왼쪽 +, 오른쪽 −)를 기억하고
+ * - 바꾸는 데 값의 차이만큼 점수를 더 치르게 하고(KEEP_K), 쪽을 바꾸면 더 치르게 하며(SIDE_KEEP)
+ * - 실제로 그리는 값은 고른 값 쪽으로 시간 상수 SMOOTH_S초에 걸쳐 부드럽게 옮긴다.
  */
-const lastSide = new Map<string, { side: number; at: number }>();
+const lastCurve = new Map<string, { k: number; kDraw: number; at: number }>();
 const SIDE_KEEP = 8;
+const KEEP_K = 14;
+const SMOOTH_S = 0.35;
 
 export function drawArrows(layer: SVGGElement, arrows: ArrowSpec[], nodes: Map<string, ScreenNode>, center: P): void {
   const placed: P[][] = [];
   const maxBy = new Map<string, number>();
   for (const a of arrows) maxBy.set(a.group, Math.max(maxBy.get(a.group) ?? 0, a.weight));
-  const rel = (a: ArrowSpec) => a.weight / (maxBy.get(a.group) || 1);
 
   // 같은 두 점을 잇는 화살표(방향·종류가 달라도)는 한 묶음으로 나란히 그린다
   const pairs = new Map<string, { a: string; b: string; list: ArrowSpec[] }>();
@@ -108,8 +113,10 @@ export function drawArrows(layer: SVGGElement, arrows: ArrowSpec[], nodes: Map<s
     if (!pairs.has(key)) pairs.set(key, { a, b, list: [] });
     pairs.get(key)!.list.push(ar);
   }
-  const groups = [...pairs.values()].sort((p, q) => Math.max(...q.list.map(rel)) - Math.max(...p.list.map(rel)));
-  const phase = -((performance.now() / 1000) % 1.2);
+  // 그리는 순서(먼저 그린 곡선을 뒤 곡선이 피한다): 굵기 순서가 달마다 바뀌어 곡선이 서로 자리를 바꾸지 않게 묶음 이름 순으로 고정한다
+  const groups = [...pairs.values()].sort((p, q) => (p.a + p.b < q.a + q.b ? -1 : 1));
+  const now = performance.now();
+  const phase = -((now / 1000) % 1.2);
 
   for (const g of groups) {
     const A = nodes.get(g.a)!;
@@ -125,33 +132,38 @@ export function drawArrows(layer: SVGGElement, arrows: ArrowSpec[], nodes: Map<s
     const n0x = -(by - ay) / L;
     const n0y = (bx - ax) / L;
     const key = `${g.a}|${g.b}`;
-    const prev = lastSide.get(key);
-    // 기본 방향: 항성(화면 중심 기준점)에서 먼 쪽으로 휜다. 지난번에 휜 쪽이 있으면 그쪽을 기본으로 둔다
+    const prev = lastCurve.get(key);
+    // 기본 방향: 항성(화면 중심 기준점)에서 먼 쪽으로 휜다
     const away = n0x * (mx - center[0]) + n0y * (my - center[1]) < 0 ? -1 : 1;
-    const base = prev ? prev.side : away;
-    const nx = n0x * base;
-    const ny = n0y * base;
-    // 묶음의 가운데 곡선을 고른다
-    let best: { pts: P[]; score: number; side: number } | null = null;
-    for (const k of K) {
-      const c: P = [mx + nx * k * L, my + ny * k * L];
-      const pts = quad([ax, ay], c, [bx, by], 24);
-      const side = Math.sign(k) * base;
-      let score = Math.abs(k) * 2;
-      if (side !== away) score += 1; // 중심 쪽으로 휘는 것은 조금 덜 좋다
-      if (prev && side !== prev.side) score += SIDE_KEEP;
-      for (const p of placed) {
-        score += crossings(pts, p) * 10;
-        if (meanDist(pts, p) < 10) score += 12;
+    let best: { k: number; score: number } | null = null;
+    for (const k0 of KS) {
+      for (const sgn of [1, -1]) {
+        const k = k0 * sgn;
+        const c: P = [mx + n0x * k * L, my + n0y * k * L];
+        const pts = quad([ax, ay], c, [bx, by], 24);
+        let score = Math.abs(k) * 2;
+        if (sgn !== away) score += 1; // 중심 쪽으로 휘는 것은 조금 덜 좋다
+        if (prev) {
+          score += Math.abs(k - prev.k) * KEEP_K;
+          if (Math.sign(prev.k) !== sgn) score += SIDE_KEEP;
+        }
+        for (const p of placed) {
+          score += crossings(pts, p) * 10;
+          if (meanDist(pts, p) < 10) score += 12;
+        }
+        for (const [id, n] of nodes) {
+          if (id === g.a || id === g.b) continue;
+          for (const q of pts) if (Math.hypot(q[0] - n.x, q[1] - n.y) < n.r + 10) score += 3;
+        }
+        if (!best || score < best.score) best = { k, score };
       }
-      for (const [id, n] of nodes) {
-        if (id === g.a || id === g.b) continue;
-        for (const q of pts) if (Math.hypot(q[0] - n.x, q[1] - n.y) < n.r + 10) score += 3;
-      }
-      if (!best || score < best.score) best = { pts, score, side };
     }
     if (!best) continue;
-    lastSide.set(key, { side: best.side, at: performance.now() });
+    // 그리는 값은 부드럽게 옮긴다(한동안 안 그렸으면 바로)
+    let kDraw = best.k;
+    if (prev && now - prev.at < 1500) kDraw = prev.kDraw + (best.k - prev.kDraw) * (1 - Math.exp(-(now - prev.at) / 1000 / SMOOTH_S));
+    lastCurve.set(key, { k: best.k, kDraw, at: now });
+    const bestPts = quad([ax, ay], [mx + n0x * kDraw * L, my + n0y * kDraw * L], [bx, by], 24);
 
     // 묶음 안 순서: 종류, 방향
     const list = [...g.list].sort(
@@ -164,7 +176,7 @@ export function drawArrows(layer: SVGGElement, arrows: ArrowSpec[], nodes: Map<s
     list.forEach((ar, i) => {
       const off = cursor + widths[i] / 2;
       cursor += widths[i] + GAP;
-      let pts = offsetCurve(best!.pts, off);
+      let pts = offsetCurve(bestPts, off);
       placed.push(pts);
       const forward = ar.from === g.a;
       if (!forward) pts = pts.slice().reverse();

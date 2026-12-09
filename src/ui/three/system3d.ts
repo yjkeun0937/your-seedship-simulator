@@ -17,12 +17,7 @@ import { h, s as svg } from '../dom';
 import { BASE_ICON, FLOW_COLOR, FLOW_GROUP_OF, PROBE_ICON, type FlowGroup } from '../icons';
 import { esc, hideTip, showTip } from '../tooltip';
 import { num } from '../../narrate/brief';
-import { transportFlows, type RouteFlow } from '../flows';
-
-/** 수송 화살표 유지 개월(v0.14.3) */
-const FLOW_HOLD = 3;
-/** 반대 방향이 이만큼 이어져야 방향이 바뀐 것으로 본다(한 달짜리 역류로 화살표가 뒤집히지 않게) */
-const FLOW_REV = 2;
+import { FlowHold } from '../flows';
 import { siteFrac, siteLine } from '../sites';
 import { asteroidGeometry, asteroidMaterial, lookFor } from './asteroid';
 import { dysonSwarmModel, habitatModel, swarmSpec, type StructureModel } from './structures';
@@ -106,14 +101,8 @@ export class SystemView3D {
   private fitted = false;
   private st: SimState | null = null;
   private arrowsOn = true;
-  /**
-   * 수송 화살표 유지(v0.14.3): 엔진의 수송은 달마다 켜졌다 꺼지는 경로가 많아(자재 조달·비축 출입) 화살표가 깜빡였다.
-   * 한 번 그린 경로는 마지막으로 보인 달부터 FLOW_HOLD개월 동안 계속 그린다. 반대 방향 흐름이 FLOW_REV개월 이어지면 방향이 바뀐 것으로 보고 버린다
-   */
-  private flowHold = new Map<string, { m: number; flow: RouteFlow }>();
-  /** 경로별로 연속해서 보인 달 수 */
-  private flowRun = new Map<string, { m: number; n: number }>();
-  private flowHoldM = -1;
+  /** 수송 화살표 유지(v0.14.4: 경로 × 자원마다, `FlowHold`) */
+  private flowHold = new FlowHold();
   private dirty = true;
   private lastArrow = 0;
   private lastT = performance.now();
@@ -153,7 +142,6 @@ export class SystemView3D {
   private selected: Selection | null = null;
   private labelEls: { el: HTMLSpanElement; pos: THREE.Vector3; minMode: ArrowMode; offset: number }[] = [];
   private iconCache = new Map<string, THREE.CanvasTexture>();
-  private mode: ArrowMode = 'far';
   private readonly onKey = (e: KeyboardEvent) => this.key(e);
 
   constructor(private world: World, private opts: View3DOptions) {
@@ -1024,7 +1012,8 @@ export class SystemView3D {
       const perPx = (2 * d * tanH) / this.H;
       const sc = it.px * perPx;
       it.sp.scale.set(sc, sc, 1);
-      it.sp.visible = !(it.surface && this.mode === 'far');
+      // v0.14.4(기획자 요청): 행성 지표 거점도 위성·소행성·우주 거점처럼 어느 확대에서나 보인다
+      it.sp.visible = true;
     }
     this.renderer.render(this.scene, this.camera);
     if (moved && t - this.lastArrow > 33) this.dirty = true;
@@ -1085,7 +1074,6 @@ export class SystemView3D {
 
   private updateOverlay(): void {
     const { mode, sys } = this.arrowMode();
-    this.mode = mode;
     this.el.dataset.mode = mode;
     const rank = { far: 0, mid: 1, near: 2 };
     for (const lb of this.labelEls) {
@@ -1176,41 +1164,9 @@ export class SystemView3D {
     this.markLayer.append(p);
   }
 
-  /** 이번 달 흐름 + 최근 FLOW_HOLD개월 안에 보였던 흐름(반대 방향이 생기면 버린다). 커서가 뒤로 가면 기억을 비운다 */
-  private heldFlows(s: SimState): RouteFlow[] {
-    if (s.m < this.flowHoldM) {
-      this.flowHold.clear();
-      this.flowRun.clear();
-    }
-    const newMonth = s.m !== this.flowHoldM;
-    this.flowHoldM = s.m;
-    const now = transportFlows(s);
-    const nowKeys = new Set(now.map((f) => `${f.from}>${f.to}`));
-    for (const f of now) {
-      const k = `${f.from}>${f.to}`;
-      this.flowHold.set(k, { m: s.m, flow: f });
-      if (newMonth) {
-        const r = this.flowRun.get(k);
-        this.flowRun.set(k, { m: s.m, n: r && r.m === s.m - 1 ? r.n + 1 : 1 });
-      }
-    }
-    const out = [...now];
-    for (const [k, h] of this.flowHold) {
-      if (nowKeys.has(k)) continue;
-      const rev = this.flowRun.get(`${h.flow.to}>${h.flow.from}`);
-      const flipped = !!rev && rev.m === s.m && rev.n >= FLOW_REV;
-      if (s.m - h.m > FLOW_HOLD || flipped || !s.bases.some((b) => b.id === h.flow.from) || !s.bases.some((b) => b.id === h.flow.to)) {
-        this.flowHold.delete(k);
-        continue;
-      }
-      out.push(h.flow);
-    }
-    return out;
-  }
-
   /** 수송 화살표(거점별 순수지로 어림한 흐름) */
   private drawFlows(s: SimState, mode: ArrowMode, sys: SysInfo | null): void {
-    const flows = this.heldFlows(s);
+    const flows = this.flowHold.step(s);
     if (!flows.length) return;
     const byId = new Map(s.bases.map((b) => [b.id, b]));
     const lineOfBase = (b: Base) => (b.loc === 'star' ? STAR : this.lineOf.get(b.body) ?? b.body);
@@ -1256,7 +1212,7 @@ export class SystemView3D {
     const nodes = new Map<string, ScreenNode>();
     const specs: ArrowSpec[] = [];
     for (const a of agg.values()) {
-      if (a.t < 0.05) continue;
+      if (a.t <= 0) continue;
       for (const key of [a.from, a.to]) {
         if (nodes.has(key)) continue;
         const np = nodePos(key);

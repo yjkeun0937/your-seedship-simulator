@@ -181,12 +181,17 @@ export function energyDetail(v: SimState): string {
 
 // ---------------------------------------------------------------- 관리력
 
-export function laborInfo(v: SimState): { free: number } {
-  // humanAvail 따위는 '배치하고 남은 몫'이다(economy.allocateLabor)
+export function laborInfo(v: SimState): { free: number; total: number; used: number; short: number; need: number; margin: number } {
+  // humanAvail 따위는 '배치하고 남은 몫'이다(economy.allocateLabor). 드론·안드로이드 1대 = 관리력 4
   const L = v.laborUse;
   const left = L.humanAvail + L.droneAvail * 4 + L.androidAvail * 4;
   const used = L.human + L.drone * 4 + L.android * 4;
-  return { free: used + left > 0 ? left / (used + left) : 0 };
+  const total = used + left;
+  const short = L.short ?? 0;
+  const need = L.need ?? used;
+  // 여유는 +(남은 몫 ÷ 총량), 부족은 −(못 채운 일자리 ÷ 수요). 드론이 놀아도 사람 일자리가 비면 부족으로 본다(v0.14.4)
+  const margin = short > 0.5 && need > 0 ? -short / need : total > 0 ? left / total : 0;
+  return { free: total > 0 ? left / total : 0, total, used, short, need, margin };
 }
 
 /** 비상 근무(v0.14): 단계·하루 근무 시간·사람 1명 관리력 */
@@ -220,7 +225,9 @@ export function laborDetail(v: SimState): string {
     row(['관리 AI 용량', `${num(L.ai)} / ${num(ai)}${L.aiIdle ? ` · 남은 ${num(L.aiIdle)}은 연구` : ''}`]),
     row(['드론 감독', `감독 1이 ${v.world.era.droneSpan}대`]),
     row(['공사에 쓴 일손', num(siteL)]),
+    row(['총량 / 사용량', `${num(laborInfo(v).total)} / ${num(laborInfo(v).used)}(드론·안드로이드 1대 = 4)`]),
     row(['여유(쓰지 않은 몫)', pct(laborInfo(v).free)]),
+    row(['못 채운 일자리', laborInfo(v).short > 0.5 ? `${num(laborInfo(v).short)} / 수요 ${num(laborInfo(v).need)}(${pct(laborInfo(v).short / Math.max(1, laborInfo(v).need))})` : '없음']),
     row(['근무', overworkText(v)]),
   ])}<b class="sub">투입처</b>${table(['분류', '사람', '드론', '안드로이드', 'AI'], rows)}`;
 }
