@@ -1,5 +1,6 @@
 // 한 달의 경제: 관리력 배치(10-3), 에너지와 저장(4-4), 유지보수(7-1), 생산(8장), 사람의 소비(11-7), 수송(7-2), 비축 상한(4-6).
 
+import { OP } from './tuning';
 import { BASES, CHAIN_ORDER, FAC, PARTS, RES_IDS, RES_MASS, type Res, type ResId } from './data';
 import {
   aiCap, capOf, chipPressure, event, extractCoef, facEff, gestating, housingAt, hqHousing, hqMul, locKey, modMul, popSplit, resZero, solarFactor, systemOf, thawingCount, upkeepOf,
@@ -134,7 +135,7 @@ export function allocateLabor(s: SimState): void {
     if (p.wait || paused) return;
     const base = s.bases.find((b) => b.id === p.base);
     if (!base) return;
-    jobs.push({ base, f: { type: '_proj', cap: 1, active: 0, labor: { h: 0, d: 0, a: 0, ai: 0 } }, need: p.labor, job: 1, care: false, pri: pSpeed === 'full' ? 4.9 : pSpeed === 'slow' ? 6 : 5.5, sys: systemOf(s, base), projIdx: i });
+    jobs.push({ base, f: { type: '_proj', cap: 1, active: 0, labor: { h: 0, d: 0, a: 0, ai: 0 } }, need: p.labor, job: OP.projJob as 1 | 2, care: false, pri: pSpeed === 'full' ? 4.9 : pSpeed === 'slow' ? 6 : 5.5, sys: systemOf(s, base), projIdx: i });
   });
   jobs.sort((a, b) => a.pri - b.pri || (a.base.id === 'ship' ? -1 : 0));
 

@@ -329,12 +329,10 @@ function demandCenters(s: SimState): Partial<Record<ResId, Place>> {
     if (b) for (const [r, v] of Object.entries(st.need) as [ResId, number][]) add(r, b, (v ?? 0) / 6);
   }
   // 대사업 사업장(v0.15, 4-2 ①): 남은 자재를 남은 기간(최소 24개월)으로 나눈 월 수요를 사업장 거점에 더한다.
-  // 모항 지표 올림 비용이 큰 시대(2050, 합금 1당 추진제 약 10)에는 넣지 않는다(0.1배로도 갇혔다): 궤도로 옮긴 제련소의 원료를 지표에서 올리느라
-  // 추진제 산업이 커져 보육 일손까지 빼앗고 비상 근무 3단계에 갇혔다(2050 시드 3·5·8·10)
-  const projW = (s.world.cost[`surface:${s.world.home}`]?.u ?? 0) > 5 ? 0 : 1;
+  // (1차 구현의 '올림 비용 5 초과면 넣지 않음'은 없앴다: ve가 기술 수준을 따라 T3에서 모든 연도가 같아졌다, 22-4 A)
   for (const d of projectDemand(s)) {
     const b = s.bases.find((x) => x.id === d.base);
-    if (b && projW > 0) add(d.r, b, d.v * projW);
+    if (b) add(d.r, b, d.v);
   }
   const out: Partial<Record<ResId, Place>> = {};
   for (const [r, m] of Object.entries(w) as [ResId, Map<string, { p: Place; v: number }>][]) {
@@ -591,9 +589,9 @@ export function operate(s: SimState): void {
     );
     // 인공자궁은 자연 출산보다 먼저 줄인다(배율의 제곱): 기세(아동·태아)가 커서 한계를 넘어서는 것을 막는다
     let want = Math.floor(Math.max(0, childSlack) * caution * capF * capF);
-    // 2050 인공자궁 확충(v0.15, 13장)의 짝: 첫 도약 뒤 비상 근무 2단계 이상이면 새로 돌리지 않는다.
+    // 인공자궁 가동(v0.15, 22-4: 모든 연도 같은 규칙): T2 이상에서 비상 근무 2단계 이상이면 새로 돌리지 않는다.
     // 늘린 장치가 계속 아이를 낳아 보육 일손이 비상 근무 3단계에 갇히던 판(케이론 2050 시드 3·5)
-    if (s.world.era.year === 2050 && s.tech.level >= 2 && (s.overwork?.level ?? 0) >= 2) want = 0;
+    if (s.tech.level >= 2 && (s.overwork?.level ?? 0) >= 2) want = 0;
     for (const b of womBases) {
       const free = Math.floor(b.fac.womb!.cap * 4 - s.gest.filter((g) => g.base === b.id).reduce((a, g) => a + g.n, 0));
       const n = Math.min(free, want);
@@ -732,12 +730,11 @@ export function operate(s: SimState): void {
   // 비상 근무 2단계 이상이면 드론 공장은 생존 공사(긴급 3): 일손을 덜 기계를 지을 일손이 없어 비상 근무가 끝나지 않는 덫을 끊는다
   if ((s.op.wantDrones > 0 || firstShort > 20) && droneFabCap < 1 && !s.sites.some((x) => x.fac === 'dronefab')) pushNeed('drones', 1, (s.overwork?.level ?? 0) >= 2 ? 3 : 2, `1차 관리력 부족 ${Math.round(firstShort)}${s.overwork?.level ? `(비상 근무 ${s.overwork.level}단계)` : ''}`);
   if (s.op.wantAndroids > 0 && s.bases.reduce((a, b) => a + (b.fac.androidfab?.cap ?? 0), 0) < 1 && !s.sites.some((x) => x.fac === 'androidfab')) pushNeed('androids', 1, 1.5 + 0.3 * Math.max(0, so.axes.ai / 100), `2·3차 관리력 부족 ${Math.round(upperShort)}`);
-  // 2050 인공자궁 확충(v0.15, 13장 (나) 완만): 첫 도약(T2) 뒤 장치 목표의 절반까지, 비상 근무 중에는 짓지 않는다
-  const y2050 = s.world.era.year === 2050;
-  if ((!y2050 || (s.tech.level >= 2 && (s.overwork?.level ?? 0) < 1)) && s.people.dormant <= 0) {
+  // 인공자궁실 건설(v0.15, 22-4: 모든 연도 같은 규칙): 기술 T2부터, 비상 근무 중에는 짓지 않는다. 장치 목표 × OP.wombTargetMul
+  if (s.tech.level >= 2 && (s.overwork?.level ?? 0) < 1 && s.people.dormant <= 0) {
     const devices = s.bases.reduce((a, b) => a + (b.fac.womb?.cap ?? 0) * 4, 0) + s.sites.reduce((a, x) => a + (x.fac === 'womb' ? x.cap * 4 : 0), 0);
     const emb = s.people.embryos.earth + s.people.embryos.local;
-    const target = Math.min(emb / 60, (20 + people * 0.02 * (0.5 + ax.expand)) * (1 + knob(s, 'wombTarget'))) * (y2050 ? 0.5 : 1);
+    const target = Math.min(emb / 60, (20 + people * 0.02 * (0.5 + ax.expand)) * (1 + knob(s, 'wombTarget'))) * OP.wombTargetMul;
     pushNeed('wombs', target - devices, 0.8, `장치 ${devices}대, 목표 ${Math.round(target)}대, 배아 ${emb}`);
   }
   if (people > 300 && !s.bases.some((b) => b.fac.observatory) && !s.sites.some((x) => x.fac === 'observatory')) pushNeed('observatory', 1, 0.6, '인구 300 이상, 탐지망 없음');

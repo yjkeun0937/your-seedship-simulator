@@ -301,6 +301,18 @@ export const ERAS: Record<EraYear, Era> = {
 
 // ---------------------------------------------------------------- 기술(8-11)
 
+/**
+ * 기술 수준 값(v0.15, 통합 기획서 22-4 (A) 기획자 결정: 시작 연도별로 다른 것은 시작 조건뿐).
+ * 설비 효율·추진 ve·드론 감독 수·인공자궁 출산 성공률·기대 수명 기준·순항 속도는 출발 연도가 아니라 정착지 기술 수준을 따른다.
+ * 값은 v0.14까지의 2050·2070·2090 시대값 그대로(T1·T2·T3). 도약 중에는 진행률만큼 사이 값, 끝나면 그 수준 값.
+ */
+export interface TechVals { e: number; ve: [number, number]; droneSpan: number; birthBase: number; lifeExp: number; cruise: number }
+export const TECH_VALS: Record<1 | 2 | 3, TechVals> = {
+  1: { e: 1.0, ve: [4.4, 20], droneSpan: 5, birthBase: 0.95, lifeExp: 85, cruise: 0.03 },
+  2: { e: 1.2, ve: [9, 30], droneSpan: 20, birthBase: 0.99, lifeExp: 95, cruise: 0.06 },
+  3: { e: 1.5, ve: [9, 60], droneSpan: 50, birthBase: 0.995, lifeExp: 115, cruise: 0.12 },
+};
+
 /** 시설 등급이 수준보다 한·두 단계 높을 때의 계수 */
 export const TIER_COEF = [1.0, 0.7, 0.5];
 export const LEAP = {

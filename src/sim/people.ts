@@ -1,6 +1,7 @@
 // 사람(11장), 사회 지표(14장), 기술 도약(8-11).
 
-import { BASES, FAC, LEAP, LEAP_ENERGY_SHARE, LEAP_SHARE, RESEARCH, gravityBirthMult } from './data';
+import { BASES, FAC, LEAP, LEAP_ENERGY_SHARE, LEAP_SHARE, RESEARCH, TECH_VALS, gravityBirthMult } from './data';
+import { computeCosts } from './world';
 import { overworkEffect } from './overwork';
 import { addMod, buildCost, capOf, event, fmt, gravityOf, modMul, popSplit, researchBonus, thawingCount } from './model';
 import { between, binomial, poisson, rng } from './rng';
@@ -186,6 +187,21 @@ export function leapPlan(s: SimState): { months: number; cost: LeapCost; energy:
   };
 }
 
+/** 기술 수준 값(TECH_VALS)을 시대값 자리(world.era)에 넣는다. 도약 중에는 진행률만큼 사이 값. ve가 바뀌면 수송 비용을 다시 계산한다 */
+export function applyTechVals(s: SimState): void {
+  const L = s.tech.level;
+  const lp = s.tech.leap;
+  const a = TECH_VALS[L];
+  const b = lp ? TECH_VALS[lp.to] : a;
+  const p = lp ? lp.progress : 0;
+  const mix = (x: number, y: number) => x + (y - x) * p;
+  const era = s.world.era;
+  const ve: [number, number] = [mix(a.ve[0], b.ve[0]), mix(a.ve[1], b.ve[1])];
+  const veChanged = Math.abs(ve[0] - era.ve[0]) > 1e-9 || Math.abs(ve[1] - era.ve[1]) > 1e-9;
+  s.world.era = { ...era, e: mix(a.e, b.e), ve, droneSpan: Math.round(mix(a.droneSpan, b.droneSpan)), birthBase: mix(a.birthBase, b.birthBase), lifeExp: mix(a.lifeExp, b.lifeExp) };
+  if (veChanged) computeCosts(s.world);
+}
+
 export function techStep(s: SimState): void {
   const lp = s.tech.leap;
   if (!lp) return;
@@ -198,9 +214,11 @@ export function techStep(s: SimState): void {
     s.flow[r].use += v;
   }
   lp.progress = Math.min(1, lp.progress + 1 / lp.months);
+  applyTechVals(s);
   if (lp.progress >= 1) {
     s.tech.level = lp.to;
     s.tech.leap = undefined;
+    applyTechVals(s);
     event(s, 'leapEnd', `기술 도약 완료: T${lp.to} 시설을 제 효율로 쓸 수 있다`);
     leapDone(s);
   }

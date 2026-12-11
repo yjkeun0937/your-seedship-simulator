@@ -5,7 +5,7 @@
 //   - 진행: 일손 × 사기 출력, 모은 자재 비율을 앞지르지 않는다. 기간 × (1 − 연구 보너스)
 //   - 외부 항성계 목록(6장): 판 시작 때 만들고 실제 값은 숨긴다. 망원경은 추정치, 탐사선은 실제 값
 
-import { FAC, RES_IDS, RES_NAME, type Res, type ResId } from './data';
+import { FAC, RES_IDS, RES_NAME, TECH_VALS, type Res, type ResId } from './data';
 import { addMod, event, fmt, popSplit, researchBonus } from './model';
 import { addResearch } from './research';
 import { rng, between } from './rng';
@@ -226,6 +226,8 @@ const VOTE: Partial<Record<ProjKind, { two: boolean; aff: Partial<Record<'expand
   elevator: { two: false, aff: { risk: 1, expand: 1 } },
 };
 const SWARM_VOTE_AFF = { expand: 1, ai: 1 };
+/** 두 번 표결의 2차 기준(2026-12-11 기획자 결정: 한번 시작된 것은 더 진행하기 쉽게) */
+export const VOTE2_NEED = 50;
 /** 재투표 대기(부결 뒤 10년), 두 번 표결의 간격(10년) */
 const VOTE_WAIT_M = 120;
 const VOTE_GAP_M = 120;
@@ -234,8 +236,8 @@ const VOTE_GAP_M = 120;
 const SHARE: Record<Speed, { frac: number; keep: number }> = { slow: { frac: 0, keep: 0 }, normal: { frac: 0.15, keep: 6 }, full: { frac: 0.35, keep: 3 } };
 /** 탐사선 소실 확률(6-3) */
 const PROBE_LOSS = 0.15;
-/** 순항 속도(광속 비율, 통합 기획서 시대표). 탐사선은 × 2 */
-const CRUISE: Record<number, number> = { 2050: 0.03, 2070: 0.06, 2090: 0.12 };
+/** 순항 속도(광속 비율): 정착지 기술 수준 값(TECH_VALS, 22-4 A). 탐사선은 × 2 */
+const cruiseOf = (s: SimState) => TECH_VALS[s.tech.level].cruise;
 
 // ---------------------------------------------------------------- 상태
 
@@ -289,8 +291,8 @@ function beginStage(s: SimState, p: Project): void {
   p.need = stageNeed(s, p);
   p.got = {};
   p.monthsTotal = p.monthsLeft = stageMonths(s, p);
-  // 일손: 자재 1,000당 1(10~300). 큰 사업은 노는 일손을 꽤 쓴다(4-4 일손 유휴 목표)
-  p.labor = Math.max(10, Math.min(300, 10 + massOf(p.need) / 1000));
+  // 일손: 자재 300당 1(10~1,000). 큰 사업은 노는 일손을 꽤 쓴다(4-4 일손 유휴 목표, 2026-12-11 기획자 결정: 늘려서 시험)
+  p.labor = Math.max(10, Math.min(1000, 10 + massOf(p.need) / 300));
   p.stageM = s.m;
   p.segMade = 0;
   const d = stageDef(p);
@@ -672,7 +674,7 @@ function swarmBase(s: SimState): Base {
 }
 
 function swarmVote(s: SimState, p: Project, round: 1 | 2): boolean {
-  const r = holdVote(s, 'swarm', round === 1 ? '스웜 집광 띠 결의(공장 증설·구획 생산)' : '스웜 집광 띠 결의(구획 배치)', 66.7, SWARM_VOTE_AFF, round);
+  const r = holdVote(s, 'swarm', round === 1 ? '스웜 집광 띠 결의(공장 증설·구획 생산)' : '스웜 집광 띠 결의(구획 배치)', round === 1 ? 66.7 : VOTE2_NEED, SWARM_VOTE_AFF, round);
   if (round === 1) {
     if (!r.pass) {
       // 부결: 10년 뒤 다시 올린다(그동안 3단계까지의 스웜은 그대로 돈다)
@@ -692,7 +694,7 @@ function tryVote2(s: SimState, p: Project): void {
   if (p.kind !== 'seedship' || p.vote2After === undefined || s.m < p.vote2After) return;
   const dest = bestDestination(s);
   if (!dest) return;
-  const r = holdVote(s, 'seedship', `씨앗선 출항 결의(목적지 ${dest.name})`, 66.7, VOTE.seedship!.aff, 2);
+  const r = holdVote(s, 'seedship', `씨앗선 출항 결의(목적지 ${dest.name})`, VOTE2_NEED, VOTE.seedship!.aff, 2);
   if (!r.pass) {
     p.vote2After = s.m + VOTE_WAIT_M;
     return;
@@ -835,7 +837,7 @@ function launchSeedship(s: SimState, p: Project): void {
   s.people.embryos.earth -= emb - fromLocal;
   const drones = Math.min(200, s.drones * 0.1);
   s.drones -= drones;
-  const v = (CRUISE[s.world.era.year] ?? 0.06) * (ps.laser ? 1.5 : 1);
+  const v = cruiseOf(s) * (ps.laser ? 1.5 : 1);
   const dist = dest?.dist ?? 8;
   const arriveM = s.m + Math.round((dist / v) * 12);
   if (dest) (dest.seeds ??= []).push({ launchM: s.m, arriveM, n: Math.round(left) });
@@ -873,7 +875,7 @@ export function pickProbeTarget(s: SimState, p: Project, star: string | undefine
     finish(s, p, '');
     return '보낼 별이 없다';
   }
-  const v = (CRUISE[s.world.era.year] ?? 0.06) * 2 * (ps.laser ? 1.5 : 1);
+  const v = cruiseOf(s) * 2 * (ps.laser ? 1.5 : 1);
   const travelM = Math.round((st.dist / v) * 12);
   const lost = rng(s.seed, '탐사선', `${st.id}:${s.m}`)() < PROBE_LOSS;
   st.probe = { launchM: s.m, arriveM: s.m + travelM, dataM: s.m + travelM + Math.round(st.dist * 12), lost };

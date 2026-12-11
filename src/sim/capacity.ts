@@ -8,7 +8,7 @@
 //   공간당 식량 = 그 식량 시설들의 최대 산출(× 시대 e) ÷ 그 공간
 //   최대 인구 = 쓸 수 있는 공간 × 식량 공간 비율 × 공간당 식량 ÷ 100(1명 1개월 식량)
 
-import { BASES, FAC } from './data';
+import { BASES, FAC, TECH_VALS } from './data';
 import { modMul, researchBonus } from './model';
 import { OP } from './tuning';
 import type { SimState } from './types';
@@ -52,7 +52,8 @@ export function estimateCapacity(s: SimState): Capacity {
   if (OP.capMode === 'final') {
     // 400년 완주 판의 마지막 식량 시설 공간 비율 × (식량 시설 기본 산출/공간 × 그 시대의 400년 효율)
     foodShare = OP.capFoodShare;
-    foodPerSpace = ((FAC.hydro.outputs?.food ?? 500) / FAC.hydro.space) * s.world.era.e * OP.capFoodEffMul;
+    // v0.15(22-4 A): 400년 효율은 출발 연도가 아니라 T3 효율 기준(모든 연도가 같은 규칙)
+    foodPerSpace = ((FAC.hydro.outputs?.food ?? 500) / FAC.hydro.space) * TECH_VALS[3].e * OP.capFoodEffMul;
   }
   return { space, foodShare, foodPerSpace, maxPop: (space * foodShare * foodPerSpace) / 100, eff0: effNow(s) };
 }

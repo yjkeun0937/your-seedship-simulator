@@ -1,7 +1,8 @@
 // v0.15 대사업(프로젝트 문서 `claude/v0.15-기획-초안.md`, 통합 기획서 17-2~17-4)
 import { describe, expect, it } from 'vitest';
 import { initState, runSim } from '../src/sim/sim';
-import { FAC } from '../src/sim/data';
+import { FAC, TECH_VALS } from '../src/sim/data';
+import { applyTechVals } from '../src/sim/people';
 import { POLICY } from '../src/sim/story/policies';
 import { AGENDAS } from '../src/sim/story/agenda';
 import { STAGES, PROJ_KINDS, canStart, ensureStars, gravityMul, holdVote, projState, voteRate } from '../src/sim/projects';
@@ -29,6 +30,23 @@ describe('v0.15 대사업', () => {
     expect(gravityMul(0.1)).toBeCloseTo(0.37, 2);
     for (const k of PROJ_KINDS) expect(POLICY[`${k}!`]).toBeTruthy();
     for (const id of ['mega', 'megaSpeed', 'probe']) expect(AGENDAS.some((a) => a.id === id)).toBe(true);
+  });
+
+  it('기술 수준 값(22-4 A): 출발 연도와 상관없이 기술 수준을 따르고, 도약 중에는 사이 값, ve가 바뀌면 수송 비용도 바뀐다', () => {
+    const s = initState(opt(2050));
+    expect(s.world.era.e).toBe(TECH_VALS[1].e);
+    const u0 = s.world.cost[`surface:${s.world.home}`].u;
+    s.tech.leap = { to: 2, startM: 0, months: 36, progress: 0.5, cost: { alloy: 0, chip: 0 }, energy: 0 };
+    applyTechVals(s);
+    expect(s.world.era.e).toBeCloseTo(1.1, 5);
+    s.tech.leap = undefined;
+    s.tech.level = 3;
+    applyTechVals(s);
+    const t = initState(opt(2090));
+    expect(s.world.era.e).toBe(t.world.era.e);
+    expect(s.world.era.droneSpan).toBe(t.world.era.droneSpan);
+    expect(s.world.cost[`surface:${s.world.home}`].u).toBeCloseTo(t.world.cost[`surface:${t.world.home}`].u, 6);
+    expect(s.world.cost[`surface:${s.world.home}`].u).toBeLessThan(u0);
   });
 
   it('T3 전에는 어떤 대사업도 착수할 수 없다', () => {
