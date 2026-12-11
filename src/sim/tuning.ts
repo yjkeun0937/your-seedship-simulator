@@ -55,6 +55,8 @@ export interface OpParams {
   projJob: number;
   /** 씨앗선 건조(1~4단계) 자재 배율 — 시험용 */
   seedCostMul: number;
+  /** 모든 대사업(모든 단계·스웜 구획) 자재·기간 배율 — 시험용 */
+  projCostMul: number;
   capFoodShare: number;
   capFoodEffMul: number;
   /** 위기로 보는 식량 부족률 */
@@ -94,6 +96,7 @@ export const OP_DEFAULT: OpParams = {
   wombTargetMul: 1,
   projJob: 1,
   seedCostMul: 1,
+  projCostMul: 1,
   // 케이론 2050·2070·2090 각 2판(수용 한계 없이 400년)의 마지막 상태: 식량 시설 공간 비율 평균 0.489,
   // 식량 시설 효율은 세 시대 모두 상한(시대 e × 1.6)이었다(1.6 / 1.92 / 2.4)
   capFoodShare: 0.489,
