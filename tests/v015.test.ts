@@ -65,10 +65,10 @@ describe('v0.15 대사업', () => {
     expect(projState(s).votes.length).toBe(1);
     expect(v.rate).toBeGreaterThan(0);
     expect(s.events.some((e) => e.kind === 'project' && e.text.includes('시험 결의'))).toBe(true);
-    // 씨앗선 출항 뒤 감소: −20%p에서 해마다 1%p
+    // 씨앗선 출항 뒤 감소: −30%p에서 해마다 1%p
     projState(s).seedLaunchM = s.m - 7 * 12;
     const after = voteRate(s, 'seedship', { expand: 2, risk: 1 });
-    expect(after.factors.find((f) => f.name === '씨앗선 출항 뒤')?.v).toBe(-13);
+    expect(after.factors.find((f) => f.name === '씨앗선 출항 뒤')?.v).toBe(-23);
   });
 
   it('2090 케이론(자동 추천) 120년: 조선소가 서고, 운영자는 스웜 구획을 직접 짓지 않는다', () => {
