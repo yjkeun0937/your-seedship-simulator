@@ -226,6 +226,11 @@ const VOTE: Partial<Record<ProjKind, { two: boolean; aff: Partial<Record<'expand
   elevator: { two: false, aff: { risk: 1, expand: 1 } },
 };
 const SWARM_VOTE_AFF = { expand: 1, ai: 1 };
+/**
+ * 찬성률의 기준값(2026-12-11 기획자 결정): 처음 사양 50%에서는 씨앗선 1차 표결의 평균 찬성이 55.6%라(2070 3판 51번 중 2번 통과)
+ * 평균이 문턱 66.7% 근처에 오도록 +11을 올렸다. 모든 결의에 같이 건다
+ */
+export const VOTE_BASE = 61;
 /** 두 번 표결의 2차 기준(2026-12-11 기획자 결정: 한번 시작된 것은 더 진행하기 쉽게) */
 export const VOTE2_NEED = 50;
 /** 재투표 대기(부결 뒤 10년), 두 번 표결의 간격(10년) */
@@ -468,7 +473,7 @@ export function voteRate(s: SimState, kind: ProjKind, aff: Partial<Record<'expan
     const v = -Math.max(0, 20 - Math.floor(y));
     if (v < 0) f.push({ name: '씨앗선 출항 뒤', v });
   }
-  const base = 50 + f.reduce((a, x) => a + x.v, 0);
+  const base = VOTE_BASE + f.reduce((a, x) => a + x.v, 0);
   const width = (so.cohesion >= 70 ? 4 : 8) * (1 + so.polarization / 50);
   return { base, factors: f, width };
 }
@@ -482,9 +487,9 @@ export function holdVote(s: SimState, kind: ProjKind, label: string, need: numbe
   const rec: VoteRec = { m: s.m, kind, label, round, need, rate, pass, factors, roll };
   ps.votes.push(rec);
   const fx = factors.map((x) => `${x.name} ${x.v >= 0 ? '+' : ''}${x.v.toFixed(1)}%p`).join(', ');
-  event(s, 'project', `결의 ${round === 2 ? '2차 ' : ''}표결: ${label} — 찬성 ${rate.toFixed(1)}%(기준 ${need}%) ${pass ? '통과' : '부결'}. 기준 50%, ${fx}, 무작위 ±${width.toFixed(1)}%p`, {
+  event(s, 'project', `결의 ${round === 2 ? '2차 ' : ''}표결: ${label} — 찬성 ${rate.toFixed(1)}%(기준 ${need}%) ${pass ? '통과' : '부결'}. 기준 ${VOTE_BASE}%, ${fx}, 무작위 ±${width.toFixed(1)}%p`, {
     data: { kind, star: 1, vote: pass ? 1 : 0 },
-    trace: { base: 50, factors: [...factors.map((x) => ({ name: x.name, value: x.v.toFixed(1) })), { name: '무작위 폭', value: `±${width.toFixed(1)}` }], final: rate, roll },
+    trace: { base: VOTE_BASE, factors: [...factors.map((x) => ({ name: x.name, value: x.v.toFixed(1) })), { name: '무작위 폭', value: `±${width.toFixed(1)}` }], final: rate, roll },
   });
   if (pass && rate >= 72) addMemory(s, { card: 'vote-together', label: '함께 고른 미래', years: 10, effects: { cohesion: 3 }, story: `${label}을(를) 큰 표 차로 통과시켰다` });
   else if (pass) addMemory(s, { card: 'vote-split', label: '갈라진 찬성', years: 10, effects: { cohesion: 1, polarization: 3 }, story: `${label}이(가) 근소하게 통과했다` });
