@@ -198,7 +198,7 @@ export class StatsPanel {
 
   private modifiers(v: SimState): void {
     const act = v.modifiers.filter((md) => modActive(md, v.m));
-    const SRC: Record<Modifier['source'], string> = { card: '도착 카드', earth: '지구', event: '사건', facility: '시설', location: '위치', choice: '선택', discovery: '발견', tech: '기술', era: '시대', labor: '노동' };
+    const SRC: Record<Modifier['source'], string> = { card: '도착 카드', earth: '지구', event: '사건', facility: '시설', location: '위치', choice: '선택', discovery: '발견', tech: '기술', era: '시대', labor: '노동', project: '대사업' };
     const KIND: Record<string, string> = { efficiency: '전역 효율', facilityEff: '시설 효율', upkeep: '유지보수', leapCost: '도약 비용', risk: '위험 확률', society: '사회', yield: '산출', modifier: '다른 모디파이어', morale: '사기', aiCap: 'AI 용량', thaw: '해동 한도', harm: '나쁜 효과 감쇄', overwork: '비상 근무 부담' };
     const CH: Record<string, string> = { morale: '사기', legitimacy: '정당성', birth: '자연 출생', accident: '생명유지 사고' };
     const size = (md: Modifier, value: number) => {

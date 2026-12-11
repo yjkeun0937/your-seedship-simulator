@@ -153,9 +153,9 @@ describe('AI 연결(v0.14)', () => {
     expect(isBig('labor', '비상 근무 1단계 선포: …', 40)).toBe(false);
   });
 
-  it('엔진 목록을 새로 시작했다', () => {
-    expect(VERSION).toBe('0.14.4');
-    expect([...SAME_ENGINE]).toEqual(['0.14.4', '0.14.3', '0.14.2']);
+  it('엔진 목록을 새로 시작했다(v0.15에서 다시 새로 시작)', () => {
+    expect(VERSION).toBe('0.15.0');
+    expect([...SAME_ENGINE]).toEqual(['0.15.0']);
   });
 
   const settings = { autoDecide: 'recommend' as const, holdSec: 10, holdInfinite: false, pregenerate: false };

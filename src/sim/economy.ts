@@ -1,5 +1,6 @@
 // 한 달의 경제: 관리력 배치(10-3), 에너지와 저장(4-4), 유지보수(7-1), 생산(8장), 사람의 소비(11-7), 수송(7-2), 비축 상한(4-6).
 
+import { OP } from './tuning';
 import { BASES, CHAIN_ORDER, FAC, PARTS, RES_IDS, RES_MASS, type Res, type ResId } from './data';
 import {
   aiCap, capOf, chipPressure, event, extractCoef, facEff, gestating, housingAt, hqHousing, hqMul, locKey, modMul, popSplit, resZero, solarFactor, systemOf, thawingCount, upkeepOf,
@@ -42,6 +43,8 @@ interface Job {
   pri: number;
   sys: string;
   siteIdx?: number;
+  /** 대사업 일자리(v0.15) */
+  projIdx?: number;
   /** 생존 일자리(비상 근무 판단, v0.14): 발전·본부·거주·식량·보육 최소·생존 공사 */
   surv?: boolean;
 }
@@ -122,6 +125,18 @@ export function allocateLabor(s: SimState): void {
     // 예전에는 1.8이라 '비축 6개월 미만' 산업 시설(1.2)·드론 공장(1.2)에 밀려 식량 위기 중 농장 공사가 10년 넘게 멈췄다(v0.11 수정)
     jobs.push({ base, f: { type: '_site', cap: 1, active: 0, labor: { h: 0, d: 0, a: 0, ai: 0 } }, need: st.labor, job: 1, care: false, pri: (st.pri ?? 1) >= 3 ? 1.1 : st.pledge ? 1.9 : 5, sys: systemOf(s, base), siteIdx: i, surv: (st.pri ?? 1) >= 3 });
   });
+  // 대사업(v0.15, 3-3): 1차 일(드론 가능), 생존 일자리가 아니다. 보통·느긋은 보통 공사 다음, 총력은 보통 공사 앞(시설 일자리 다음).
+  // 총력을 시설 일자리 앞(약속 공사 다음)에 두면 2050 판에서 산업·보육이 일손을 잃어 비상 근무 3단계에 갇혔다
+  const proj = s.projects ?? [];
+  const pSpeed = s.proj?.speed ?? 'normal';
+  const paused = (s.proj?.pauseUntil ?? -1) > s.m;
+  proj.forEach((p, i) => {
+    p.laborGot = 0;
+    if (p.wait || paused) return;
+    const base = s.bases.find((b) => b.id === p.base);
+    if (!base) return;
+    jobs.push({ base, f: { type: '_proj', cap: 1, active: 0, labor: { h: 0, d: 0, a: 0, ai: 0 } }, need: p.labor, job: OP.projJob as 1 | 2, care: false, pri: pSpeed === 'full' ? 4.9 : pSpeed === 'slow' ? 6 : 5.5, sys: systemOf(s, base), projIdx: i });
+  });
   jobs.sort((a, b) => a.pri - b.pri || (a.base.id === 'ship' ? -1 : 0));
 
   const supervise = (dr: number, sys: string): number => {
@@ -140,11 +155,13 @@ export function allocateLabor(s: SimState): void {
   };
 
   let survNeed = 0, survShort = 0, needAll = 0, shortAll = 0;
+  // 대사업이 쓴 일손(보통·느긋): 자동 운영자 계획의 '남는 일손'에 되돌려 센다(대사업은 노는 일손만 쓴다)
+  const projUsed = { h: 0, d: 0, a: 0 };
   for (const j of jobs) {
     let rem = j.need;
     const L = j.f.labor;
     if (rem <= 0) {
-      if (j.siteIdx === undefined) {
+      if (j.siteIdx === undefined && j.projIdx === undefined) {
         j.f.active = 0;
         j.f.limit = 'idle';
       }
@@ -201,8 +218,15 @@ export function allocateLabor(s: SimState): void {
     if (j.siteIdx !== undefined) {
       s.sites[j.siteIdx].laborGot = got;
       s.sites[j.siteIdx].hShare = humanShare(j.f);
-    }
-    else {
+    } else if (j.projIdx !== undefined) {
+      if (pSpeed !== 'full') {
+        projUsed.h += L.h;
+        projUsed.d += L.d;
+        projUsed.a += L.a;
+      }
+      proj[j.projIdx].laborGot = got;
+      proj[j.projIdx].hShare = humanShare(j.f);
+    } else {
       const full = FAC[j.f.type].labor * j.f.cap;
       j.f.active = Math.min(1, (j.need - Math.max(0, rem)) / full);
       if (got < 0.999) j.f.limit = 'labor';
@@ -229,7 +253,7 @@ export function allocateLabor(s: SimState): void {
   s.laborUse = {
     aiIdle: aiLeft, need: needAll, short: shortAll,
     human: startH - pool.h, drone: startD - pool.d, android: startA - pool.a, ai: aiStart - aiLeft,
-    idle: startH > 0 ? pool.h / startH : 0, humanAvail: Math.max(0, pool.h - extra), droneAvail: pool.d, androidAvail: pool.a,
+    idle: startH > 0 ? pool.h / startH : 0, humanAvail: Math.max(0, pool.h + projUsed.h - extra), droneAvail: pool.d + projUsed.d, androidAvail: pool.a + projUsed.a,
   };
 }
 
@@ -540,11 +564,30 @@ export function peopleConsumption(s: SimState, net: Net): void {
 
 // ---------------------------------------------------------------- 수송(7-2)
 
+/** 처리 용량(화물 질량/월): 질량 투사기 용량 1당, 우주 엘리베이터, 가속 발사대 */
+export const MASSDRIVER_CAP = 10000;
+export const ELEVATOR_CAP = 5000;
+export const LAUNCHER_CAP = 100000;
+
 export function transportStep(s: SimState, net: Net): void {
   const w = s.world;
   let prop = 0;
   let energy = 0;
   const byId = new Map(s.bases.map((b) => [b.id, b]));
+  // 올림 장치(v0.15, 7-2·7-6·7-9): 천체별 처리 용량(화물 질량/월)과 질량 1당 에너지. 싼 것부터 쓴다.
+  // 가속 발사대가 있는 천체는 질량 투사기를 세지 않는다
+  const lift = new Map<string, { cap: number; e: number }[]>();
+  const launch = new Set((s.proj?.done ?? []).filter((d) => d.kind === 'launcher').map((d) => d.body));
+  for (const b of s.bases) {
+    if (b.loc !== 'surface') continue;
+    const arr = lift.get(b.body) ?? [];
+    if (b.fac.massdriver && !launch.has(b.body)) arr.push({ cap: MASSDRIVER_CAP * b.fac.massdriver.cap, e: 1.1 });
+    if (b.fac.elevator) arr.push({ cap: ELEVATOR_CAP, e: 23 });
+    lift.set(b.body, arr);
+  }
+  for (const body of launch) (lift.get(body) ?? lift.set(body, []).get(body)!).push({ cap: LAUNCHER_CAP, e: 1.1 });
+  for (const arr of lift.values()) arr.sort((a, b) => a.e - b.e);
+  const liftNow: Record<string, number> = {};
   for (const r of RES_IDS) {
     const mass = RES_MASS[r];
     if (mass <= 0) continue;
@@ -571,13 +614,22 @@ export function transportStep(s: SimState, net: Net): void {
         const b = byId.get(id);
         if (!b) return 0;
         let c = w.cost[locKey(b)]?.[dir] ?? 0;
-        // 엘리베이터·질량 투사기: 올림을 에너지로(처리 용량 안에서)
+        // 엘리베이터·질량 투사기·가속 발사대: 올림을 에너지로(처리 용량 안에서, 넘는 몫은 추진제)
         if (dir === 'u' && b.loc === 'surface') {
-          const el = s.bases.some((x) => x.body === b.body && x.fac.elevator);
-          const md = b.fac.massdriver;
-          if (el || md) {
-            energy += (el ? 23 : 1.1) * Math.abs(net.get(id)![r]) * mass;
-            c = w.cost[`orbit:${b.body}`]?.u ?? 0;
+          const m = Math.abs(net.get(id)![r]) * mass;
+          liftNow[id] = (liftNow[id] ?? 0) + m * c;
+          const chans = lift.get(b.body) ?? [];
+          let left = m;
+          for (const ch of chans) {
+            const t = Math.min(left, ch.cap);
+            if (t <= 0) continue;
+            ch.cap -= t;
+            left -= t;
+            energy += ch.e * t;
+          }
+          if (m > 0 && left < m) {
+            const f = (m - left) / m;
+            c = f * (w.cost[`orbit:${b.body}`]?.u ?? 0) + (1 - f) * c;
           }
         }
         return c;
@@ -620,6 +672,9 @@ export function transportStep(s: SimState, net: Net): void {
   s.flow.prop.use += used;
   s.transport = { prop, short: prop > 0 ? 1 - used / prop : 0, net: netRecord(net, byId) };
   s.op.transportPenalty = s.transport.short;
+  // 지표 거점별 올림 추진제(장치가 없을 때의 값)의 12개월 평균(질량 투사기 짓는 조건, 7-9)
+  const lp = (s.op.liftProp ??= {});
+  for (const b of s.bases) if (b.loc === 'surface') lp[b.id] = (lp[b.id] ?? 0) * (11 / 12) + (liftNow[b.id] ?? 0) / 12;
   s.energy.use += energy;
   if (s.transport.short > 0.05 && s.m % 6 === 0) event(s, 'shortage', `수송 부족: 추진제가 ${Math.round(s.transport.short * 100)}% 모자라 거점 사이 운송이 늦어진다`);
 }

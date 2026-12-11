@@ -35,6 +35,8 @@ export interface Base {
   residents: number;
   gravity: number;
   createdM: number;
+  /** 우주 조선소 공작 공장이 있는 거점(v0.15): 제련소·첨단 부품 공장 효율 ×1.15 */
+  workshop?: boolean;
 }
 
 export type SiteKind = 'build' | 'newbase' | 'space' | 'relocate';
@@ -135,7 +137,7 @@ export interface Society {
 
 export interface Modifier {
   id: string;
-  source: 'card' | 'earth' | 'event' | 'facility' | 'location' | 'choice' | 'discovery' | 'tech' | 'era' | 'labor';
+  source: 'card' | 'earth' | 'event' | 'facility' | 'location' | 'choice' | 'discovery' | 'tech' | 'era' | 'labor' | 'project';
   target: {
     /** harm: 나쁜 효과 감쇄(생존 열망, v0.14). overwork: 비상 근무 부담(채널별 값, 화면·추적용. 효과는 overwork.ts가 건다) */
     kind: 'efficiency' | 'facilityEff' | 'upkeep' | 'leapCost' | 'risk' | 'society' | 'yield' | 'modifier' | 'morale' | 'aiCap' | 'thaw' | 'harm' | 'overwork';
@@ -172,7 +174,7 @@ export interface CodeEvent {
   kind:
     | 'policy' | 'complete' | 'newbase' | 'thaw' | 'thawEnd' | 'birth' | 'birthFail' | 'podLoss' | 'shortage' | 'blackout' | 'risk' | 'earth'
     | 'explore' | 'discovery' | 'leap' | 'leapEnd' | 'relocate' | 'alert' | 'milestone' | 'capture' | 'ending' | 'choice' | 'judge' | 'social'
-    | 'card' | 'labor';
+    | 'card' | 'labor' | 'project';
   text: string;
   ref?: string;
   data?: Record<string, number | string>;
@@ -297,6 +299,8 @@ export interface SimState {
     chipTight?: boolean; energyPlan?: number; foodNoRoom?: number; seedshipPush?: boolean; deathAvg?: number; capF?: number;
     /** 자재가 모자라 막힌 양(다음 달 그 자재의 생산을 늘린다) */
     blocked: Partial<Record<ResId, number>>;
+    /** 지표 거점별 올림 추진제 12개월 평균(v0.15, 질량 투사기) */
+    liftProp?: Record<string, number>;
     /** 약속 공사 대기열(v0.14.1): 선택이 확정한 공사. 자리가 없으면 넓히며 다음 달 다시 놓는다 */
     pledges?: Pledge[];
   };
@@ -315,6 +319,11 @@ export interface SimState {
   overwork?: import('./overwork').OverworkState;
   /** 개척선에 싣고 온 탐사선(v0.14.1). 다 쓰면 탐사선을 만든다 */
   probes?: number;
+  /** 대사업(v0.15) */
+  projects?: import('./projects').Project[];
+  proj?: import('./projects').ProjState;
+  /** 외부 항성계 목록(v0.15). 실제 값은 숨긴다 */
+  stars?: import('./projects').ExtStar[];
   /** 거점 본부 소급 확인을 했다(v0.14) */
   hqChecked?: boolean;
   /** 결말 판정용 카운터(v0.14): 퇴보 개월, 깨어 있는 사람 0 개월, 사람 0 개월 */

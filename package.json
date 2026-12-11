@@ -1,7 +1,7 @@
 {
   "name": "your-seedship-simulator",
   "private": true,
-  "version": "0.13.1",
+  "version": "0.15.0",
   "description": "관전형 우주 개척 이야기 생성기 시제품",
   "type": "module",
   "scripts": {
@@ -15,7 +15,8 @@
     "story": "vite-node tools/storyReport.ts --",
     "social": "vite-node tools/socialReport.ts --",
     "evalcalib": "vite-node tools/evalCalib.ts --",
-    "gradecalib": "vite-node tools/gradeCalib.ts --"
+    "gradecalib": "vite-node tools/gradeCalib.ts --",
+    "mega": "vite-node tools/megaReport.ts --"
   },
   "devDependencies": {
     "typescript": "^5.9.3",

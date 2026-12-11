@@ -198,7 +198,7 @@ export function startRelocate(s: SimState, from: Base, to: Base, fac: string, n:
 
 let baseCounter = 0;
 const KIND_NAME: Record<BaseKind, string> = {
-  settlement: '정착지', outpost: '기지', station: '정거장', deepbase: '우주 기지', floatbase: '부유 기지', habitat: '회전 거주구', swarm: '스웜', ship: '개척선',
+  settlement: '정착지', outpost: '기지', station: '정거장', deepbase: '우주 기지', floatbase: '부유 기지', habitat: '회전 거주구', megahab: '거대 거주구', swarm: '스웜', ship: '개척선',
 };
 
 export function sitesStep(s: SimState, take: (r: ResId, amt: number, baseId: string) => void): void {

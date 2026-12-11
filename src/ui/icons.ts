@@ -9,6 +9,7 @@ export const BASE_ICON: Record<BaseKind, string> = {
   deepbase: 'M4 18l8-13 8 13z M8 18v-4h8v4',
   floatbase: 'M5 11a7 4 0 1 0 14 0a7 4 0 1 0 -14 0z M8 15l-1 4 M16 15l1 4 M12 15v5',
   habitat: 'M12 4a8 8 0 1 0 0.01 0z M12 8a4 4 0 1 0 0.01 0z M12 4v4 M12 16v4 M4 12h4 M16 12h4',
+  megahab: 'M3 9h18v6H3z M6 9v6 M10 9v6 M14 9v6 M18 9v6 M12 4v5 M12 15v5',
   swarm: 'M12 9a3 3 0 1 0 0.01 0z M3 12c3-5 15-5 18 0 M3 12c3 5 15 5 18 0 M7 5l1 1 M17 5l-1 1 M7 19l1-1 M17 19l-1-1',
   ship: 'M3 12l5-3h9l4 3-4 3H8z M8 9l2-4h4l1 4 M8 15l2 4h4l1-4',
 };

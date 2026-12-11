@@ -201,13 +201,13 @@ export function buildChoice(s: SimState, seg: number): { agenda: NonNullable<Seg
   let def: AgendaDef = pick.def;
   const want = optionCount(s, seg);
   const last = s.story?.last?.policy;
-  const cand = (d: AgendaDef) => d.options.flatMap((id, i) => {
+  const cand = (d: AgendaDef) => (d.order?.(s) ?? d.options).flatMap((id, i) => {
     const p = POLICY[id];
     if (!p) return [];
     const f = p.feasible(s);
     if (!f) return [];
     const room = p.room?.(s) ?? { room: 1 };
-    const score = (1 - i * 0.1) * room.room * (id === last ? 0.6 : 1);
+    const score = (1 - i * 0.1) * room.room * (id === last ? 0.6 : 1) * (p.boost?.(s) ?? 1);
     return [{ p, f, room, score }];
   });
   let list = cand(def);
@@ -242,7 +242,7 @@ export function buildChoice(s: SimState, seg: number): { agenda: NonNullable<Seg
     };
   });
   const isAction = options.some((o) => o.kind === 'action');
-  const weight: Weight = options.some((o) => o.policy === 'leap!') ? '중대' : pr.U >= 2 && isAction ? '중대' : pr.U >= 1.5 ? '중요' : '사소';
+  const weight: Weight = options.some((o) => o.policy === 'leap!' || o.policy === 'seedship!' || o.policy === 'habitat!' || o.policy === 'elevator!') ? '중대' : pr.U >= 2 && isAction ? '중대' : pr.U >= 1.5 ? '중요' : '사소';
   return {
     agenda: { topic: def.id, label: def.label, score: pick.score, trace: pick.trace },
     question: def === PEACE ? peaceQuestion(s) : `${def.question}${pr.why ? ` (${pr.why})` : ''}`,
@@ -583,14 +583,14 @@ function stableChoice(s: SimState): ReturnType<typeof buildChoice> {
 
 const KIND_SCORE: Partial<Record<CodeEvent['kind'], number>> = {
   ending: 10, milestone: 6, alert: 5, discovery: 5, leap: 5, leapEnd: 5, risk: 4, earth: 4, blackout: 4, choice: 8, judge: 8,
-  newbase: 3, shortage: 3, capture: 3, policy: 3, explore: 2, birthFail: 2, podLoss: 2, thaw: 1, thawEnd: 1, relocate: 1, complete: 0.5, birth: 0.3,
+  project: 6, newbase: 3, shortage: 3, capture: 3, policy: 3, explore: 2, birthFail: 2, podLoss: 2, thaw: 1, thawEnd: 1, relocate: 1, complete: 0.5, birth: 0.3,
 };
 
 /** 평가 지표의 한국어 이름(v0.12: 사건 문장에 내부 이름이 섞이지 않게) */
 export const METRIC_NAME: Record<string, string> = {
   explored: '탐사 완료 수', foodMonths: '식량 비축(개월)', partsMonths: '부품·첨단 비축(개월)', energyMargin: '전력 여유율(%)', morale: '사기',
   fgMonths: '식량·소비재 비축(개월)', births: '월 출생', childShort: '보육 부족률', researchRate: '연구 속도(월)', polarization: '양극화',
-  comfort: '쾌적함 비율', accidents: '사고 건수', newbaseStarts: '새 거점 착공 수', leap: '기술 도약', crisis: '위기 개월', targetBase: '지정 거점 착공', targetExplored: '지정 천체 탐사',
+  comfort: '쾌적함 비율', accidents: '사고 건수', projStages: '대사업 완공 단계 수', newbaseStarts: '새 거점 착공 수', leap: '기술 도약', crisis: '위기 개월', targetBase: '지정 거점 착공', targetExplored: '지정 천체 탐사',
 };
 export const metricName = (k: string) => METRIC_NAME[k] ?? k;
 
@@ -630,7 +630,7 @@ export const KIND_NAME: Record<string, string> = {
   complete: '완공', birth: '출생', birthFail: '인공자궁 출산 실패', podLoss: '동면 포드 손실', risk: '위험 사건', explore: '탐사', discovery: '발견', newbase: '새 거점',
   thaw: '해동', thawEnd: '해동 마침', shortage: '부족', blackout: '정전', policy: '운영', earth: '지구 소식', alert: '위기', milestone: '이정표', capture: '포획',
   leap: '기술 도약', leapEnd: '기술 도약 완료', relocate: '이전', choice: '선택', judge: '판정', social: '사회', ending: '결말',
-  card: '도착 점검', labor: '비상 근무',
+  card: '도착 점검', labor: '비상 근무', project: '대사업',
 };
 const kindName = (k: string) => KIND_NAME[k] ?? k;
 const short = (t: string) => (t.length > 24 ? `${t.slice(0, 24)}…` : t);

@@ -15,6 +15,7 @@ import { operate } from './operator';
 import { peopleStep, societyStep, techStep } from './people';
 import { earthStep, risksStep } from './risks';
 import { missionsStep, sitesStep } from './sites';
+import { projectsStep } from './projects';
 import type { MonthSummary, SimState } from './types';
 import { commitChoice, pendingChoice, pledgeStep, storyBegin, storyEnd } from './story/engine';
 
@@ -55,12 +56,15 @@ export function stepMonth(s: SimState): 'choice' | void {
   productionStep(s, net);
   researchStep(s);
   peopleConsumption(s, net);
-  sitesStep(s, (r, amt, baseId) => {
+  const takeAt = (r: ResId, amt: number, baseId: string) => {
     s.stock[r] -= amt;
     s.flow[r].use += amt;
     const v = net.get(baseId);
     if (v) v[r] -= amt;
-  });
+  };
+  sitesStep(s, takeAt);
+  // 대사업(v0.15): 보통 공사 다음에 속도 몫만큼 자재를 가져간다. 사업장으로 가는 화물도 수송비를 낸다
+  projectsStep(s, takeAt);
   transportStep(s, net);
   missionsStep(s);
   peopleStep(s);
