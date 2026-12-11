@@ -273,7 +273,7 @@ function stageNeed(s: SimState, p: Project): Res {
     let a = v * (p.gMul ?? 1);
     if (r === 'prop' && launcher && ((p.kind === 'habitat' && p.stage === 0) || (p.kind === 'elevator' && p.stage === 1))) a *= 0.5;
     if (r === 'prop' && p.kind === 'seedship' && projState(s).laser) a *= 0.5;
-    // 씨앗선 건조 자재 배율(1~4단계, 시험 손잡이). 5단계(연료·화물)는 그대로
+    // 씨앗선 건조 배율(1~4단계, 시험 손잡이): 자재(여기)와 기간(stageMonths)에 같은 배율. 5단계(연료·화물)는 그대로
     if (p.kind === 'seedship' && p.stage <= 3) a *= OP.seedCostMul;
     if (r === 'ffuel' && p.kind === 'probe' && projState(s).laser) a = 0;
     out[r] = a;
@@ -292,6 +292,8 @@ function stageMonths(s: SimState, p: Project): number {
     const sys = s.world.bodies[host.body]?.system;
     if (projState(s).done.some((x) => x.kind === 'elevator' && s.world.bodies[x.body]?.system === sys)) m *= 0.85;
   }
+  // 씨앗선 건조 배율(1~4단계, 시험 손잡이): 자재와 기간에 같은 배율
+  if (p.kind === 'seedship' && p.stage <= 3) m *= OP.seedCostMul;
   return Math.max(d.months > 0 ? 1 : 0, m);
 }
 
