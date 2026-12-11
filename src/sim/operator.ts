@@ -328,10 +328,13 @@ function demandCenters(s: SimState): Partial<Record<ResId, Place>> {
     const b = s.bases.find((x) => x.id === st.base);
     if (b) for (const [r, v] of Object.entries(st.need) as [ResId, number][]) add(r, b, (v ?? 0) / 6);
   }
-  // 대사업 사업장(v0.15, 4-2 ①): 남은 자재를 남은 기간(최소 12개월)으로 나눈 월 수요를 사업장 거점에 더한다
+  // 대사업 사업장(v0.15, 4-2 ①): 남은 자재를 남은 기간(최소 24개월)으로 나눈 월 수요를 사업장 거점에 더한다.
+  // 모항 지표 올림 비용이 큰 시대(2050, 합금 1당 추진제 약 10)에는 넣지 않는다(0.1배로도 갇혔다): 궤도로 옮긴 제련소의 원료를 지표에서 올리느라
+  // 추진제 산업이 커져 보육 일손까지 빼앗고 비상 근무 3단계에 갇혔다(2050 시드 3·5·8·10)
+  const projW = (s.world.cost[`surface:${s.world.home}`]?.u ?? 0) > 5 ? 0 : 1;
   for (const d of projectDemand(s)) {
     const b = s.bases.find((x) => x.id === d.base);
-    if (b) add(d.r, b, d.v);
+    if (b && projW > 0) add(d.r, b, d.v * projW);
   }
   const out: Partial<Record<ResId, Place>> = {};
   for (const [r, m] of Object.entries(w) as [ResId, Map<string, { p: Place; v: number }>][]) {
@@ -588,6 +591,9 @@ export function operate(s: SimState): void {
     );
     // 인공자궁은 자연 출산보다 먼저 줄인다(배율의 제곱): 기세(아동·태아)가 커서 한계를 넘어서는 것을 막는다
     let want = Math.floor(Math.max(0, childSlack) * caution * capF * capF);
+    // 2050 인공자궁 확충(v0.15, 13장)의 짝: 첫 도약 뒤 비상 근무 2단계 이상이면 새로 돌리지 않는다.
+    // 늘린 장치가 계속 아이를 낳아 보육 일손이 비상 근무 3단계에 갇히던 판(케이론 2050 시드 3·5)
+    if (s.world.era.year === 2050 && s.tech.level >= 2 && (s.overwork?.level ?? 0) >= 2) want = 0;
     for (const b of womBases) {
       const free = Math.floor(b.fac.womb!.cap * 4 - s.gest.filter((g) => g.base === b.id).reduce((a, g) => a + g.n, 0));
       const n = Math.min(free, want);

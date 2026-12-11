@@ -408,7 +408,8 @@ function megaPolicies(): PolicyDef[] {
   for (const [id, sp, hint, aff] of speeds) {
     out.push({
       id, name: sp === 'pause' ? '대사업 잠시 멈춤' : `대사업 속도 ${SPEED_NAME[sp]}`, kind: 'action', hint, affinity: aff, effects: [], goal: { metric: 'projStages', better: 'up' },
-      feasible: (s) => (projects(s).length && (sp === 'pause' ? (projState(s).pauseUntil ?? -1) <= s.m : projState(s).speed !== sp) ? {} : false),
+      // 총력은 비상 근무가 없고 사기 55 이상일 때만 고를 수 있다
+      feasible: (s) => (projects(s).length && (sp === 'pause' ? (projState(s).pauseUntil ?? -1) <= s.m : projState(s).speed !== sp) && (sp !== 'full' || ((s.overwork?.level ?? 0) === 0 && s.society.morale >= 55)) ? {} : false),
       apply: (s) => {
         const ps = projState(s);
         if (sp === 'pause') {

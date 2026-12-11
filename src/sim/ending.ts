@@ -33,7 +33,7 @@ export function endingSummary(s: SimState, series: MonthSummary[] = []): EndingS
   const spaceKinds = new Set(nonShip.filter((b) => ['station', 'deepbase', 'floatbase', 'habitat', 'swarm'].includes(b.kind)).map((b) => b.kind));
   const leaps = s.events.filter((e) => e.kind === 'leapEnd').length;
   const startResearch = { 2050: 5000, 2070: 20000, 2090: 200000 }[s.world.era.year] ?? 5000;
-  const seedships: number = 0;
+  const seedships: number = s.proj?.seeds ?? 0;
   const terraform: number = 0;
 
   // ---- 기본 점수(최종 상태)
@@ -50,7 +50,7 @@ export function endingSummary(s: SimState, series: MonthSummary[] = []): EndingS
     { name: '성장', value: r0(growth), max: 300, note: `최종 인구 ${r0(humans)}명 ÷ 출발 동면인 ${era.dormant}명` },
     { name: '기술', value: r0(tech), max: 100, note: `도약 ${leaps}회, 연구 ${r0(s.research).toLocaleString()}` },
     { name: '개척', value: r0(pioneer), max: 300, note: `천체 ${bodies.size}곳, 천체계 ${systems.size}곳, 우주 거점 ${spaceKinds.size}종` },
-    { name: '씨앗선', value: seed, max: 300, note: `씨앗선 ${seedships}척(v0.16부터)` },
+    { name: '씨앗선', value: seed, max: 300, note: `씨앗선 ${seedships}척` },
   ];
   const base = parts.reduce((a, p) => a + p.value, 0);
   // ---- 출발 보정
@@ -70,6 +70,11 @@ export function endingSummary(s: SimState, series: MonthSummary[] = []): EndingS
   if (seedships) tags.push(`씨앗선 ${seedships}척`);
   tags.push(`개척 천체 ${bodies.size}곳`);
   if (spaceKinds.has('swarm')) tags.push('스웜');
+  // v0.15 대사업 태그(점수는 씨앗선 칸 그대로)
+  const done = s.proj?.done ?? [];
+  if (done.some((d) => d.kind === 'elevator')) tags.push('우주 엘리베이터');
+  if (done.some((d) => d.kind === 'habitat') || s.bases.some((b) => b.kind === 'megahab')) tags.push('거대 우주 거주구');
+  if (s.proj?.probes) tags.push(`탐사선 ${s.proj.probes}척`);
   tags.push(`지구 링크 ${s.earth.silentUntil > s.m ? '침묵' : ['낮음', '중간', '높음'][Math.min(2, s.world.era.link - 1 + (s.start?.linkBonus ?? 0))]}`);
   if (s.events.some((e) => e.kind === 'milestone' && e.text.startsWith('기계가 키운 세대'))) tags.push('기계가 키운 세대');
   if (s.emergency) tags.push(`긴급 출발(준비 ${s.emergency}년)`);

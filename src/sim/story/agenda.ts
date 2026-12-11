@@ -19,6 +19,8 @@ export interface AgendaDef {
   /** 같은 주제를 다시 묻기까지 개월(대기 회복 C가 0 → 1) */
   wait: number;
   options: string[];
+  /** 상황에 따라 선택안 순서(추천)를 바꾼다(v0.15) */
+  order?: (s: SimState) => string[] | undefined;
   /** 압력 P(0~1), 시급 U(1·1.5·2), 근거 */
   pressure: (s: SimState) => { P: number; U: number; why: string };
 }
@@ -137,6 +139,8 @@ export const AGENDAS: AgendaDef[] = [
   },
   {
     id: 'megaSpeed', label: '대사업 속도', question: '대사업을 어떤 속도로 이어 갈까?', wait: 48, options: ['megaFull!', 'megaNormal!', 'megaSlow!', 'megaPause!'],
+    // 사업 때문에 막히거나 사기가 낮으면 늦추는 쪽을 앞에(추천) 둔다
+    order: (s) => ((s.proj?.crowdM ?? 0) >= 12 || s.society.morale < 50 || (s.overwork?.level ?? 0) > 0 ? ['megaSlow!', 'megaPause!', 'megaNormal!', 'megaFull!'] : undefined),
     pressure: (s) => megaSpeedPressure(s),
   },
   {

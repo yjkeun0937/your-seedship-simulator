@@ -519,7 +519,7 @@ export function projectDemand(s: SimState): { r: ResId; base: string; v: number 
   if (ps.pauseUntil !== undefined && ps.pauseUntil > s.m) return out;
   for (const p of projects(s)) {
     if (p.wait === 'research' || p.wait === 'vote2' || p.wait === 'target') continue;
-    const left = Math.max(12, p.monthsLeft || 12);
+    const left = Math.max(24, p.monthsLeft || 24);
     for (const r of RES_IDS) {
       const rem = Math.max(0, (p.need[r] ?? 0) - (p.got[r] ?? 0));
       if (rem > 0) out.push({ r, base: p.base, v: rem / left });
@@ -548,7 +548,10 @@ export function projectsStep(s: SimState, take: (r: ResId, amt: number, baseId: 
     if (p.wait === 'target' && p.stageM + 36 <= s.m) pickProbeTarget(s, p, recommendTarget(s)?.id, '자동(36개월 동안 선택이 없었다)');
   }
   const paused = (ps.pauseUntil ?? -1) > s.m;
-  const blocked = s.op.crisis || s.op.chipTight;
+  // 위기·칩 압박·추진제 부족(수송이 모자라거나 추진제 비축이 6개월분 아래)이면 자재를 가져가지 않는다.
+  // 사업장으로 가는 화물의 추진제가 추진제 산업을 키워 보육 일손까지 빼앗던 판(2050 시드 3)
+  const propLow = s.transport.short > 0.02 || s.stock.prop < 6 * s.lastFlow.prop.use;
+  const blocked = s.op.crisis || s.op.chipTight || propLow || (s.overwork?.level ?? 0) >= 3;
   ps.stalledM = blocked ? ps.stalledM + 1 : 0;
   // 자재: 몫을 남은 자재 비율로 나눈다
   if (!paused && !blocked) {
@@ -572,6 +575,11 @@ export function projectsStep(s: SimState, take: (r: ResId, amt: number, baseId: 
   // 사업 때문에 막힌 보통 공사(의제 '대사업 속도')
   const took = Object.values(ps.take).some((v) => (v ?? 0) > 0);
   ps.crowdM = took && s.sites.some((x) => x.phase === 'gather' && (x.stallM ?? 0) > 0 && (x.pri ?? 1) < 3) ? ps.crowdM + 1 : 0;
+  // 총력은 비상 근무 2단계 이상이면 보통으로 내린다(사업 때문에 생존이 흔들리지 않게)
+  if (ps.speed === 'full' && (s.overwork?.level ?? 0) >= 2) {
+    ps.speed = 'normal';
+    event(s, 'project', '대사업 속도를 총력에서 보통으로 내렸다: 비상 근무 2단계 이상', { data: { kind: 'speed' } });
+  }
   // 총력: 사기 −3(3-3)
   if (ps.speed === 'full' && !paused) addMod(s, { source: 'project', target: { kind: 'morale' }, op: 'add', value: -3, duration: { months: 1, startM: s.m }, label: '대사업 총력' });
   // 진행

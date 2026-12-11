@@ -201,7 +201,7 @@ export function buildChoice(s: SimState, seg: number): { agenda: NonNullable<Seg
   let def: AgendaDef = pick.def;
   const want = optionCount(s, seg);
   const last = s.story?.last?.policy;
-  const cand = (d: AgendaDef) => d.options.flatMap((id, i) => {
+  const cand = (d: AgendaDef) => (d.order?.(s) ?? d.options).flatMap((id, i) => {
     const p = POLICY[id];
     if (!p) return [];
     const f = p.feasible(s);

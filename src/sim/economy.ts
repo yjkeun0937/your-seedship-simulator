@@ -124,7 +124,8 @@ export function allocateLabor(s: SimState): void {
     // 예전에는 1.8이라 '비축 6개월 미만' 산업 시설(1.2)·드론 공장(1.2)에 밀려 식량 위기 중 농장 공사가 10년 넘게 멈췄다(v0.11 수정)
     jobs.push({ base, f: { type: '_site', cap: 1, active: 0, labor: { h: 0, d: 0, a: 0, ai: 0 } }, need: st.labor, job: 1, care: false, pri: (st.pri ?? 1) >= 3 ? 1.1 : st.pledge ? 1.9 : 5, sys: systemOf(s, base), siteIdx: i, surv: (st.pri ?? 1) >= 3 });
   });
-  // 대사업(v0.15, 3-3): 1차 일(드론 가능), 생존 일자리가 아니다. 보통·느긋은 보통 공사 다음, 총력은 약속 공사 다음
+  // 대사업(v0.15, 3-3): 1차 일(드론 가능), 생존 일자리가 아니다. 보통·느긋은 보통 공사 다음, 총력은 보통 공사 앞(시설 일자리 다음).
+  // 총력을 시설 일자리 앞(약속 공사 다음)에 두면 2050 판에서 산업·보육이 일손을 잃어 비상 근무 3단계에 갇혔다
   const proj = s.projects ?? [];
   const pSpeed = s.proj?.speed ?? 'normal';
   const paused = (s.proj?.pauseUntil ?? -1) > s.m;
@@ -133,7 +134,7 @@ export function allocateLabor(s: SimState): void {
     if (p.wait || paused) return;
     const base = s.bases.find((b) => b.id === p.base);
     if (!base) return;
-    jobs.push({ base, f: { type: '_proj', cap: 1, active: 0, labor: { h: 0, d: 0, a: 0, ai: 0 } }, need: p.labor, job: 1, care: false, pri: pSpeed === 'full' ? 1.95 : pSpeed === 'slow' ? 6 : 5.5, sys: systemOf(s, base), projIdx: i });
+    jobs.push({ base, f: { type: '_proj', cap: 1, active: 0, labor: { h: 0, d: 0, a: 0, ai: 0 } }, need: p.labor, job: 1, care: false, pri: pSpeed === 'full' ? 4.9 : pSpeed === 'slow' ? 6 : 5.5, sys: systemOf(s, base), projIdx: i });
   });
   jobs.sort((a, b) => a.pri - b.pri || (a.base.id === 'ship' ? -1 : 0));
 
