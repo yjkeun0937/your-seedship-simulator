@@ -7,6 +7,7 @@
 
 import { FAC, RES_IDS, RES_NAME, TECH_VALS, type Res, type ResId } from './data';
 import { addMod, event, fmt, popSplit, researchBonus } from './model';
+import { OP } from './tuning';
 import { addResearch } from './research';
 import { rng, between } from './rng';
 import { addMemory, moraleOut, activeMemories } from './social';
@@ -56,6 +57,8 @@ export interface Project {
   vote2After?: number;
   /** 스웜 4단계 2차 표결(구획 배치) 통과 */
   vote2Pass?: boolean;
+  /** 스웜 구획 생산 속도의 남는 몫(대사업 배율 시험) */
+  segAcc?: number;
   /** 부결 뒤 다시 올릴 달(스웜 1차) */
   retryM?: number;
   /** 거대 거주구 확장 구역 수 */
@@ -231,6 +234,8 @@ const SWARM_VOTE_AFF = { expand: 1, ai: 1 };
  * 평균이 문턱 66.7% 근처에 오도록 +11을 올렸다. 모든 결의에 같이 건다
  */
 export const VOTE_BASE = 61;
+/** 씨앗선 출항 뒤 다음 씨앗선 결의 감소(%p, 해마다 1%p씩 풀림) */
+export const SEED_AFTER = 30;
 /** 두 번 표결의 2차 기준(2026-12-11 기획자 결정: 한번 시작된 것은 더 진행하기 쉽게) */
 export const VOTE2_NEED = 50;
 /** 재투표 대기(부결 뒤 10년), 두 번 표결의 간격(10년) */
@@ -270,11 +275,14 @@ function stageNeed(s: SimState, p: Project): Res {
     let a = v * (p.gMul ?? 1);
     if (r === 'prop' && launcher && ((p.kind === 'habitat' && p.stage === 0) || (p.kind === 'elevator' && p.stage === 1))) a *= 0.5;
     if (r === 'prop' && p.kind === 'seedship' && projState(s).laser) a *= 0.5;
+    // 씨앗선 건조 배율(1~4단계, 시험 손잡이): 자재(여기)와 기간(stageMonths)에 같은 배율. 5단계(연료·화물)는 그대로
+    if (p.kind === 'seedship' && p.stage <= 3) a *= OP.seedCostMul;
+    a *= OP.projCostMul;
     if (r === 'ffuel' && p.kind === 'probe' && projState(s).laser) a = 0;
     out[r] = a;
   }
   // 스웜 구획 자재
-  if (d.segs) for (const [r, v] of Object.entries(SEG_COST) as [ResId, number][]) out[r] = (out[r] ?? 0) + v * d.segs;
+  if (d.segs) for (const [r, v] of Object.entries(SEG_COST) as [ResId, number][]) out[r] = (out[r] ?? 0) + v * OP.projCostMul * d.segs;
   return out;
 }
 
@@ -287,6 +295,10 @@ function stageMonths(s: SimState, p: Project): number {
     const sys = s.world.bodies[host.body]?.system;
     if (projState(s).done.some((x) => x.kind === 'elevator' && s.world.bodies[x.body]?.system === sys)) m *= 0.85;
   }
+  // 씨앗선 건조 배율(1~4단계, 시험 손잡이): 자재와 기간에 같은 배율
+  if (p.kind === 'seedship' && p.stage <= 3) m *= OP.seedCostMul;
+  // 모든 대사업 비용·기간 배율(시험 손잡이)
+  m *= OP.projCostMul;
   return Math.max(d.months > 0 ? 1 : 0, m);
 }
 
@@ -470,7 +482,8 @@ export function voteRate(s: SimState, kind: ProjKind, aff: Partial<Record<'expan
   const ps = projState(s);
   if (kind === 'seedship' && ps.seedLaunchM !== undefined) {
     const y = (s.m - ps.seedLaunchM) / 12;
-    const v = -Math.max(0, 20 - Math.floor(y));
+    // 2026-12-11 기획자 결정(①): −30%p에서 해마다 1%p씩 풀려 30년 뒤 0(처음 −20%p·20년)
+    const v = -Math.max(0, SEED_AFTER - Math.floor(y));
     if (v < 0) f.push({ name: '씨앗선 출항 뒤', v });
   }
   const base = VOTE_BASE + f.reduce((a, x) => a + x.v, 0);
@@ -624,14 +637,20 @@ function fracGot(p: Project): number {
 function swarmSegments(s: SimState, p: Project, d: StageDef): void {
   const ps = projState(s);
   const fixed = d.need;
-  const fixedGot = Object.entries(fixed).every(([r, v]) => (p.got[r as ResId] ?? 0) >= (v ?? 0) - 1e-6);
-  const rate = (fixedGot ? d.rate ?? 1 : Math.max(1, ps.segRate)) * Math.min(1, p.laborGot * moraleOut(s, p.hShare ?? 0) + 0.2);
+  const fixedGot = Object.entries(fixed).every(([r, v]) => (p.got[r as ResId] ?? 0) >= (v ?? 0) * OP.projCostMul - 1e-6);
+  // 구획 1개의 자재·시간은 대사업 배율을 따른다(속도 ÷ 배율, 남는 몫은 다음 달로)
+  const mul = OP.projCostMul;
+  const rate = ((fixedGot ? d.rate ?? 1 : Math.max(1, ps.segRate)) * Math.min(1, p.laborGot * moraleOut(s, p.hShare ?? 0) + 0.2)) / mul;
   let can = Infinity;
-  for (const [r, v] of Object.entries(SEG_COST) as [ResId, number][]) {
-    const avail = (p.got[r] ?? 0) - (fixed[r] ?? 0) * (fixedGot ? 1 : 0) - (p.segMade ?? 0) * v;
+  for (const [r, v0] of Object.entries(SEG_COST) as [ResId, number][]) {
+    const v = v0 * mul;
+    const avail = (p.got[r] ?? 0) - (fixed[r] ?? 0) * mul * (fixedGot ? 1 : 0) - (p.segMade ?? 0) * v;
     can = Math.min(can, Math.floor(avail / v));
   }
-  const n = Math.max(0, Math.min(Math.floor(rate + 1e-9) || (rate > 0 ? 1 : 0), can, (d.segs ?? 0) - (p.segMade ?? 0)));
+  const acc = (p.segAcc ?? 0) + rate;
+  const want = mul === 1 ? Math.floor(rate + 1e-9) || (rate > 0 ? 1 : 0) : Math.floor(acc + 1e-9);
+  const n = Math.max(0, Math.min(want, can, (d.segs ?? 0) - (p.segMade ?? 0)));
+  if (mul !== 1) p.segAcc = acc - n;
   if (n <= 0) return;
   // 4단계: 1차 표결(공장 증설·구획 생산) 뒤 10년이 지나 2차 표결(구획 배치)을 통과해야 띄운다. 그때까지 자재는 모은다
   if (p.stage === 3) {
@@ -661,10 +680,10 @@ function swarmRepair(s: SimState, take: (r: ResId, amt: number, baseId: string) 
   const lost = (ps.segBuilt ?? 0) - (sw.fac.swarm?.cap ?? 0);
   if (lost < 1) return;
   let n = Math.min(ps.segRate, Math.floor(lost));
-  for (const [r, v] of Object.entries(SEG_COST) as [ResId, number][]) n = Math.min(n, Math.floor(Math.max(0, s.stock[r] - 6 * s.lastFlow[r].use) / v));
+  for (const [r, v] of Object.entries(SEG_COST) as [ResId, number][]) n = Math.min(n, Math.floor(Math.max(0, s.stock[r] - 6 * s.lastFlow[r].use) / (v * OP.projCostMul)));
   if (n <= 0) return;
   const host = active(s, 'swarm')[0]?.base ?? fac.base;
-  for (const [r, v] of Object.entries(SEG_COST) as [ResId, number][]) take(r, v * n, host);
+  for (const [r, v] of Object.entries(SEG_COST) as [ResId, number][]) take(r, v * OP.projCostMul * n, host);
   sw.fac.swarm!.cap += n;
 }
 
