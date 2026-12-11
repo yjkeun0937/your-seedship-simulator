@@ -53,9 +53,9 @@ export interface OpParams {
   wombTargetMul: number;
   /** 대사업 일손의 직무 등급(1: 드론 먼저, 2: AI·안드로이드·사람) — 시험용 */
   projJob: number;
-  /** 씨앗선 건조(1~4단계) 자재 배율 — 시험용 */
+  /** 씨앗선 건조(1~4단계) 자재·기간 추가 배율. v0.15.2 기획자 결정: 모든 대사업 ×3에 씨앗선 건조만 ×6(= 3 × 2) */
   seedCostMul: number;
-  /** 모든 대사업(모든 단계·스웜 구획) 자재·기간 배율 — 시험용 */
+  /** 모든 대사업(모든 단계·스웜 구획) 자재·기간 배율. v0.15.2 기획자 결정 ×3 */
   projCostMul: number;
   capFoodShare: number;
   capFoodEffMul: number;
@@ -95,8 +95,8 @@ export const OP_DEFAULT: OpParams = {
   capMode: 'final',
   wombTargetMul: 1,
   projJob: 1,
-  seedCostMul: 1,
-  projCostMul: 1,
+  seedCostMul: 2,
+  projCostMul: 3,
   // 케이론 2050·2070·2090 각 2판(수용 한계 없이 400년)의 마지막 상태: 식량 시설 공간 비율 평균 0.489,
   // 식량 시설 효율은 세 시대 모두 상한(시대 e × 1.6)이었다(1.6 / 1.92 / 2.4)
   capFoodShare: 0.489,
