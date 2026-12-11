@@ -5,6 +5,8 @@ import { comfortOf } from '../social';
 import { chipPressure, popSplit, spaceFree } from '../model';
 import { rng } from '../rng';
 import { settleTargets } from './directive';
+import { megaPressure, megaSpeedPressure } from './policies';
+import { probeCandidates, probeWaiting } from '../projects';
 
 /** 공간 포화 의제에서 '사람이 사는 거점'으로 세는 인구 몫(v0.12.1) */
 export const SPACE_POP_SHARE = 0.05;
@@ -126,6 +128,20 @@ export const AGENDAS: AgendaDef[] = [
       // 2050은 비상 근무가 거의 늘 켜져 있어(판의 70~96%) 압력을 낮게 두고 60개월에 한 번꼴로 묻는다
       return { P: clamp(0.2 * lv + Math.min(0.2, since / 120)), U: lv >= 3 ? 1.5 : 1, why: `비상 근무 ${lv}단계(하루 ${[6, 8, 10, 12][lv]}시간), ${Math.floor(since / 12)}년째` };
     },
+  },
+  // v0.15 대사업(5장)
+  {
+    id: 'mega', label: '다음 세대의 목표', question: '살림은 넉넉해졌다. 이 세대가 남길 일은 무엇인가?', wait: 60,
+    options: ['shipyard!', 'launcher!', 'telescope!', 'probe!', 'swarm!', 'habitat!', 'seedship!', 'elevator!', 'telescope+!', 'life'],
+    pressure: (s) => megaPressure(s),
+  },
+  {
+    id: 'megaSpeed', label: '대사업 속도', question: '대사업을 어떤 속도로 이어 갈까?', wait: 48, options: ['megaFull!', 'megaNormal!', 'megaSlow!', 'megaPause!'],
+    pressure: (s) => megaSpeedPressure(s),
+  },
+  {
+    id: 'probe', label: '탐사선 목표', question: '탐사선이 준비됐다. 어느 별로 보낼까?', wait: 0, options: ['probeT1!', 'probeT2!', 'probeT3!'],
+    pressure: (s) => (probeWaiting(s) ? { P: 1, U: 2, why: `후보 ${Math.min(3, probeCandidates(s).length)}곳` } : { P: 0, U: 1, why: '' }),
   },
   {
     id: 'earth', label: '지구 침묵', question: '지구와의 연락이 끊겼다.', wait: 120, options: ['life', 'consensus'],

@@ -191,7 +191,6 @@ export const FAC: Record<string, FacDef> = Object.fromEntries(
     F({ id: 'defense', name: '행성 방어', cat: 'obs', tier: 2, adv: true, cost: [0, 800, 500], months: 12, labor: 4, job: 2, energy: 500, where: 'space' }),
     F({ id: 'earthcomm', name: '지구 통신소', cat: 'obs', tier: 1, adv: true, cost: [100, 200, 400], months: 8, labor: 2, job: 2, energy: 3000, where: 'surface' }),
     // 8-9 수송·건조·방열 + 8-12 관제
-    F({ id: 'shipyard', name: '조선소', cat: 'transport', tier: 2, adv: true, cost: [0, 400, 600], months: 16, labor: 8, job: 2, energy: 1000, where: 'space', space: 300, commission: true, manual: true }),
     F({ id: 'massdriver', name: '질량 투사기', cat: 'transport', tier: 2, cost: [300, 200, 300], months: 12, labor: 3, job: 2, energy: 0, where: 'surface' }),
     F({ id: 'elevator', name: '우주 엘리베이터', cat: 'transport', tier: 3, adv: true, cost: [0, 20000, 5000], months: 200, labor: 10, job: 2, energy: 0, where: 'surface', commission: true, manual: true }),
     F({ id: 'radiator', name: '방열 시설', cat: 'transport', tier: 3, adv: true, cost: [0, 2000, 1000], months: 24, labor: 2, job: 2, energy: 0, where: 'surface', manual: true }),
@@ -210,13 +209,13 @@ export const CHAIN_ORDER: string[] = [
   'dronefab', 'androidfab', 'compute', 'plasma',
   // 쾌적 시설은 보육·의료 다음에 소비재를 받는다(v0.11.3: 모자라면 여가부터 줄어든다)
   'hq', 'housing', 'medical', 'childcare', 'amenity', 'education', 'observatory', 'defense', 'earthcomm',
-  'shipyard', 'massdriver', 'elevator', 'radiator', 'control', 'atmoplant', 'ecoseed', 'mirror', 'womb',
+  'massdriver', 'elevator', 'radiator', 'control', 'atmoplant', 'ecoseed', 'mirror', 'womb',
   'lab',
 ];
 
 // ---------------------------------------------------------------- 거점(6-2)
 
-export type BaseKind = 'settlement' | 'outpost' | 'station' | 'deepbase' | 'floatbase' | 'habitat' | 'swarm' | 'ship';
+export type BaseKind = 'settlement' | 'outpost' | 'station' | 'deepbase' | 'floatbase' | 'habitat' | 'megahab' | 'swarm' | 'ship';
 
 export interface BaseDef {
   kind: BaseKind;
@@ -236,6 +235,8 @@ export const BASES: Record<BaseKind, BaseDef> = {
   deepbase: { kind: 'deepbase', name: '우주 기지', cost: [0, 300, 300], months: 6, space: 200, maxSpace: 2000, upkeepEnergy: 80, tier: 1 },
   floatbase: { kind: 'floatbase', name: '대기 부유 기지', cost: [0, 600, 600], months: 12, space: 200, maxSpace: 1500, upkeepEnergy: 150, tier: 2 },
   habitat: { kind: 'habitat', name: '회전 거주구', cost: [0, 3000, 2000], months: 40, space: 2000, maxSpace: 20000, upkeepEnergy: 500, tier: 2 },
+  // v0.15: 대사업 '거대 우주 거주구'가 만든다(직접 짓지 않는다). 정거장 시설 모두, 1 G 회전
+  megahab: { kind: 'megahab', name: '거대 우주 거주구', cost: [0, 0, 0], months: 0, space: 100000, maxSpace: 500000, upkeepEnergy: 2000, tier: 3 },
   swarm: { kind: 'swarm', name: '스웜', cost: [0, 0, 0], months: 0, space: 1e12, maxSpace: 1e12, upkeepEnergy: 0, tier: 2 },
   ship: { kind: 'ship', name: '개척선', cost: [0, 0, 0], months: 0, space: 4000, maxSpace: 4000, upkeepEnergy: 0, tier: 1 },
 };

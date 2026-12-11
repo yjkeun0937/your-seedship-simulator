@@ -9,6 +9,11 @@ import { probeAffordable, startExplore, startNewBase } from '../sites';
 import type { SimState } from '../types';
 import { PRIO_NEEDS, chipReserveOk, rareBody, settleTargets } from './directive';
 import type { AxisKey, DirectiveEffect, JudgeCat, PrioCat } from './types';
+import {
+  PROJ_KINDS, PROJ_NAME, SPEED_NAME, canExpandTelescope, canStart, pickProbeTarget, probeCandidates, probeWaiting, projState, projects, startProject, startTelescopeExpand,
+  gradeName, type ProjKind, type Speed,
+} from '../projects';
+import { maxPopNow } from '../capacity';
 
 export interface PolicyDef {
   id: string;
@@ -34,6 +39,8 @@ export interface PolicyDef {
    * fac(시설)이나 need(운영자 필요: 시설·자리는 운영자가 고른다) 중 하나
    */
   pledge?: (s: SimState) => { fac?: string; need?: string; n?: number } | undefined;
+  /** 추천 점수 배율(v0.15: 대사업 선택안의 상황 반영, 5-4) */
+  boost?: (s: SimState) => number;
 }
 
 // ---------------------------------------------------------------- 지표
@@ -74,6 +81,7 @@ export function metric(s: SimState, name: string, target?: string): number {
     case 'overwork': return s.overwork?.level ?? 0;
     case 'drones': return s.drones;
     case 'androids': return s.androids;
+    case 'projStages': return s.proj?.stagesDone ?? 0;
     default: return 0;
   }
 }
@@ -224,6 +232,8 @@ export const POLICIES: PolicyDef[] = [
     affinity: { expand: 1, ai: 1 }, effects: [{ ch: 'knob', knob: 'researchShare', k: 0.5 }, { ch: 'knob', knob: 'labChipMonths', k: -3, flat: true }],
     goal: { metric: 'researchRate', better: 'up' },
     feasible: (s) => (popSplit(s).adults > 50 ? {} : false),
+    // v0.15(5-4): T3이면 더 도약할 기술이 없다. 연구는 대사업 기준과 효율에만 쓰인다
+    room: (s) => (s.tech.level >= 3 && !s.tech.leap ? { room: 0.2, note: '더 도약할 기술이 없다(대사업 연구 기준·효율에만 쓰인다)' } : { room: 1 }),
     // 약속 공사: 연구소 1. 운영자의 연구소 목표(성인 × 4% ÷ 6)는 그대로 두고, 고른 방침은 그 상한을 넘어 늘 짓는다(v0.14.2, 기획자 결정).
     // 기술 도약이 전반적으로 크게 앞당겨지면 도약 연구 기준을 고친다
     pledge: () => ({ fac: 'lab', n: 1 }),
@@ -326,6 +336,7 @@ export const POLICIES: PolicyDef[] = [
       return `공사 ${cancel.length}곳 취소(자재 80% 회수)`;
     },
   },
+  ...megaPolicies(),
   // 안정 정착 선택지(17-1, v0.14). 의제 목록에는 넣지 않고 안정 정착 판정 때만 쓴다
   {
     id: 'stay', name: '계속 지켜본다', kind: 'directive', hint: '기록을 이어 간다. 정착지의 다음 이야기를 본다',
@@ -340,6 +351,118 @@ export const POLICIES: PolicyDef[] = [
     },
   },
 ];
+
+// ---------------------------------------------------------------- 대사업(v0.15, 5장)
+
+/** 대사업 선택안의 추천 배율(5-4): × (1 + 일손 유휴 + 상한에 닿은 비축 비율) */
+export function megaBoost(s: SimState): number {
+  const rs = ['alloy', 'parts', 'chip', 'prop', 'base', 'vol'] as const;
+  const full = rs.filter((r) => s.stock[r] >= s.cap[r] * 0.95).length / rs.length;
+  return 1 + Math.min(1, s.laborUse.idle) + full;
+}
+
+function megaPolicies(): PolicyDef[] {
+  const MEGA_AFF: Record<ProjKind, Partial<Record<AxisKey, number>>> = {
+    shipyard: { expand: 1 }, launcher: { risk: 1, expand: 1 }, telescope: { risk: 1, expand: 1 }, probe: { risk: 1, expand: 1 },
+    swarm: { expand: 1, ai: 1 }, habitat: { expand: 1, consensus: 1 }, seedship: { expand: 2, risk: 1 }, elevator: { risk: 1, expand: 1 },
+  };
+  const MEGA_HINT: Record<ProjKind, string> = {
+    shipyard: '궤도에 큰 배를 짓는 조선소를 세운다(탐사선·씨앗선·거대 거주구의 선행)',
+    launcher: '저중력 천체 지표에 화물을 궤도로 쏘아 올리는 발사대를 세운다(스웜의 선행)',
+    telescope: '바깥 궤도에 이웃 별의 행성을 보는 망원경을 세운다(추정치, 틀릴 수 있다)',
+    probe: '이웃 별로 작은 탐사선을 보낸다. 자료는 수십 년 뒤에 온다',
+    swarm: '스웜 공장에서 집광기 구획을 만들어 별 둘레에 띄운다',
+    habitat: '1 G로 도는 거대한 원통 거주구를 궤도에 짓는다(결의 60%)',
+    seedship: '탐사한 별로 개척민과 배아를 보낼 씨앗선을 짓는다(결의 두 번, 66.7%)',
+    elevator: '지표와 궤도를 잇는 케이블을 세운다(결의 60%)',
+  };
+  const VOTED: ProjKind[] = ['seedship', 'habitat', 'elevator'];
+  const out: PolicyDef[] = PROJ_KINDS.map((kind): PolicyDef => ({
+    id: `${kind}!`, name: VOTED.includes(kind) ? `${PROJ_NAME[kind]} 결의안 상정` : `${PROJ_NAME[kind]} 착수`, kind: 'action', hint: MEGA_HINT[kind],
+    affinity: MEGA_AFF[kind], effects: [], goal: { metric: 'projStages', better: 'up' }, trace: { expand: 0.02 },
+    feasible: (s) => {
+      const c = canStart(s, kind);
+      if (!c.ok) return false;
+      return kind === 'launcher' || kind === 'elevator' ? { target: c.body, label: s.world.bodies[c.body!]?.name } : {};
+    },
+    apply: (s, t) => startProject(s, kind, '선택지: 다음 세대의 목표', t),
+    // 천체마다 하나인 사업(발사대·엘리베이터)의 두 번째부터는 추천을 낮춘다(새 종류를 먼저)
+    room: (s) => {
+      if (kind !== 'launcher' && kind !== 'elevator') return { room: 1 };
+      const n = (s.proj?.done ?? []).filter((d) => d.kind === kind).length + projects(s).filter((p) => p.kind === kind).length;
+      return n ? { room: kind === 'launcher' ? 0.3 : 0.5, note: `이미 ${n}곳에 있다` } : { room: 1 };
+    },
+    boost: megaBoost,
+  }));
+  out.push({
+    id: 'telescope+!', name: '망원경 간섭계 확장', kind: 'action', hint: '두 번째 망원경을 멀리 띄워 추정치를 더 정확하게 한다',
+    affinity: { risk: -1, expand: 1 }, effects: [], goal: { metric: 'projStages', better: 'up' },
+    feasible: (s) => (canExpandTelescope(s) ? {} : false), apply: (s) => startTelescopeExpand(s), boost: megaBoost,
+  });
+  const speeds: [string, Speed | 'pause', string, Partial<Record<AxisKey, number>>][] = [
+    ['megaFull!', 'full', '대사업에 최대 생산 용량의 35%까지 쓴다(비축 3개월분은 남긴다). 사기가 조금 깎인다', { expand: 2, risk: 1 }],
+    ['megaNormal!', 'normal', '대사업에 최대 생산 용량의 15%까지 쓴다(비축 6개월분은 남긴다)', { expand: 1 }],
+    ['megaSlow!', 'slow', '비축이 상한의 80%를 넘는 몫과 노는 일손만 쓴다', { expand: -1, risk: -1 }],
+    ['megaPause!', 'pause', '12개월 동안 대사업을 멈춘다(모은 자재는 남는다)', { expand: -2 }],
+  ];
+  for (const [id, sp, hint, aff] of speeds) {
+    out.push({
+      id, name: sp === 'pause' ? '대사업 잠시 멈춤' : `대사업 속도 ${SPEED_NAME[sp]}`, kind: 'action', hint, affinity: aff, effects: [], goal: { metric: 'projStages', better: 'up' },
+      feasible: (s) => (projects(s).length && (sp === 'pause' ? (projState(s).pauseUntil ?? -1) <= s.m : projState(s).speed !== sp) ? {} : false),
+      apply: (s) => {
+        const ps = projState(s);
+        if (sp === 'pause') {
+          ps.pauseUntil = s.m + 12;
+          return '대사업 12개월 멈춤';
+        }
+        ps.pauseUntil = undefined;
+        ps.speed = sp;
+        return `대사업 속도 ${SPEED_NAME[sp]}`;
+      },
+    });
+  }
+  for (let i = 0; i < 3; i++) {
+    out.push({
+      id: `probeT${i + 1}!`, name: '탐사선 목표', kind: 'action', hint: '이 별로 성간 탐사선을 보낸다', affinity: i === 0 ? { risk: -1 } : { risk: 1, expand: 1 }, effects: [],
+      goal: { metric: 'projStages', better: 'up' },
+      feasible: (s) => {
+        if (!probeWaiting(s)) return false;
+        const st = probeCandidates(s)[i];
+        if (!st) return false;
+        const e = st.est;
+        return { target: st.id, label: `${st.name}(${st.dist.toFixed(1)}광년 ${st.type}형${e ? `, 추정 ${gradeName(e.lo)}~${gradeName(e.hi)}, 거주 가능 행성 ${e.hab}` : ', 추정 없음'})` };
+      },
+      apply: (s, t) => {
+        const p = probeWaiting(s);
+        return p ? pickProbeTarget(s, p, t, '선택지: 탐사선 목표') : '기다리는 탐사선이 없다';
+      },
+    });
+  }
+  return out;
+}
+
+/** 다음 세대의 목표(5-1) 압력: 조건을 채운 대사업이 있어야 한다 */
+export function megaPressure(s: SimState): { P: number; U: number; why: string } {
+  const open = PROJ_KINDS.filter((k) => canStart(s, k).ok);
+  if (!open.length && !canExpandTelescope(s)) return { P: 0, U: 1, why: '착수할 수 있는 대사업이 없다' };
+  const rs = ['alloy', 'parts', 'chip', 'prop', 'base', 'vol'] as const;
+  const full = rs.filter((r) => s.stock[r] >= s.cap[r] * 0.95).length / rs.length;
+  const idle = s.laborUse.idle;
+  const capHi = popSplit(s).awake >= 0.7 * maxPopNow(s) ? 1 : 0;
+  let P = 0.15 + 0.15 * Math.min(1, idle / 0.3) + 0.1 * full + 0.1 * capHi;
+  if (projects(s).length) P *= 0.5;
+  return { P, U: 1.5, why: `착수 가능 ${open.map((k) => PROJ_NAME[k]).join('·') || '망원경 확장'}, 일손 유휴 ${Math.round(idle * 100)}%, 상한 비축 ${Math.round(full * 100)}%` };
+}
+
+/** 대사업 속도(5-2) 압력 */
+export function megaSpeedPressure(s: SimState): { P: number; U: number; why: string } {
+  if (!projects(s).length) return { P: 0, U: 1, why: '진행 중인 대사업이 없다' };
+  const ps = projState(s);
+  const idle = s.laborUse.idle;
+  if ((ps.crowdM >= 12 || s.society.morale < 50) && ps.speed !== 'slow') return { P: 0.45, U: 1.5, why: `대사업 때문에 막힌 공사 ${ps.crowdM}개월, 사기 ${s.society.morale.toFixed(0)}` };
+  if (idle >= 0.3 && ps.speed !== 'full') return { P: 0.35, U: 1, why: `일손 유휴 ${Math.round(idle * 100)}%, 속도 ${SPEED_NAME[ps.speed]}` };
+  return { P: 0, U: 1, why: '' };
+}
 
 /** 약속 공사를 대기열에 넣고 바로 한 번 놓아 본다(실행형). 자리가 없으면 다음 달부터 다시 놓는다 */
 export function queuePledge(s: SimState, pl: { tag: string; label: string; fac?: string; need?: string; n?: number }): string {

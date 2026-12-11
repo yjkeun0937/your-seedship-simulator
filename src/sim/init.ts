@@ -8,6 +8,7 @@ import type { Base, Facility, SimState } from './types';
 import { buildWorld } from './world';
 import { estimateCapacity } from './capacity';
 import { initStory } from './story/engine';
+import { ensureStars } from './projects';
 import type { StoryOptions } from './story/types';
 import { SHIP_SPACE_OF, applyStart, normMult, shipNumbers, type StartConfig } from './start';
 
@@ -154,5 +155,7 @@ export function initState(opt: SimOptions): SimState {
   applyStart(s, opt.start);
   // 수용 한계 어림(11-8): 시작 시설의 식량 공간 비율과 공간당 식량으로 이 항성계의 최대 인구를 정한다
   s.capacity = estimateCapacity(s);
+  // 외부 항성계 목록(v0.15, 6장): 이웃 별과 숨긴 실제 항성계
+  ensureStars(s);
   return s;
 }

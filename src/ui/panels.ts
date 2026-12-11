@@ -8,6 +8,7 @@ import { attachTip, esc } from './tooltip';
 import { CAT_COLOR, CAT_NAME } from './icons';
 import { baseHead, bodyInfo, facilityTip, facView, LIMIT_NAME, siteTip, spaceSegs, traceHtml, type SpaceSeg } from './details';
 import { siteFrac, siteTarget } from './sites';
+import { PROJ_NAME, SPEED_NAME, projectLine, starLine } from '../sim/projects';
 
 /** 6px 미만(막대 340px 기준 약 1.8%)은 '기타 n'으로 묶는다 */
 const MIN_W = 0.018;
@@ -131,9 +132,32 @@ export function bodyDetailEl(v: SimState, id: string, ctx: PanelCtx): HTMLElemen
   return el;
 }
 
+/** '개척상황' 탭의 대사업·외부 항성계 칸(v0.15, 3-4·6장) */
+function megaEl(v: SimState): HTMLElement | null {
+  const list = v.projects ?? [];
+  const ps = v.proj;
+  const stars = v.stars ?? [];
+  if (!list.length && !ps?.done.length && !stars.some((x) => x.status !== 'seen')) {
+    return stars.length ? h('div', { class: 'colony-mega' }, h('h4', {}, '외부 항성계'), h('p', { class: 'small muted' }, stars.map((x) => starLine(x)).join(' · '))) : null;
+  }
+  const el = h('div', { class: 'colony-mega' });
+  el.append(h('h4', {}, `대사업${ps ? ` · 속도 ${SPEED_NAME[ps.speed]}${(ps.pauseUntil ?? -1) > v.m ? '(멈춤)' : ''}` : ''}`));
+  for (const p of list) el.append(h('p', { class: 'small' }, projectLine(v, p)));
+  if (ps?.done.length) el.append(h('p', { class: 'small muted' }, `완료: ${ps.done.map((d) => (d.kind === 'launcher' || d.kind === 'elevator' ? `${v.world.bodies[d.body]?.name ?? d.body} ${PROJ_NAME[d.kind]}` : PROJ_NAME[d.kind])).join(', ')}${ps.probes ? ` · 탐사선 ${ps.probes}척` : ''}${ps.seeds ? ` · 씨앗선 ${ps.seeds}척` : ''}`));
+  const lastVote = ps?.votes[ps.votes.length - 1];
+  if (lastVote) el.append(h('p', { class: 'small muted' }, `최근 결의: ${lastVote.label} — 찬성 ${lastVote.rate.toFixed(1)}%(기준 ${lastVote.need}%) ${lastVote.pass ? '통과' : '부결'}`));
+  if (stars.length) {
+    el.append(h('h4', {}, '외부 항성계'));
+    for (const st of [...stars].sort((a, b) => a.dist - b.dist)) el.append(h('p', { class: `small${st.status === 'data' ? '' : ' muted'}` }, starLine(st)));
+  }
+  return el;
+}
+
 /** '개척상황' 탭: 거점별 공간 막대 */
 export function colonyEl(v: SimState, onPick: (id: string) => void): HTMLElement {
   const wrap = h('div', { class: 'colony' });
+  const mega = megaEl(v);
+  if (mega) wrap.append(mega);
   const list = [...v.bases].sort((a, b) => b.residents - a.residents || b.space - a.space);
   for (const b of list) {
     const body = v.world.bodies[b.body];

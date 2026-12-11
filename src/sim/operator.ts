@@ -10,6 +10,7 @@ import { leapMul, leapPlan, startLeap, startThaw, startWombs } from './people';
 import { labInputMul, researchGate } from './research';
 import { OP, spaceFracOf } from './tuning';
 import { HQ_SPACE } from './sites';
+import { projectDemand } from './projects';
 import { PRIO_NEEDS, catOfNeed, chipReserveOk, knob, needMul, prioBlocked, prioCats, prioHit, rareBody, settleTargets, wNow } from './story/directive';
 import { ax01, comfortOf } from './social';
 import { siteCost, startBuild, startExplore, startNewBase, startRelocate, startSpace } from './sites';
@@ -33,7 +34,8 @@ const PRODUCERS: Record<Need, string[]> = {
   goods: ['goodsplant'],
   parts: ['partsfab'],
   chip: ['chipfab'],
-  energy: ['solar', 'spacesolar', 'fission', 'fusion', 'swarm'],
+  // v0.15: 스웜 구획은 대사업 '다이슨 스웜'으로만 짓는다(운영자의 직접 건설은 없앤다, 11-1 ③)
+  energy: ['solar', 'spacesolar', 'fission', 'fusion'],
   housing: ['housing'],
   childcare: ['childcare'],
   medical: ['medical'],
@@ -134,6 +136,9 @@ export function balance(s: SimState): Balance {
   demand.food += ((sp.adults + t) * 100 + sp.children * 70 + sp.elders * 90) * needMul(s, 'food');
   demand.goods += ((sp.adults + t) * 100 + sp.children * 70 + sp.elders * 120) * 1.2 * needMul(s, 'goods');
   demand.prop += s.transport.prop;
+  // 대사업(v0.15, 4-2): 진행 중인 사업의 남은 자재 ÷ 남은 기간(최소 12개월)을 설계 수요에 넣어 생산을 늘린다.
+  // 속도 몫(최대 생산 용량의 15·35%)으로 자르면 생산이 작은 자원(융합 연료 2만)은 영영 늘지 않는다
+  for (const d of projectDemand(s)) demand[d.r] += d.v;
   if (s.tech.leap) {
     demand.alloy += s.tech.leap.cost.alloy;
     demand.chip += s.tech.leap.cost.chip;
@@ -209,9 +214,6 @@ function candidateLocs(s: SimState): Loc2[] {
       const orbKind: BaseKind = body.type.startsWith('ast') ? 'deepbase' : 'station';
       if (!has('orbit', orbKind) && !(body.id === s.world.home && false)) out.push({ body: body.id, loc: 'orbit', kind: orbKind, env: orbKind === 'deepbase' ? 'E7' : 'E6' });
     }
-  }
-  if (s.tech.level >= 2 || s.bases.some((b) => b.kind === 'swarm')) {
-    if (!s.bases.some((b) => b.kind === 'swarm') && !pending.has('star:star')) out.push({ body: 'star', loc: 'star', kind: 'swarm', env: 'E7' });
   }
   return out;
 }
@@ -325,6 +327,11 @@ function demandCenters(s: SimState): Partial<Record<ResId, Place>> {
   for (const st of s.sites) {
     const b = s.bases.find((x) => x.id === st.base);
     if (b) for (const [r, v] of Object.entries(st.need) as [ResId, number][]) add(r, b, (v ?? 0) / 6);
+  }
+  // 대사업 사업장(v0.15, 4-2 ①): 남은 자재를 남은 기간(최소 12개월)으로 나눈 월 수요를 사업장 거점에 더한다
+  for (const d of projectDemand(s)) {
+    const b = s.bases.find((x) => x.id === d.base);
+    if (b) add(d.r, b, d.v);
   }
   const out: Partial<Record<ResId, Place>> = {};
   for (const [r, m] of Object.entries(w) as [ResId, Map<string, { p: Place; v: number }>][]) {
@@ -495,6 +502,8 @@ function scoreCand(s: SimState, need: Need, fac: string, l: Loc2, gap: number, b
 }
 
 // ---------------------------------------------------------------- 메인
+
+const crisisNow = (s: SimState) => s.op.crisis;
 
 export function operate(s: SimState): void {
   const so = s.society;
@@ -717,13 +726,29 @@ export function operate(s: SimState): void {
   // 비상 근무 2단계 이상이면 드론 공장은 생존 공사(긴급 3): 일손을 덜 기계를 지을 일손이 없어 비상 근무가 끝나지 않는 덫을 끊는다
   if ((s.op.wantDrones > 0 || firstShort > 20) && droneFabCap < 1 && !s.sites.some((x) => x.fac === 'dronefab')) pushNeed('drones', 1, (s.overwork?.level ?? 0) >= 2 ? 3 : 2, `1차 관리력 부족 ${Math.round(firstShort)}${s.overwork?.level ? `(비상 근무 ${s.overwork.level}단계)` : ''}`);
   if (s.op.wantAndroids > 0 && s.bases.reduce((a, b) => a + (b.fac.androidfab?.cap ?? 0), 0) < 1 && !s.sites.some((x) => x.fac === 'androidfab')) pushNeed('androids', 1, 1.5 + 0.3 * Math.max(0, so.axes.ai / 100), `2·3차 관리력 부족 ${Math.round(upperShort)}`);
-  if (s.world.era.year !== 2050 && s.people.dormant <= 0) {
+  // 2050 인공자궁 확충(v0.15, 13장 (나) 완만): 첫 도약(T2) 뒤 장치 목표의 절반까지, 비상 근무 중에는 짓지 않는다
+  const y2050 = s.world.era.year === 2050;
+  if ((!y2050 || (s.tech.level >= 2 && (s.overwork?.level ?? 0) < 1)) && s.people.dormant <= 0) {
     const devices = s.bases.reduce((a, b) => a + (b.fac.womb?.cap ?? 0) * 4, 0) + s.sites.reduce((a, x) => a + (x.fac === 'womb' ? x.cap * 4 : 0), 0);
     const emb = s.people.embryos.earth + s.people.embryos.local;
-    const target = Math.min(emb / 60, (20 + people * 0.02 * (0.5 + ax.expand)) * (1 + knob(s, 'wombTarget')));
+    const target = Math.min(emb / 60, (20 + people * 0.02 * (0.5 + ax.expand)) * (1 + knob(s, 'wombTarget'))) * (y2050 ? 0.5 : 1);
     pushNeed('wombs', target - devices, 0.8, `장치 ${devices}대, 목표 ${Math.round(target)}대, 배아 ${emb}`);
   }
   if (people > 300 && !s.bases.some((b) => b.fac.observatory) && !s.sites.some((x) => x.fac === 'observatory')) pushNeed('observatory', 1, 0.6, '인구 300 이상, 탐지망 없음');
+
+  // 질량 투사기(v0.15, 7-9): 0.4 G 이하·대기 없는 천체의 지표 거점에서 궤도로 올리는 추진제가 12개월 평균 월 300 이상이면 짓는다.
+  // 같은 천체에 가속 발사대가 있으면 짓지 않는다(발사대가 대신한다)
+  if (s.tech.level >= FAC.massdriver.tier && !crisisNow(s)) {
+    const launch = new Set((s.proj?.done ?? []).filter((d) => d.kind === 'launcher').map((d) => d.body));
+    for (const b of s.bases) {
+      const w = s.world.bodies[b.body];
+      if (b.loc !== 'surface' || !w || w.giant || w.gravity > 0.4 || w.atmosphere || b.fac.massdriver || launch.has(b.body)) continue;
+      if ((s.op.liftProp?.[b.id] ?? 0) < 300 || s.sites.some((x) => x.fac === 'massdriver' && x.base === b.id)) continue;
+      const st = startBuild(s, b, 'massdriver', 1, `올림 추진제 월 ${fmt(s.op.liftProp![b.id])}(12개월 평균)`);
+      if (st) s.decisions.push({ m: s.m, what: `${b.name}: 질량 투사기 착공`, why: `궤도로 올리는 화물의 추진제가 월 ${fmt(s.op.liftProp![b.id])}` });
+      break;
+    }
+  }
 
   // ---- 건설 예산
   const outstanding = resZero();

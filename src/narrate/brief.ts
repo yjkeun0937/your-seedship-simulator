@@ -1,6 +1,7 @@
 // AI 입력 재료(v0.12): B 세계 설정, C 상태 요약, D 열린 실, F 이번 구간 사건·선택안.
 // 기획: `claude/v0.12-기획.md` 3장, 통합 기획서 18-2(0~100 단위로 고침)
 
+import { projectLine } from '../sim/projects';
 import { BASES, FAC, RES_NAME, type ResId } from '../sim/data';
 import { chipPressure, spaceUsed, gestating, modValue, popSplit, researchBonus, researchNeed, thawingCount } from '../sim/model';
 import { activeMemories, axisBase, comfortOf, AXES, AXIS_NAME } from '../sim/social';
@@ -211,6 +212,16 @@ export function threadsOf(s: SimState): Thread[] {
     for (const st of s.sites.filter((x) => x.pledge)) {
       const b = s.bases.find((x) => x.id === st.base);
       out.push({ who: '집단', sinceM: st.startM, text: `약속 공사: ${b?.name ?? ''} ${FAC[st.fac ?? '']?.name ?? st.fac} 짓는 중(${st.reason.replace(/^약속 공사: /, '')}, ${st.phase === 'gather' ? '자재를 모으는 중' : '건설 중'})` });
+    }
+    // v0.15: 대사업·결의·항해 중인 탐사선과 씨앗선(열린 실)
+    for (const p of s.projects ?? []) {
+      const vote = p.wait === 'vote2' && p.vote2After !== undefined ? ` — 결의: 2차 표결까지 ${Math.max(0, Math.ceil((p.vote2After - s.m) / 12))}년` : '';
+      out.push({ who: '집단', sinceM: p.startM, text: `대사업: ${projectLine(s, p)}${vote}` });
+    }
+    for (const x of s.stars ?? []) {
+      if (x.status === 'probe' && x.probe) out.push({ who: '집단', sinceM: x.probe.launchM, text: `항해 중인 탐사선: ${x.name}(${x.dist.toFixed(1)}광년) 행, 자료 ${adDate(s, x.probe.dataM)} 예정` });
+      if (x.status === 'observing') out.push({ who: '집단', sinceM: s.m, text: `망원경 관측 중: ${x.name}` });
+      for (const sd of x.seeds ?? []) if (sd.arriveM > s.m) out.push({ who: '집단', sinceM: sd.launchM, text: `항해 중인 씨앗선: ${x.name} 행, 개척민 ${sd.n}명, 도착 예정 ${adDate(s, sd.arriveM)}` });
     }
     // v0.14: 비상 근무와 생존 열망
     const ow = s.overwork;

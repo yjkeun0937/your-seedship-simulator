@@ -105,6 +105,8 @@ export function facEff(s: SimState, base: Base, type: string): number {
   let v = (e + researchBonus(s)) * tierCoef(s, def.tier) * modMul(s, 'efficiency') * modMul(s, 'facilityEff', type);
   // 8-12 B: 미세중력 공정
   if ((type === 'smelter' || type === 'chipfab') && (base.env === 'E6' || base.env === 'E7')) v *= 1.3;
+  // v0.15: 우주 조선소 공작 공장(대형 가공·용접 로봇)
+  if (base.workshop && (type === 'smelter' || type === 'chipfab' || type === 'partsfab')) v *= 1.15;
   return Math.max(e * 0.5 * tierCoef(s, def.tier), Math.min(e * 1.6, v));
 }
 

@@ -88,7 +88,8 @@ export const FRAME_EVERY = 10;
  * v0.14.1은 의제 '인력 부족'·약속 공사·탐사 비용으로, v0.14.2는 드론·안드로이드 방침 분리와 연구소 약속 상한 해제로 계산이 바뀌어 목록을 새로 시작한다.
  */
 // v0.14.3·v0.14.4는 화면만 바뀌어(상단 바·화살표 유지·선택 알림, 관리력 수요·부족 기록은 계산에 쓰지 않음) 0.14.2 기록을 그대로 다시 돌릴 수 있다
-export const SAME_ENGINE = new Set([VERSION, '0.14.3', '0.14.2']);
+// v0.15는 대사업·외부 항성계·결의·운영자 사업장 수요·스웜 직접 건설 삭제·2050 인공자궁 확충으로 계산이 바뀌어 목록을 새로 시작한다
+export const SAME_ENGINE = new Set([VERSION]);
 
 export function coreState(s: SimState): Frame['state'] {
   const { events: _e, decisions: _d, monthEvents: _me, story, ...rest } = s;
