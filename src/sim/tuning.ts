@@ -58,6 +58,10 @@ export interface OpParams {
   aiPerAndroid: number;
   /** 운영자가 안드로이드 투입 한도를 늘리려 연산 센터를 지을지(1) 말지(0). 시험용 손잡이 */
   aiComputeNeed: number;
+  /** 안 B(v0.16.5): 드론 감독자 1자리를 AI가 맡는 데 드는 AI 용량. 1이면 2050 일부 판에서 안드로이드가 묶여 자원 연쇄가 붕괴해 3으로 정했다 */
+  aiPerSup: number;
+  /** 안 B: AI가 드론을 감독할지(1) 말지(0). AI가 사람보다 먼저 맡는다 */
+  aiSupervise: number;
   /** AI 용량이 2차 일손으로 직접 일할지(1) 말지(0). v0.16.4에서 0 — 시험용 손잡이 */
   aiWork: number;
   /** 대사업 일손의 직무 등급(1: 드론 먼저, 2: AI·안드로이드·사람) — 시험용 */
@@ -105,8 +109,10 @@ export const OP_DEFAULT: OpParams = {
   capacityDynamic: 0,
   capMode: 'final',
   wombTargetMul: 1,
-  aiPerAndroid: 5,
+  aiPerAndroid: 2,
   aiWork: 0,
+  aiPerSup: 3,
+  aiSupervise: 1,
   aiComputeNeed: 1,
   projJob: 1,
   seedCostMul: 2,
