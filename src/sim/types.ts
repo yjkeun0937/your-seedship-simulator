@@ -18,6 +18,10 @@ export interface Facility {
   commission?: number;
   /** 자기 생산물로 낸 유지보수 몫(이번 달 산출에서 뺀다). 생산자가 자기 산출물 부족으로 멈추지 않게 한다 */
   selfDebt?: Res;
+  /** 파손 용량(v0.15.3): 재해로 잃은 용량. 공간은 그대로 차지하고 산출·유지비는 없다. 복구 공사로 싸게 되살린다 */
+  broken?: number;
+  /** 유지보수 부족 마모(v0.15.3): 0~0.5. 부족 비율의 절반을 목표로 매달 10%씩 다가가고, 가동률에 (1 − 마모)를 곱한다 */
+  wear?: number;
   /** 일시 정지(v0.11.4, 플레어): 이 몫만큼 돌지 못하고 매달 step씩 복구된다 */
   outage?: { frac: number; step: number };
 }
@@ -77,6 +81,8 @@ export interface Site {
   laborGot: number;
   /** 정전 중 비상 대체 자재를 썼다(v0.11.3) */
   emergency?: boolean;
+  /** 파손 용량 복구 공사(v0.15.3) */
+  repair?: boolean;
   /** 공사 일손 중 사람 몫(사기 → 건설 속도, v0.11.1) */
   hShare?: number;
   /** 새 거점 인력(이동 중에도 묶인다) */

@@ -56,6 +56,8 @@ export function lossAt(s: SimState, r: () => number, base: Base, sev: Sev, opts:
     if (w <= 0 || f.cap <= 0) continue;
     const lost = f.cap * frac * w;
     f.cap -= lost;
+    // v0.15.3: 잃은 용량은 파손으로 남아 싸게 복구한다(스웜 구획은 공장이 다시 만든다)
+    if (f.type !== 'swarm') f.broken = (f.broken ?? 0) + lost;
     if (lost > 0.01) out.push(`${FAC[f.type].name} −${(frac * w * 100).toFixed(0)}%`);
     // 연구소 피해: 잃은 연구소 비율 × 10%의 연구가 깎인다
     if (f.type === 'lab') {

@@ -207,9 +207,9 @@ export function baseDef(kind: BaseKind) {
 
 export function spaceUsed(s: SimState, base: Base): number {
   let u = 0;
-  for (const f of Object.values(base.fac)) u += FAC[f.type].space * f.cap;
+  for (const f of Object.values(base.fac)) u += FAC[f.type].space * (f.cap + (f.broken ?? 0));
   if (base.kind === 'ship') u += s.people.dormant;
-  for (const st of s.sites) if (st.base === base.id && (st.kind === 'build' || st.kind === 'relocate') && st.fac) u += FAC[st.fac].space * st.cap;
+  for (const st of s.sites) if (st.base === base.id && (st.kind === 'build' || st.kind === 'relocate') && st.fac && !st.repair) u += FAC[st.fac].space * st.cap;
   return u;
 }
 

@@ -9,7 +9,7 @@ import {
 import { leapMul, leapPlan, startLeap, startThaw, startWombs } from './people';
 import { labInputMul, researchGate } from './research';
 import { OP, spaceFracOf } from './tuning';
-import { HQ_SPACE } from './sites';
+import { HQ_SPACE, startRepair } from './sites';
 import { projectDemand } from './projects';
 import { PRIO_NEEDS, catOfNeed, chipReserveOk, knob, needMul, prioBlocked, prioCats, prioHit, rareBody, settleTargets, wNow } from './story/directive';
 import { ax01, comfortOf } from './social';
@@ -753,6 +753,13 @@ export function operate(s: SimState): void {
     }
   }
 
+  // 복구(v0.15.3): 파손 용량이 있는 시설은 새 공사보다 먼저, 긴급(3)으로 복구 공사를 놓는다(자리·공간 검사 없음)
+  for (const b of s.bases) for (const f of Object.values(b.fac)) {
+    if ((f.broken ?? 0) < 0.5 || s.sites.some((x) => x.repair && x.base === b.id && x.fac === f.type)) continue;
+    const st = startRepair(s, b, f.type, f.broken!);
+    if (st) s.decisions.push({ m: s.m, what: `${b.name}: ${facName(f.type)} 복구 +${f.broken!.toFixed(1)}`, why: '재해로 파손된 용량(건설비 30%, 기간 절반)' });
+  }
+
   // ---- 건설 예산
   const outstanding = resZero();
   for (const st of s.sites) for (const r of Object.keys(st.need) as ResId[]) outstanding[r] += Math.max(0, (st.need[r] ?? 0) - (st.got[r] ?? 0));
@@ -789,7 +796,9 @@ export function operate(s: SimState): void {
     };
     const pc = siteCost(s, best.fac, { env: best.l.env }, 1).need;
     const per = { base: pc.base ?? 0, alloy: pc.alloy ?? 0, parts: pc.parts ?? 0, chip: pc.chip ?? 0 };
-    const freeNow = (r: ResId) => s.stock[r] - outstanding[r] - 3 * Math.max(0, s.lastFlow[r].use - s.lastFlow[r].prod);
+    // v0.15.3: 그 자원을 만드는 시설이면 걸린 공사의 예약과 적자를 빼지 않는다(멈춘 공사가 부품을 예약해 부품 공장이 서지 못하던 교착)
+    const own = FAC[best.fac].outputs ?? {};
+    const freeNow = (r: ResId) => (own[r] ? s.stock[r] : s.stock[r] - outstanding[r] - 3 * Math.max(0, s.lastFlow[r].use - s.lastFlow[r].prod));
     // 한 번에 다 살 수 없으면 살 수 있는 만큼만(최소 1)
     let nAff = best.n;
     for (const r of ['base', 'alloy', 'parts', 'chip'] as const) if (per[r] > 0) nAff = Math.min(nAff, Math.floor(Math.max(0, freeNow(r) * 0.6) / per[r]));
