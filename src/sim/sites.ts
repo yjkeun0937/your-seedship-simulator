@@ -97,7 +97,7 @@ export function startBuild(s: SimState, base: Base, fac: string, n: number, reas
 }
 
 /** 복구(v0.15.3): 건설비의 30%, 기간·일손 절반. 부품·첨단 몫은 기반 광물·합금으로(잔해 회수와 수작업 수리) */
-export const REPAIR = { cost: 0.3, time: 0.5 };
+export const REPAIR = { time: 0.5 };
 export function startRepair(s: SimState, base: Base, fac: string, n: number): Site | undefined {
   const def = FAC[fac];
   if (!def || n <= 0) return undefined;
@@ -105,7 +105,7 @@ export function startRepair(s: SimState, base: Base, fac: string, n: number): Si
   const need: Res = {};
   const add = (r: ResId, v: number) => (need[r] = (need[r] ?? 0) + v);
   for (const [r, v] of Object.entries(full) as [ResId, number][]) {
-    const a = v * REPAIR.cost;
+    const a = v * OP.repairCost;
     if (r === 'parts') { add('base', a); add('alloy', a * 0.5); }
     else if (r === 'chip') { add('base', a * 4); add('alloy', a * 2); }
     else add(r, a);

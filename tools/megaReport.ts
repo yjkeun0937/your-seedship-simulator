@@ -75,6 +75,7 @@ for (let i = 0; i < runs; i++) {
     off300: `${Math.round(off300.alloy * 100)}/${Math.round(off300.chip * 100)}`, idle200: idleN ? Math.round((idleSum / idleN) * 100) : null,
     peace200: late.length ? Math.round((peace / late.length) * 100) : null, megaAg: (topics.mega ?? 0) + (topics.megaSpeed ?? 0) + (topics.probe ?? 0),
     swarm: Math.round(s.bases.find((b) => b.kind === 'swarm')?.fac.swarm?.cap ?? 0),
+    repairs: s.events.filter((e) => e.kind === 'complete' && e.text.endsWith('복구')).length,
     seedYs: s.events.filter((e) => e.kind === 'project' && e.text.startsWith('★ 씨앗선 출항')).map((e) => Math.round(e.m / 12)),
     seedVotes: (s.proj?.votes ?? []).filter((v) => v.kind === 'seedship').map((v) => `${Math.round(v.m / 12)}${v.round === 2 ? 'b' : 'a'}${v.pass ? '+' : '-'}`).join(' '),
   };
