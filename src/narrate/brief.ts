@@ -16,11 +16,19 @@ import type { Packet, PacketChoice, Thread } from './types';
 
 const CRUISE: Record<number, number> = { 2050: 0.03, 2070: 0.06, 2090: 0.12 };
 
+/** 거리가 정해지지 않은 무작위 항성계의 거리(광년) */
+export const DEFAULT_DISTANCE_LY = 10;
+
+/** 순항 속도(광속 비) */
+export const cruiseOf = (year: number): number => CRUISE[year] ?? 0.06;
+
+/** 항해 기간(년): 거리 ÷ 순항 속도 */
+export const voyageYears = (year: number, ly: number): number => Math.round(ly / cruiseOf(year));
+
 /** 도착 연도(AD): 출발 연도 + 거리 ÷ 순항 속도 */
 export function arrivalYear(s: SimState): number {
   const y = s.world.era.year;
-  const ly = s.world.spec.distanceLy ?? 10;
-  return y + Math.round(ly / (CRUISE[y] ?? 0.06));
+  return y + voyageYears(y, s.world.spec.distanceLy ?? DEFAULT_DISTANCE_LY);
 }
 
 /** '2271년 3월' */

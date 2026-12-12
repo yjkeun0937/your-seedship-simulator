@@ -1,15 +1,18 @@
-// 새 이야기 창: 출발 연도, 항성계, 출발 상황, 출발 조건(v0.14: 운·개척선 항목 배수·여건 등급), 선택안 수, 구간 길이, AI 확인.
+// 새 이야기 창(v0.16.1: 0.3.3의 항성계 미리보기·조건·이전/다음 결과·비공개·항해·개척선 이름을 되살림): 출발 연도, 항성계, 출발 상황, 출발 조건(v0.14: 운·개척선 항목 배수·여건 등급), 선택안 수, 구간 길이, AI 확인.
 
 import { freeCallsLeft, isReady, loadAi, modelNameOf, planOf, PROVIDERS, type AiConfig } from '../ai/config';
 import { loadSettings, saveSettings, segMonthsOf, SEGMENT_YEAR_STEPS, type Settings } from '../app/settings';
 import type { PlaySettings } from '../narrate/record';
 import type { SimOptions } from '../sim/sim';
-import { generateSystem, keironSystem } from '../sim/starsystem';
+import { generateSystem, keironSystem, type GenOptions, type StarType, type SystemSpec } from '../sim/starsystem';
+import { DEFAULT_DISTANCE_LY, cruiseOf, voyageYears } from '../narrate/brief';
+import { ERAS } from '../sim/data';
 import { buildWorld } from '../sim/world';
-import { gradeOf, LUCK_LEVELS, MULT_KEYS, MULT_LABEL, MULT_STEPS, normMult, shipNumbers, type LuckLevel, type MultKey } from '../sim/start';
+import { EM_SURV, gradeOf, LUCK_LEVELS, MULT_KEYS, MULT_LABEL, MULT_STEPS, normMult, shipNumbers, type LuckLevel, type MultKey } from '../sim/start';
 import { openAiSettings } from './aiSettingsView';
 import { clear, h } from './dom';
 import { openModal } from './modal';
+import { systemView } from './systemView';
 
 export interface NewGame {
   sim: SimOptions;
@@ -28,11 +31,24 @@ const randSeed = () => 1 + Math.floor(Math.random() * 2 ** 31);
 export function openNewGame(onStart: (g: NewGame, cfg: AiConfig) => void): void {
   const st: Settings = loadSettings();
   let year: 2050 | 2070 | 2090 = 2070;
-  let system: 'keiron' | number = 'keiron';
+  // 항성계(v0.16.1): 케이론 / 무작위(조건·다시 만들기·이전/다음 결과) / 비공개 무작위(어떤 정보도 보이지 않는다)
+  type SysMode = 'keiron' | 'random' | 'hidden';
+  let mode: SysMode = 'keiron';
+  let seeds: number[] = [randSeed()];
+  let idx = 0;
+  const gen: { starType: StarType | 'any'; habitable: NonNullable<GenOptions['habitable']> } = { starType: 'any', habitable: 'any' };
+  let shipName = '';
+  const genOpts = (): GenOptions | undefined => (gen.starType === 'any' && gen.habitable === 'any' ? undefined : { starType: gen.starType, habitable: gen.habitable });
+  let cache: { key: string; spec: SystemSpec } | null = null;
+  const specNow = (): SystemSpec => {
+    const key = mode === 'keiron' ? 'keiron' : `${seeds[idx]}|${gen.starType}|${gen.habitable}`;
+    if (cache?.key !== key) cache = { key, spec: mode === 'keiron' ? keironSystem() : generateSystem(seeds[idx], genOpts()) };
+    return cache.spec;
+  };
   let emergency: 0 | 1 | 3 | 5 = 0;
   let luck: LuckLevel | '무작위' = '보통';
   const mult: Partial<Record<MultKey, number>> = {};
-  const m = openModal('새 이야기');
+  const m = openModal('새 이야기', { wide: true });
   const body = h('div', { class: 'new-game' });
   m.body.append(body);
 
@@ -52,27 +68,57 @@ export function openNewGame(onStart: (g: NewGame, cfg: AiConfig) => void): void 
       yCol.append(h('label', { class: 'radio' }, r, label));
     }
     // 항성계
+    const hidden = mode === 'hidden';
     const sRow = h('div', { class: 'field' }, h('span', { class: 'field-label' }, '항성계'));
-    const kr = h('input', { type: 'radio', name: 'ng-sys', checked: system === 'keiron' });
-    kr.addEventListener('change', () => {
-      system = 'keiron';
-      draw();
-    });
-    const rr = h('input', { type: 'radio', name: 'ng-sys', checked: system !== 'keiron' });
-    rr.addEventListener('change', () => {
-      system = randSeed();
-      draw();
-    });
-    sRow.append(h('label', { class: 'radio' }, kr, '케이론(프리셋)'), h('label', { class: 'radio' }, rr, '무작위'));
-    if (system !== 'keiron') {
-      const spec = generateSystem(system);
-      const again = h('button', { class: 'btn small' }, '다시 뽑기');
-      again.addEventListener('click', () => {
-        system = randSeed();
+    for (const [v, label, tip] of [
+      ['keiron', '케이론(프리셋)', ''],
+      ['random', '무작위', ''],
+      ['hidden', '비공개 무작위', '어떤 항성계인지 알려 주지 않고 시작한다. 도착해서 처음 본다'],
+    ] as const) {
+      const r = h('input', { type: 'radio', name: 'ng-sys', checked: mode === v });
+      r.addEventListener('change', () => {
+        mode = v;
         draw();
       });
-      sRow.append(h('span', { class: 'muted' }, `${spec.star.name} · ${spec.star.type}형 · 천체 ${spec.bodies.length}개`), again);
+      sRow.append(h('label', { class: 'radio', ...(tip ? { title: tip } : {}) }, r, label));
     }
+    const sysBlock = h('div', { class: 'sys-block' });
+    if (mode !== 'keiron') {
+      const starSel = h('select', {});
+      for (const [v, l] of [['any', '아무 별'], ['F', 'F형(밝고 뜨거움)'], ['G', 'G형(태양형)'], ['K', 'K형(주황)'], ['M', 'M형(붉은 왜성)']]) starSel.append(h('option', { value: v, selected: gen.starType === v }, l));
+      starSel.addEventListener('change', () => {
+        gen.starType = starSel.value as StarType | 'any';
+        draw();
+      });
+      const habSel = h('select', {});
+      for (const [v, l] of [['any', '상관없음'], ['yes', '있어야 한다'], ['no', '없어야 한다']]) habSel.append(h('option', { value: v, selected: gen.habitable === v }, l));
+      habSel.addEventListener('change', () => {
+        gen.habitable = habSel.value as typeof gen.habitable;
+        draw();
+      });
+      sysBlock.append(h('div', { class: 'field' }, h('span', { class: 'field-label' }, '조건'), '별 ', starSel, ' 거주 영역 행성 ', habSel));
+      if (!hidden) {
+        const again = h('button', { class: 'btn small' }, '다시 만들기');
+        again.addEventListener('click', () => {
+          seeds = [...seeds.slice(0, idx + 1), randSeed()].slice(-30);
+          idx = seeds.length - 1;
+          draw();
+        });
+        const prev = h('button', { class: 'btn small', disabled: idx <= 0 }, '이전 결과');
+        prev.addEventListener('click', () => {
+          idx = Math.max(0, idx - 1);
+          draw();
+        });
+        const next = h('button', { class: 'btn small', disabled: idx >= seeds.length - 1 }, '다음 결과');
+        next.addEventListener('click', () => {
+          idx = Math.min(seeds.length - 1, idx + 1);
+          draw();
+        });
+        sysBlock.append(h('div', { class: 'field' }, again, prev, next, h('span', { class: 'muted small' }, `${idx + 1}/${seeds.length}번째 결과`)));
+      }
+    }
+    if (hidden) sysBlock.append(h('p', { class: 'sys-hidden' }, '★ ? · 이 항성계는 비공개다. 개척민과 같이, 도착해서 처음 본다.'));
+    else sysBlock.append(systemView(specNow()));
     // 출발 상황
     const eRow = h('div', { class: 'field' }, h('span', { class: 'field-label' }, '출발 상황'));
     const eSel = h('select', {});
@@ -85,6 +131,27 @@ export function openNewGame(onStart: (g: NewGame, cfg: AiConfig) => void): void 
     });
     eRow.append(eSel);
     if (emergency) eRow.append(h('span', { class: 'muted small' }, `생존 열망 ${emergency === 1 ? 'I' : emergency === 3 ? 'II' : 'III'}: 처음 수십 년 나쁜 일의 영향을 줄인다`));
+    // 항해(v0.16.1): 거리 ÷ 순항 속도. 비공개일 때는 항성계에서 나오는 값(거리·도착 연도)을 보이지 않는다
+    const era = ERAS[year];
+    const dormSurv = Math.round(era.dormantSurvival * (EM_SURV[emergency] ?? 1) * 100);
+    const cruisePct = Math.round(cruiseOf(year) * 100);
+    const vRow = h('div', { class: 'field' }, h('span', { class: 'field-label' }, '항해'));
+    if (hidden) {
+      vRow.append(h('span', {}, `순항 ${cruisePct}% c`), h('span', { class: 'muted small' }, `거리·도착 연도는 알 수 없다 · 동면 생존율 약 ${dormSurv}%`));
+    } else {
+      const sp0 = specNow();
+      const ly = sp0.distanceLy ?? DEFAULT_DISTANCE_LY;
+      const yrs = voyageYears(year, ly);
+      vRow.append(
+        h('span', {}, `거리 ${ly}광년 ÷ 순항 ${cruisePct}% c = `, h('b', {}, `${yrs}년`)),
+        h('span', { class: 'muted small' }, `${sp0.distanceLy ? '' : '무작위 항성계는 거리가 정해져 있지 않아 기준값 10광년을 쓴다 · '}도착 AD ${year + yrs}년쯤 · 동면 생존율 약 ${dormSurv}%`));
+    }
+    // 개척선 이름(v0.16.1): 비워 두면 '개척선'
+    const nameIn = h('input', { type: 'text', value: shipName, maxlength: '12', placeholder: '개척선', class: 'text-input' });
+    nameIn.addEventListener('change', () => {
+      shipName = nameIn.value.trim().slice(0, 12);
+    });
+    const nameRow = h('div', { class: 'field' }, h('span', { class: 'field-label' }, '개척선 이름'), nameIn, h('span', { class: 'muted small' }, '이야기 속 개척선의 이름. 비워 두면 \'개척선\''));
     // 출발 조건(v0.14): 운, 개척선 항목 배수, 출발 여건 등급
     const luckRow = h('div', { class: 'field' }, h('span', { class: 'field-label' }, '도착의 운'));
     const lSel = h('select', {});
@@ -115,16 +182,27 @@ export function openNewGame(onStart: (g: NewGame, cfg: AiConfig) => void): void 
       draw();
     });
     const multRow = h('div', { class: 'field' }, h('span', { class: 'field-label' }, '개척선에 실은 것'), multBox, reset);
-    const spec = system === 'keiron' ? keironSystem() : generateSystem(system);
-    const grade = gradeOf(buildWorld(spec, year), year, nm, emergency || undefined);
-    const gradeBox = h('div', { class: 'grade-box' },
-      h('div', { class: `grade-name g${grade.index}` }, grade.name),
-      h('div', { class: 'muted small' }, grade.desc),
-      h('div', { class: 'grade-bars' }, ...grade.bars.map((b) => h('div', { class: 'grade-bar' },
-        h('span', { class: 'gb-label' }, b.label),
-        h('span', { class: 'gb-track' }, h('span', { class: 'gb-fill', style: `width:${Math.round(Math.max(0, Math.min(1, b.value)) * 100)}%` })),
-        h('span', { class: 'gb-val muted small' }, `${Math.round(b.value * 100)}`)))));
-    const gradeRow = h('div', { class: 'field' }, h('span', { class: 'field-label' }, '출발 여건'), gradeBox);
+    // 시대 설명(v0.16.1): 출발 연도 표의 값
+    const awake = Math.min(Math.round(ship.dormant * era.dormantSurvival * (EM_SURV[emergency] ?? 1)), era.shipHousing * 20);
+    const eraNote = h('p', { class: 'muted small era-note' },
+      `${year}년 출발(기술 T${era.level}): 평균 수명 ${era.lifeExp}세 · 안드로이드 ${era.androids}기 · 선행 탐사선 ${era.probes}기 · 지구와의 통신 ${era.link}단계 · 처음 깨어 있는 사람 약 ${awake}명`);
+    // 출발 여건 등급: 비공개 항성계에서는 아무 정보도 주지 않는다(등급이 항성계에서 나오기 때문)
+    let grade: ReturnType<typeof gradeOf> | null = null;
+    let gradeRow: HTMLElement;
+    if (hidden) {
+      gradeRow = h('div', { class: 'field' }, h('span', { class: 'field-label' }, '출발 여건'), h('span', { class: 'muted' }, '비공개 항성계라 알 수 없다. 도착해서 도착 점검 보고서로 처음 드러난다.'));
+    } else {
+      const g0 = gradeOf(buildWorld(specNow(), year), year, nm, emergency || undefined);
+      grade = g0;
+      const gradeBox = h('div', { class: 'grade-box' },
+        h('div', { class: `grade-name g${g0.index}` }, g0.name),
+        h('div', { class: 'muted small' }, g0.desc),
+        h('div', { class: 'grade-bars' }, ...g0.bars.map((b) => h('div', { class: 'grade-bar' },
+          h('span', { class: 'gb-label' }, b.label),
+          h('span', { class: 'gb-track' }, h('span', { class: 'gb-fill', style: `width:${Math.round(Math.max(0, Math.min(1, b.value)) * 100)}%` })),
+          h('span', { class: 'gb-val muted small' }, `${Math.round(b.value * 100)}`)))));
+      gradeRow = h('div', { class: 'field' }, h('span', { class: 'field-label' }, '출발 여건'), gradeBox);
+    }
     // 선택안 수, 구간 길이
     const oRow = h('div', { class: 'field' }, h('span', { class: 'field-label' }, '선택안 수'));
     for (const [v, label] of [['2', '2개'], ['2-3', '2~3개']] as const) {
@@ -159,25 +237,27 @@ export function openNewGame(onStart: (g: NewGame, cfg: AiConfig) => void): void 
       saveSettings(st);
       const c = loadAi();
       const pre = st.pregenerate === 'on' || (st.pregenerate === 'plan' && planOf(c).pregenerateDefault);
-      const sysName = system === 'keiron' ? '케이론' : generateSystem(system).star.name;
+      const sysName = hidden ? '비공개 항성계' : mode === 'keiron' ? '케이론' : specNow().star.name;
       const g: NewGame = {
         sim: {
           seed: randSeed(),
           year,
-          system,
+          system: mode === 'keiron' ? 'keiron' : seeds[idx],
+          ...(mode !== 'keiron' && genOpts() ? { systemOpts: genOpts() } : {}),
+          ...(shipName ? { shipName } : {}),
           emergency: emergency || undefined,
           start: { luck, mult: { ...mult } },
           story: { chooser: 'external', options: st.optionCount === '2' ? 2 : '2-3', segMonths: segMonthsOf(st) },
         },
         settings: { autoDecide: st.autoDecide, holdSec: st.holdSec, holdInfinite: st.holdInfinite, pregenerate: pre && !noAi, ...(noAi ? { noAi: true } : {}) },
-        title: `${sysName} · ${year}년 출발${emergency ? ` · 긴급(${emergency}년)` : ''} · ${grade.name}`,
+        title: `${sysName} · ${year}년 출발${emergency ? ` · 긴급(${emergency}년)` : ''}${grade ? ` · ${grade.name}` : ''}`,
       };
       m.close();
       onStart(g, c);
     };
     start.addEventListener('click', () => go(false));
     quick.addEventListener('click', () => go(true));
-    body.append(yRow, sRow, eRow, luckRow, multRow, gradeRow, oRow, segRow, aiRow, ...(warn ? [warn] : []), note, h('div', { class: 'row center' }, quick, start));
+    body.append(yRow, sRow, sysBlock, eRow, vRow, nameRow, luckRow, multRow, eraNote, gradeRow, oRow, segRow, aiRow, ...(warn ? [warn] : []), note, h('div', { class: 'row center' }, quick, start));
   };
   draw();
 }

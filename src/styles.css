@@ -865,3 +865,78 @@ details.why p { margin: 0 0 4px; }
 .p-end-tags .p-badge { margin-left: 0; }
 .p-end-score b { font-size: 1.3em; color: var(--c-milestone); }
 .p-end-more { margin: 6px 0; text-align: left; max-height: 40vh; overflow: auto; }
+
+/* ================================================================ v0.16.1 항성계 미리보기(0.3.3에서 옮김) */
+.sys-view p {
+  margin: 4px 0;
+}
+.sys-svg {
+  width: 100%;
+  height: auto;
+  margin: 4px 0;
+}
+.sys-svg .hz-band {
+  fill: rgba(143, 217, 168, 0.12);
+}
+.sys-svg .sys-axis {
+  stroke: #2e4468;
+}
+.sys-svg .sys-belt {
+  stroke: #bfb6a8;
+  stroke-width: 6;
+  stroke-dasharray: 2 3;
+}
+.sys-svg .sys-label {
+  fill: var(--text);
+  font-size: 12px;
+}
+.sys-svg .sys-label.home {
+  fill: var(--c-milestone);
+  font-weight: 600;
+}
+.sys-svg .sys-note {
+  fill: var(--muted);
+  font-size: 10px;
+}
+.sys-svg .p-rock {
+  fill: #b09e8a;
+}
+.sys-svg .p-ocean {
+  fill: #4f9bd9;
+}
+.sys-svg .p-gas {
+  fill: #d9a46a;
+}
+.sys-svg .p-ice {
+  fill: #8fc8dc;
+}
+.sys-svg .p-moon {
+  fill: #a7a39d;
+}
+.sys-svg .p-home {
+  stroke: var(--c-milestone);
+  stroke-width: 2;
+}
+.body-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86em;
+}
+.body-table td {
+  padding: 3px 6px;
+  border-bottom: 1px solid #1a2840;
+  vertical-align: top;
+}
+.body-table tr.home td:first-child {
+  color: var(--c-milestone);
+}
+.sys-hidden {
+  padding: 18px;
+  text-align: center;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+}
+.sys-block { margin: 4px 0 10px; padding-left: 8px; border-left: 2px solid var(--line); }
+.era-note { margin: 4px 0 8px; }
+.text-input { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; color: var(--text); width: 10em; }
