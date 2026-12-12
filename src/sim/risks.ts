@@ -17,6 +17,22 @@ export function pickSev(r: () => number, p: [number, number, number]): Sev {
   return x < p[0] ? 'minor' : x < p[0] + p[1] ? 'major' : 'fatal';
 }
 
+/** 거점 규모 기준 인구(v0.16.3, 20-5 ②): 이보다 큰 거점은 재해 피해 비율이 줄어든다 */
+export const DISASTER_SIZE_REF = 5000;
+/** 지표·우주 거점을 모두 치는 재해(항성 플레어, 생명유지 사고): 최종 비율에 지표 ×0.9, 우주 ×1.1 */
+const BOTH_KINDS = ['flare', 'lifesupport'];
+
+/**
+ * 재해 피해 배율(v0.16.3, 20-5 ②): 큰 거점일수록 대비할 인프라·인력이 넉넉해 피해 비율(인구·시설·드론)이 준다.
+ * size = min(1, √(5,000 ÷ 거점 인구)). 예: 2만 명 ×0.5, 9만 명 ×0.24.
+ * 지표·우주를 모두 치는 재해는 거기에 지표 ×0.9·우주 ×1.1. 질병(정착지 전체)은 이 배율을 쓰지 않는다
+ */
+export function disasterScale(base: Base, kind: string): { size: number; env: number; mul: number } {
+  const size = base.residents > DISASTER_SIZE_REF ? Math.sqrt(DISASTER_SIZE_REF / base.residents) : 1;
+  const env = BOTH_KINDS.includes(kind) ? (base.loc === 'surface' ? 0.9 : 1.1) : 1;
+  return { size, env, mul: size * env };
+}
+
 /** 결속의 피해 낮춤(v0.11.1: (결속 − 50)%, 최대 40%). 위험 사건은 resolveDisaster를 거친다 */
 export const cohesionSoften = cohesionSoftenC;
 
@@ -229,7 +245,7 @@ export function risksStep(s: SimState): void {
       const ctl = arr.some((b) => b.fac.control) ? 0.3 : 1;
       if (r() < P(0.02 * (arr.length - 5) * ctl)) {
         const base = arr[Math.floor(r() * arr.length)];
-        const res = lossAt(s, r, base, 'minor', {});
+        const res = lossAt(s, r, base, 'minor', { mul: disasterScale(base, 'debris').mul });
         event(s, 'risk', `궤도 쓰레기 충돌 — ${base.name}: ${res.join(', ') || '경미'}`, { ref: base.id, trace: { factors: [{ name: '천체계', value: sys }, { name: '궤도 구조물', value: arr.length }] } });
       }
     }

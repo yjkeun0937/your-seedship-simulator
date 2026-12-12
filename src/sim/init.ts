@@ -19,6 +19,8 @@ export interface SimOptions {
   system: 'keiron' | number;
   /** 무작위 항성계의 조건(v0.16.1: 별 종류·거주 영역 행성). 없으면 조건 없음 */
   systemOpts?: GenOptions;
+  /** 직접 설정한 항성계(v0.16.3, 시작 조건의 '항성계 직접 설정'). 있으면 system·systemOpts 대신 이 항성계를 그대로 쓴다 */
+  customSpec?: SystemSpec;
   /** 개척선 이름(v0.16.1). 없으면 '개척선'. 이름 글자만 바뀌고 계산에는 쓰지 않는다 */
   shipName?: string;
   /** 긴급 출발 준비 기간 */
@@ -32,7 +34,7 @@ export interface SimOptions {
 const fac = (type: string, cap: number): Facility => ({ type, cap, active: 1, labor: { h: 0, d: 0, a: 0, ai: 0 } });
 
 export function initState(opt: SimOptions): SimState {
-  const spec: SystemSpec = opt.system === 'keiron' ? keironSystem() : generateSystem(opt.system, opt.systemOpts);
+  const spec: SystemSpec = opt.customSpec ? structuredClone(opt.customSpec) : opt.system === 'keiron' ? keironSystem() : generateSystem(opt.system, opt.systemOpts);
   const world = buildWorld(spec, opt.year);
   // 항목 배수(v0.14): 판마다 시대 값을 복사해 고친다(원자로 출력)
   const mult = normMult(opt.start?.mult);
