@@ -139,13 +139,29 @@ export function allocateLabor(s: SimState): void {
   });
   jobs.sort((a, b) => a.pri - b.pri || (a.base.id === 'ship' ? -1 : 0));
 
+  // 안드로이드 우선(OP.aiAndroidFirst): 안드로이드가 일할 몫(AI 용량)을 달 시작 때 천체계별로 예약해 두고, 감독은 남는 몫만 쓴다
+  const aiTotalStart = Object.values(pool.ai).reduce((a, b) => a + b, 0);
+  const aiReserve: Record<string, number> = {};
+  if (OP.aiAndroidFirst > 0 && aiTotalStart > 0) {
+    let upper = 0, first = 0;
+    for (const j of jobs) {
+      if (j.f.type === 'hq') continue;
+      if (j.job === 1) first += j.need;
+      else upper += j.need;
+    }
+    const androidDemand = (upper + Math.max(0, first - pool.d * 4)) / 4;
+    const resTotal = Math.min(pool.a, androidDemand) * OP.aiPerAndroid;
+    for (const [k, v] of Object.entries(pool.ai)) aiReserve[k] = Math.min(v, resTotal * (v / aiTotalStart));
+  }
   const supervise = (dr: number, _sys: string): number => {
     // 드론 dr대를 감독할 감독자를 사람에서 뽑고, 실제 가능한 드론 수를 돌려준다.
     // v0.16.5(기획자 결정 안 B): 감독자는 AI 또는 사람이다. AI(그 천체계 용량, 감독 1자리에 aiPerSup)가 먼저 맡고 모자라는 만큼 사람이 맡는다.
     // 안드로이드는 감독하지 않는다.
     let needSup = dr / span;
     if (OP.aiSupervise > 0) {
-      const fromAi = Math.min(Math.max(0, pool.ai[_sys] ?? 0) / OP.aiPerSup, needSup);
+      // s = 0이면 AI 용량이 조금이라도 남아 있는 천체계에서는 용량을 쓰지 않고 감독한다
+      const spare = Math.max(0, (pool.ai[_sys] ?? 0) - (aiReserve[_sys] ?? 0));
+      const fromAi = OP.aiPerSup > 0 ? Math.min(spare / OP.aiPerSup, needSup) : (spare > 0 ? needSup : 0);
       pool.ai[_sys] = (pool.ai[_sys] ?? 0) - fromAi * OP.aiPerSup;
       needSup -= fromAi;
     }
@@ -180,6 +196,7 @@ export function allocateLabor(s: SimState): void {
       const v = Math.min(pool.a, max / eff, Math.max(0, (pool.ai[j.sys] ?? 0) / c));
       pool.a -= v;
       pool.ai[j.sys] = (pool.ai[j.sys] ?? 0) - v * c;
+      if (aiReserve[j.sys] !== undefined) aiReserve[j.sys] = Math.max(0, aiReserve[j.sys] - v * c);
       L.a += v;
       return v * eff;
     };
@@ -401,7 +418,7 @@ export function upkeepStep(s: SimState, net: Net): void {
   const workA = Math.min(s.androids, s.laborUse.android + s.sites.reduce((a, x) => a + x.crew.a, 0));
   const effD = workD + (s.drones - workD) * 0.2;
   const effA = workA + (s.androids - workA) * 0.2;
-  const machineChip = effD * PARTS.droneChip + effA * 3;
+  const machineChip = effD * PARTS.droneChip + effA * OP.androidChip;
   const machineParts = effD * PARTS.droneParts;
   const machineBase = effD * 0.05 + effA * 0.2;
   let machinesDone = false;

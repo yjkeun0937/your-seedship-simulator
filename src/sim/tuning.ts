@@ -52,14 +52,18 @@ export interface OpParams {
   /** 인공자궁 장치 목표 배율(v0.15, 모든 연도 같은 규칙) */
   wombTargetMul: number;
   /**
-   * AI 용량 개편(v0.16.4, 기획자 결정 안 A): 안드로이드 1대를 일에 투입하는 데 드는 AI 용량. 일하는 안드로이드 수 ≤ (그 천체계 AI 용량) ÷ 이 값.
+   * AI 용량 개편(v0.16.4, 기획자 결정 안 A): 안드로이드 감독 용량 비용(c): 안드로이드 1대를 일에 투입하는 데 드는 AI 용량. 일하는 안드로이드 수 ≤ (그 천체계 AI 용량) ÷ 이 값.
    * 넘는 안드로이드는 놀고(유지비 20%) 일하지 않는다. 시험 후보 2·5·10.
    */
   aiPerAndroid: number;
   /** 운영자가 안드로이드 투입 한도를 늘리려 연산 센터를 지을지(1) 말지(0). 시험용 손잡이 */
   aiComputeNeed: number;
-  /** 안 B(v0.16.5): 드론 감독자 1자리를 AI가 맡는 데 드는 AI 용량. 1이면 2050 일부 판에서 안드로이드가 묶여 자원 연쇄가 붕괴해 3으로 정했다 */
+  /** 안 B(v0.16.5) 드론 감독 용량 비용(s): 드론 감독자 1자리를 AI가 맡는 데 드는 AI 용량. 1이면 2050 일부 판에서 안드로이드가 묶여 자원 연쇄가 붕괴해 3으로 정했다 */
   aiPerSup: number;
+  /** 안드로이드 1기의 월 칩 유지비(가동 시, 보관 20%) */
+  androidChip: number;
+  /** 안 B 변형: 1이면 AI 용량을 안드로이드 투입에 먼저 예약하고 남는 몫으로 드론을 감독한다(0이면 감독이 먼저) */
+  aiAndroidFirst: number;
   /** 안 B: AI가 드론을 감독할지(1) 말지(0). AI가 사람보다 먼저 맡는다 */
   aiSupervise: number;
   /** AI 용량이 2차 일손으로 직접 일할지(1) 말지(0). v0.16.4에서 0 — 시험용 손잡이 */
@@ -109,10 +113,12 @@ export const OP_DEFAULT: OpParams = {
   capacityDynamic: 0,
   capMode: 'final',
   wombTargetMul: 1,
-  aiPerAndroid: 2,
+  aiPerAndroid: 1,
   aiWork: 0,
-  aiPerSup: 3,
+  aiPerSup: 0.1,
   aiSupervise: 1,
+  aiAndroidFirst: 0,
+  androidChip: 1.5,
   aiComputeNeed: 1,
   projJob: 1,
   seedCostMul: 2,

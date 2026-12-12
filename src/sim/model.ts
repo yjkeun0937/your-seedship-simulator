@@ -1,6 +1,7 @@
 // 공통 계산: 효율, 모디파이어, 비용, 공간, 인구 묶음.
 
 import { BASES, ENV, FAC, GRADE_COEF, PARTS, RESEARCH, SPACE_ENV, TIER_COEF, UPKEEP_RATE, type BaseKind, type EnvGrade, type FacDef, type Res, type ResId } from './data';
+import { OP } from './tuning';
 import type { Base, Modifier, SimState } from './types';
 import type { GradeKey } from './world';
 
@@ -194,7 +195,7 @@ export function upkeepOf(def: FacDef, base: Base): { alloy: number; parts: numbe
  * 압박 중에는 그 공장을 일손·전력에서 앞세우고, 탐사·드론 생산·새 거점 같은 미룰 수 있는 지출을 미룬다.
  */
 export function chipPressure(s: SimState): { tight: boolean; load: number; months: number; drain: number; chipTight: boolean; partsTight: boolean; partsLoad: number } {
-  let load = s.drones * PARTS.droneChip + s.androids * 3;
+  let load = s.drones * PARTS.droneChip + s.androids * OP.androidChip;
   let partsLoad = s.drones * PARTS.droneParts;
   for (const b of s.bases) for (const f of Object.values(b.fac)) {
     const u = upkeepOf(FAC[f.type], b);

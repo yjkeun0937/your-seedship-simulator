@@ -28,6 +28,12 @@ for (const kv of (opt('op') ?? '').split(',').filter(Boolean)) {
   const [k, v] = kv.split('=');
   (OP as unknown as Record<string, number>)[k] = Number(v);
 }
+// --mult key=value,…: 시작 조건 배율(예: embryos=2)
+const startMult: Record<string, number> = {};
+for (const kv of (opt('mult') ?? '').split(',').filter(Boolean)) {
+  const [k, v] = kv.split('=');
+  startMult[k] = Number(v);
+}
 
 function offHome(s: SimState): { alloy: number; chip: number } {
   const tot = { alloy: 0, chip: 0 };
@@ -50,7 +56,7 @@ for (let i = 0; i < runs; i++) {
   let resAi = 0, resLab = 0, aiUsed300 = 0;
   let idleSum = 0, idleN = 0, off300 = { alloy: 0, chip: 0 }, pop200 = 0, pop100 = 0, starveM = 0;
   const { state: s } = runSim({
-    seed, year, system: system === 'keiron' ? 'keiron' : Number(system), months: yearsLen * 12, start: { luck: '카드 없음', mult: {} }, story: { chooser: 'recommend' },
+    seed, year, system: system === 'keiron' ? 'keiron' : Number(system), months: yearsLen * 12, start: { luck: '카드 없음', mult: startMult }, story: { chooser: 'recommend' },
     onMonth: (st) => {
       if (st.m >= 200 * 12) {
         idleSum += st.laborUse.idle;

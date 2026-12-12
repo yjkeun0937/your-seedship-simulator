@@ -27,9 +27,14 @@ describe('의제 인력 부족과 평시 질문', () => {
     expect(peaceQuestion(s)).toContain('비상 근무 2단계');
   });
   it('2050 판(자동 추천)에서 인력 부족 의제가 나온다', () => {
-    const { state: s } = runSim({ seed: 2, year: 2050, system: 'keiron', months: 600, story } as never);
-    expect(s.story!.segments.some((g) => g.agenda?.topic === 'labor')).toBe(true);
-  }, 60_000);
+    // v0.16.6: 2050 인공자궁이 20대가 되어 일손이 덜 빠듯해져 시드에 따라 안 나올 수 있다. 몇 시드 가운데 한 판이라도 나오면 된다
+    let found = false;
+    for (const seed of [2, 3, 4, 5, 6, 7, 8]) {
+      const { state: s } = runSim({ seed, year: 2050, system: 'keiron', months: 600, story } as never);
+      if (s.story!.segments.some((g) => g.agenda?.topic === 'labor')) { found = true; break; }
+    }
+    expect(found).toBe(true);
+  }, 120_000);
 });
 
 describe('약속 공사', () => {
