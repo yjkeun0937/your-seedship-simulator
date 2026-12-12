@@ -96,7 +96,7 @@ export function startBuild(s: SimState, base: Base, fac: string, n: number, reas
   return st;
 }
 
-/** 복구(v0.15.3): 건설비의 30%, 기간·일손 절반. 부품·첨단 몫은 기반 광물·합금으로(잔해 회수와 수작업 수리) */
+/** 복구(v0.15.3, v0.15.4 비용 70%): 건설비의 OP.repairCost(70%), 기간·일손 절반. 부품·첨단 몫은 기반 광물·합금으로(잔해 회수와 수작업 수리) */
 export const REPAIR = { time: 0.5 };
 export function startRepair(s: SimState, base: Base, fac: string, n: number): Site | undefined {
   const def = FAC[fac];

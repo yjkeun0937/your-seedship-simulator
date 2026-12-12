@@ -57,7 +57,7 @@ export interface OpParams {
   seedCostMul: number;
   /** 모든 대사업(모든 단계·스웜 구획) 자재·기간 배율. v0.15.2 기획자 결정 ×3 */
   projCostMul: number;
-  /** 파손 복구 비용(건설비 비율, v0.15.3) */
+  /** 파손 복구 비용(건설비 비율, v0.15.3 0.3 → v0.15.4 기획자 결정 0.7) */
   repairCost: number;
   capFoodShare: number;
   capFoodEffMul: number;
@@ -99,7 +99,7 @@ export const OP_DEFAULT: OpParams = {
   projJob: 1,
   seedCostMul: 2,
   projCostMul: 3,
-  repairCost: 0.3,
+  repairCost: 0.7,
   // 케이론 2050·2070·2090 각 2판(수용 한계 없이 400년)의 마지막 상태: 식량 시설 공간 비율 평균 0.489,
   // 식량 시설 효율은 세 시대 모두 상한(시대 e × 1.6)이었다(1.6 / 1.92 / 2.4)
   capFoodShare: 0.489,
