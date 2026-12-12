@@ -461,7 +461,9 @@ function androidCareShare(s: SimState): number {
 
 /** 쾌적함: 쾌적 시설 산출(가동분) ÷ 거주지 종류로 보정한 사람 수. 사람은 비용 없이 바로 옮겨 다니므로(게임적 허용) 정착지 전체로 센다 */
 export function comfortOf(s: SimState): { prod: number; need: number; ratio: number } {
-  const prod = capOf(s, 'comfort');
+  // 모항 행성에 우주 엘리베이터가 있으면 쾌적함 +5%(v0.16.2, 17-2 추가 효과)
+  const homeElev = (s.proj?.done ?? []).some((d) => d.kind === 'elevator' && d.body === s.world.home);
+  const prod = capOf(s, 'comfort') * (homeElev ? 1.05 : 1);
   let need = 0;
   for (const b of s.bases) need += b.residents * liveWeight(s, b);
   return { prod, need, ratio: need > 0 ? prod / need : 0 };

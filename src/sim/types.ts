@@ -270,7 +270,8 @@ export interface SimState {
   flow: Record<ResId, { prod: number; use: number }>;
   /** 지난달 흐름(자동 운영자·상한 판단용) */
   lastFlow: Record<ResId, { prod: number; use: number }>;
-  energy: { prod: number; use: number };
+  /** laser: 스웜 첫 고리가 우주 거점에 보낸 전력(v0.16.2). use에는 들지 않는다 */
+  energy: { prod: number; use: number; laser?: number };
   laborUse: {
     /** 감독·일을 배정하고 남은 AI 용량 */
     aiIdle?: number;

@@ -954,6 +954,8 @@ export function operate(s: SimState): void {
     for (const fac of PRODUCERS[nd.need]) {
       const def = FAC[fac];
       if (def.manual) continue;
+      // 플라즈마 정련소는 스웜 첫 고리(3단계)가 돈 뒤에 짓는다(v0.16.2, 8-3·17-2: 전력이 흔해져야 쓸 수 있다)
+      if (fac === 'plasma' && !s.proj?.ring) continue;
       if (fac === 'swarm' && !s.bases.some((b) => b.kind === 'swarm')) {
         const near = Object.entries(bal.surfaceEnergy).some(([b, e]) => e > (s.world.bodies[b]?.heatCap ?? Infinity) * 0.7);
         if (!near) continue;
