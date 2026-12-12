@@ -153,9 +153,9 @@ describe('AI 연결(v0.14)', () => {
     expect(isBig('labor', '비상 근무 1단계 선포: …', 40)).toBe(false);
   });
 
-  it('엔진 목록: v0.15에서 새로 시작했고 v0.16.1은 화면만 바뀌어 0.15.4 기록을 이어 쓴다', () => {
-    expect(VERSION).toBe('0.16.1');
-    expect([...SAME_ENGINE].sort()).toEqual(['0.15.4', '0.16.1']);
+  it('엔진 목록: v0.16.3에서 재해 계산이 바뀌어 새로 시작했다', () => {
+    expect(VERSION).toBe('0.16.3');
+    expect([...SAME_ENGINE].sort()).toEqual(['0.16.3']);
   });
 
   const settings = { autoDecide: 'recommend' as const, holdSec: 10, holdInfinite: false, pregenerate: false };

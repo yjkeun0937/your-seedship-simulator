@@ -940,3 +940,23 @@ details.why p { margin: 0 0 4px; }
 .sys-block { margin: 4px 0 10px; padding-left: 8px; border-left: 2px solid var(--line); }
 .era-note { margin: 4px 0 8px; }
 .text-input { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; color: var(--text); width: 10em; }
+
+/* ---------------------------------------------------------------- 항성계 직접 설정(v0.16.3) */
+.star-edit .se-main { display: grid; grid-template-columns: minmax(200px, 260px) 1fr; gap: 12px; margin: 8px 0; align-items: start; }
+.star-edit .se-list { display: flex; flex-direction: column; gap: 2px; max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px; }
+.star-edit .se-row { text-align: left; background: transparent; color: var(--text); border: 0; border-radius: 6px; padding: 5px 8px; cursor: pointer; }
+.star-edit .se-row:hover { background: var(--panel-2); }
+.star-edit .se-row.on { background: var(--panel-2); outline: 1px solid var(--c-accent); }
+.star-edit .se-add { margin-top: 8px; padding: 6px 4px; border-top: 1px solid var(--line); }
+.star-edit .se-pane { max-height: 420px; overflow: auto; padding-right: 6px; }
+.star-edit .se-form h3 { margin: 0 0 6px; font-size: 1em; color: var(--c-accent); }
+.star-edit .se-form h4 { margin: 10px 0 2px; font-size: 0.92em; color: var(--muted); }
+.star-edit .text-input.narrow { width: 7em; }
+.star-edit .text-input.wide { width: 22em; max-width: 100%; }
+.star-edit textarea.text-input.area { width: 100%; max-width: 32em; resize: vertical; font: inherit; }
+.star-edit .se-feature { gap: 6px; }
+.star-edit .se-checks { margin: 6px 0; }
+.star-edit .se-err { color: var(--c-bad, #ff8a80); }
+.star-edit .se-preview summary { cursor: pointer; color: var(--muted); }
+.btn.danger { color: #ff8a80; }
+@media (max-width: 760px) { .star-edit .se-main { grid-template-columns: 1fr; } }

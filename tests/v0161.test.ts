@@ -57,7 +57,7 @@ describe('v0.16.1 항해·엔진 버전', () => {
   it('시대 값이 있다(시대 설명문에 쓴다)', () => {
     for (const y of [2050, 2070, 2090] as const) expect(ERAS[y].lifeExp).toBeGreaterThan(0);
   });
-  it('0.15.4 기록은 같은 엔진으로 본다', () => {
-    expect(SAME_ENGINE.has('0.15.4')).toBe(true);
+  it('0.16.2부터 계산이 바뀌어 0.15.4 기록은 같은 엔진으로 보지 않는다', () => {
+    expect(SAME_ENGINE.has('0.15.4')).toBe(false);
   });
 });

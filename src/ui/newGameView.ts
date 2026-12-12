@@ -13,6 +13,7 @@ import { openAiSettings } from './aiSettingsView';
 import { clear, h } from './dom';
 import { openModal } from './modal';
 import { systemView } from './systemView';
+import { openStarEdit } from './starEditView';
 
 export interface NewGame {
   sim: SimOptions;
@@ -40,11 +41,14 @@ export function openNewGame(onStart: (g: NewGame, cfg: AiConfig) => void): void 
   let shipName = '';
   const genOpts = (): GenOptions | undefined => (gen.starType === 'any' && gen.habitable === 'any' ? undefined : { starType: gen.starType, habitable: gen.habitable });
   let cache: { key: string; spec: SystemSpec } | null = null;
-  const specNow = (): SystemSpec => {
+  // 직접 설정한 항성계(v0.16.3): 케이론·무작위 현재 결과에서 시작해 별개의 창에서 고친 것. 모드를 바꾸면 버린다
+  let custom: SystemSpec | null = null;
+  const baseSpec = (): SystemSpec => {
     const key = mode === 'keiron' ? 'keiron' : `${seeds[idx]}|${gen.starType}|${gen.habitable}`;
     if (cache?.key !== key) cache = { key, spec: mode === 'keiron' ? keironSystem() : generateSystem(seeds[idx], genOpts()) };
     return cache.spec;
   };
+  const specNow = (): SystemSpec => (custom && mode !== 'hidden' ? custom : baseSpec());
   let emergency: 0 | 1 | 3 | 5 = 0;
   let luck: LuckLevel | '무작위' = '보통';
   const mult: Partial<Record<MultKey, number>> = {};
@@ -78,19 +82,20 @@ export function openNewGame(onStart: (g: NewGame, cfg: AiConfig) => void): void 
       const r = h('input', { type: 'radio', name: 'ng-sys', checked: mode === v });
       r.addEventListener('change', () => {
         mode = v;
+        custom = null;
         draw();
       });
       sRow.append(h('label', { class: 'radio', ...(tip ? { title: tip } : {}) }, r, label));
     }
     const sysBlock = h('div', { class: 'sys-block' });
     if (mode !== 'keiron') {
-      const starSel = h('select', {});
+      const starSel = h('select', { ...(custom ? { disabled: true } : {}) });
       for (const [v, l] of [['any', '아무 별'], ['F', 'F형(밝고 뜨거움)'], ['G', 'G형(태양형)'], ['K', 'K형(주황)'], ['M', 'M형(붉은 왜성)']]) starSel.append(h('option', { value: v, selected: gen.starType === v }, l));
       starSel.addEventListener('change', () => {
         gen.starType = starSel.value as StarType | 'any';
         draw();
       });
-      const habSel = h('select', {});
+      const habSel = h('select', { ...(custom ? { disabled: true } : {}) });
       for (const [v, l] of [['any', '상관없음'], ['yes', '있어야 한다'], ['no', '없어야 한다']]) habSel.append(h('option', { value: v, selected: gen.habitable === v }, l));
       habSel.addEventListener('change', () => {
         gen.habitable = habSel.value as typeof gen.habitable;
@@ -98,18 +103,19 @@ export function openNewGame(onStart: (g: NewGame, cfg: AiConfig) => void): void 
       });
       sysBlock.append(h('div', { class: 'field' }, h('span', { class: 'field-label' }, '조건'), '별 ', starSel, ' 거주 영역 행성 ', habSel));
       if (!hidden) {
-        const again = h('button', { class: 'btn small' }, '다시 만들기');
+        const lock = custom ? { disabled: true, title: '직접 설정한 항성계를 되돌린 뒤에 쓸 수 있다' } : {};
+        const again = h('button', { class: 'btn small', ...lock }, '다시 만들기');
         again.addEventListener('click', () => {
           seeds = [...seeds.slice(0, idx + 1), randSeed()].slice(-30);
           idx = seeds.length - 1;
           draw();
         });
-        const prev = h('button', { class: 'btn small', disabled: idx <= 0 }, '이전 결과');
+        const prev = h('button', { class: 'btn small', ...lock, ...(idx <= 0 ? { disabled: true } : {}) }, '이전 결과');
         prev.addEventListener('click', () => {
           idx = Math.max(0, idx - 1);
           draw();
         });
-        const next = h('button', { class: 'btn small', disabled: idx >= seeds.length - 1 }, '다음 결과');
+        const next = h('button', { class: 'btn small', ...lock, ...(idx >= seeds.length - 1 ? { disabled: true } : {}) }, '다음 결과');
         next.addEventListener('click', () => {
           idx = Math.min(seeds.length - 1, idx + 1);
           draw();
@@ -118,7 +124,20 @@ export function openNewGame(onStart: (g: NewGame, cfg: AiConfig) => void): void 
       }
     }
     if (hidden) sysBlock.append(h('p', { class: 'sys-hidden' }, '★ ? · 이 항성계는 비공개다. 개척민과 같이, 도착해서 처음 본다.'));
-    else sysBlock.append(systemView(specNow()));
+    else {
+      // 직접 설정(v0.16.3)
+      const editB = h('button', { class: 'btn small', title: '지금 항성계에서 시작해 별·천체를 고치고, 지우고, 더한다' }, custom ? '다시 고치기' : '직접 설정…');
+      editB.addEventListener('click', () => openStarEdit(specNow(), (sp) => {
+        custom = sp;
+        draw();
+      }));
+      const undoB = custom ? h('button', { class: 'btn small' }, '직접 설정 되돌리기') : null;
+      undoB?.addEventListener('click', () => {
+        custom = null;
+        draw();
+      });
+      sysBlock.append(h('div', { class: 'field' }, editB, undoB, custom ? h('span', { class: 'muted small' }, `직접 설정한 항성계(${mode === 'keiron' ? '케이론' : `무작위 ${idx + 1}번째 결과`}에서 시작)`) : h('span', { class: 'muted small' }, '지금 항성계를 고쳐서 시작한다')), systemView(specNow()));
+    }
     // 출발 상황
     const eRow = h('div', { class: 'field' }, h('span', { class: 'field-label' }, '출발 상황'));
     const eSel = h('select', {});
@@ -244,6 +263,7 @@ export function openNewGame(onStart: (g: NewGame, cfg: AiConfig) => void): void 
           year,
           system: mode === 'keiron' ? 'keiron' : seeds[idx],
           ...(mode !== 'keiron' && genOpts() ? { systemOpts: genOpts() } : {}),
+          ...(custom && mode !== 'hidden' ? { customSpec: custom } : {}),
           ...(shipName ? { shipName } : {}),
           emergency: emergency || undefined,
           start: { luck, mult: { ...mult } },

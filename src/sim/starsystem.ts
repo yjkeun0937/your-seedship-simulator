@@ -89,6 +89,8 @@ export interface SystemSpec {
   /** 첫 거주지를 둘 천체 */
   home: string;
   indicators: Indicators;
+  /** 직접 설정한 항성계(v0.16.3) */
+  custom?: boolean;
 }
 
 // ---------------------------------------------------------------- 난수

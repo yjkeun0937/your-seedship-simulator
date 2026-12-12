@@ -98,6 +98,16 @@ export function tierCoef(s: SimState, tier: number): number {
   return now + (next - now) * lp.progress;
 }
 
+const SHADE_TYPES = ['solar', 'greenhouse', 'openfarm'];
+
+/** 행성 차광이 남은 몫(1이면 없음). 1 − frac × 남은 비율 */
+export function shadeMul(s: SimState): number {
+  const sh = s.proj?.shade;
+  if (!sh) return 1;
+  const left = 1 - (s.m - sh.startM) / Math.max(1, sh.months);
+  return left <= 0 ? 1 : 1 - sh.frac * left;
+}
+
 export function facEff(s: SimState, base: Base, type: string): number {
   const def = FAC[type];
   const e = s.world.era.e;
@@ -107,6 +117,8 @@ export function facEff(s: SimState, base: Base, type: string): number {
   if ((type === 'smelter' || type === 'chipfab') && (base.env === 'E6' || base.env === 'E7')) v *= 1.3;
   // v0.15: 우주 조선소 공작 공장(대형 가공·용접 로봇)
   if (base.workshop && (type === 'smelter' || type === 'chipfab' || type === 'partsfab')) v *= 1.15;
+  // v0.16.2: 스웜 구획이 모항 하늘의 햇빛을 가린다(행성 차광). 모항 지표의 태양광·온실·개방 농지만
+  if (s.proj?.shade && base.loc === 'surface' && base.body === s.world.home && SHADE_TYPES.includes(type)) v *= shadeMul(s);
   return Math.max(e * 0.5 * tierCoef(s, def.tier), Math.min(e * 1.6, v));
 }
 
@@ -288,6 +300,27 @@ export function aiCap(s: SimState, system: string): number {
 
 export function systemOf(s: SimState, base: Base): string {
   return base.loc === 'star' ? 'star' : s.world.bodies[base.body]?.system ?? s.world.homeSystem;
+}
+
+/** 우주 거점(v0.16.2): 궤도·심우주의 거점. 개척선·스웜은 아니다(E6·E7, 관제 센터와 같은 기준) */
+export const isSpaceBase = (b: Base): boolean => (b.env === 'E6' || b.env === 'E7') && b.kind !== 'ship' && b.kind !== 'swarm';
+
+/** 우주 엘리베이터가 운용 중인 천체계(v0.16.2, 17-2 추가 효과: 그 천체계 우주 거점 유지보수 −15%·거주 배수 −0.1) */
+export function elevatorSystems(s: SimState): Set<string> {
+  const out = new Set<string>();
+  for (const d of s.proj?.done ?? []) {
+    if (d.kind !== 'elevator') continue;
+    const sys = s.world.bodies[d.body]?.system;
+    if (sys) out.add(sys);
+  }
+  return out;
+}
+
+/** 스웜 첫 고리(구획 30개 이상)가 도는 동안 우주 거점은 레이저로 전력을 받는다(v0.16.2, 17-2 ②, 우주 거점 발전 수요 0) */
+export const LASER_SEGS = 30;
+export function laserFeed(s: SimState): boolean {
+  if (!s.proj?.ring) return false;
+  return (s.bases.find((b) => b.kind === 'swarm')?.fac.swarm?.cap ?? 0) >= LASER_SEGS;
 }
 
 export function locKey(base: Base): string {

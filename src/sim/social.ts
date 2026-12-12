@@ -5,7 +5,7 @@ import { FAC, type ResId, type Sev } from './data';
 import { capOf, event, modAdd, popSplit, survivalDrive } from './model';
 import { overworkEffect } from './overwork';
 import { guardChance } from './research';
-import { lossAt } from './risks';
+import { disasterScale, lossAt } from './risks';
 import { liveWeight } from './economy';
 import { rng } from './rng';
 import { SOCIAL } from './socialTuning';
@@ -280,7 +280,13 @@ export function resolveDisaster(
     st.stats.cards[card.id] = (st.stats.cards[card.id] ?? 0) + 1;
   }
   const o = typeof opts === 'function' ? opts(sev) : opts;
-  const out = lossAt(s, r, base, sev, { ...o, mul: (o.mul ?? 1) * (card?.mul ?? 1), noGuard: true });
+  // 큰 거점일수록 피해 비율이 준다(v0.16.3, 20-5 ②): 인구·시설·드론 모두
+  const sc = disasterScale(base, kind);
+  if (sc.mul < 0.995 || sc.mul > 1.005) {
+    tr.factors.push({ name: `${base.name} 규모 배율`, value: sc.mul.toFixed(2), how: `거점 인구 ${Math.round(base.residents)}명 → min(1, √(5000÷인구)) = ${sc.size.toFixed(2)}${sc.env !== 1 ? ` × ${base.loc === 'surface' ? '지표 0.9' : '우주 1.1'}` : ''}` });
+  }
+  const out = lossAt(s, r, base, sev, { ...o, mul: (o.mul ?? 1) * (card?.mul ?? 1) * sc.mul, noGuard: true });
+  if (sc.size < 0.995) out.unshift(`큰 거점이라 피해 ×${sc.size.toFixed(2)}`);
   if (card && card.id !== 'plain') {
     st.cardLast[card.id] = s.m;
     if (card.deaths) {
@@ -298,7 +304,7 @@ export function resolveDisaster(
     if (SEV_RANK[sev] < SEV_RANK[sev0]) streakEvent(s, 'disaster', true);
     else if (sev !== 'minor') streakEvent(s, 'disaster', false);
   }
-  return { sev, out, card: card?.id, mul: card?.mul ?? 1 };
+  return { sev, out, card: card?.id, mul: (card?.mul ?? 1) * sc.mul };
 }
 
 /** 결속의 피해 낮춤(연속): (결속 − 50) × 1%, 최대 40% */
@@ -461,7 +467,9 @@ function androidCareShare(s: SimState): number {
 
 /** 쾌적함: 쾌적 시설 산출(가동분) ÷ 거주지 종류로 보정한 사람 수. 사람은 비용 없이 바로 옮겨 다니므로(게임적 허용) 정착지 전체로 센다 */
 export function comfortOf(s: SimState): { prod: number; need: number; ratio: number } {
-  const prod = capOf(s, 'comfort');
+  // 모항 행성에 우주 엘리베이터가 있으면 쾌적함 +5%(v0.16.2, 17-2 추가 효과)
+  const homeElev = (s.proj?.done ?? []).some((d) => d.kind === 'elevator' && d.body === s.world.home);
+  const prod = capOf(s, 'comfort') * (homeElev ? 1.05 : 1);
   let need = 0;
   for (const b of s.bases) need += b.residents * liveWeight(s, b);
   return { prod, need, ratio: need > 0 ? prod / need : 0 };

@@ -125,6 +125,8 @@ export interface ProjState {
   crowdM: number;
   /** 띄운 스웜 구획 수(재해로 잃은 구획을 공장이 다시 만든다) */
   segBuilt?: number;
+  /** 행성 차광(v0.16.2, 13-2): 모항 지표 태양광·온실·개방 농지 산출 −frac, months에 걸쳐 선형 회복 */
+  shade?: { frac: number; startM: number; months: number };
 }
 
 // ---------------------------------------------------------------- 단계

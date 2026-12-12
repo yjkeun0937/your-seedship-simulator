@@ -3,7 +3,7 @@
 import { OP } from './tuning';
 import { BASES, CHAIN_ORDER, FAC, PARTS, RES_IDS, RES_MASS, type Res, type ResId } from './data';
 import {
-  aiCap, capOf, chipPressure, event, extractCoef, facEff, gestating, housingAt, hqHousing, hqMul, locKey, modMul, popSplit, resZero, solarFactor, systemOf, thawingCount, upkeepOf,
+  aiCap, capOf, chipPressure, elevatorSystems, event, extractCoef, facEff, gestating, housingAt, hqHousing, hqMul, isSpaceBase, laserFeed, locKey, modMul, popSplit, resZero, solarFactor, systemOf, thawingCount, upkeepOf,
 } from './model';
 import { overworkDecide, overworkMul } from './overwork';
 import { labInputMul as labInputMulOf } from './research';
@@ -307,11 +307,20 @@ export function energyStep(s: SimState, net: Net): void {
   // 수요
   const groups: Record<string, { fs: [Base, Facility][]; demand: number }> = {};
   let fixed = 0;
+  // 스웜 첫 고리(v0.16.2): 우주 거점의 전력은 레이저가 보낸다(그 거점의 발전 수요 0). 보낸 몫은 s.energy.laser로 남긴다
+  const laser = laserFeed(s);
+  let laserUse = 0;
   for (const base of s.bases) {
-    fixed += BASES[base.kind].upkeepEnergy;
+    const fed = laser && isSpaceBase(base);
+    if (fed) laserUse += BASES[base.kind].upkeepEnergy;
+    else fixed += BASES[base.kind].upkeepEnergy;
     for (const f of Object.values(base.fac)) {
       const d = FAC[f.type];
       if (!d.energy) continue;
+      if (fed) {
+        laserUse += (d.energy * f.cap * f.active) / facEff(s, base, f.type);
+        continue;
+      }
       const eff = facEff(s, base, f.type);
       // 대기 전력(연구소): 쉬는 몫도 쓴다. 끌 수 없는 몫이라 고정 수요에 넣는다
       if (d.standby) fixed += d.standby * f.cap * (1 - f.active);
@@ -351,7 +360,7 @@ export function energyStep(s: SimState, net: Net): void {
   }
   const surplus = prod - demand;
   s.energyStored = Math.max(0, Math.min(prod * 0.2, s.energyStored + surplus));
-  s.energy = { prod, use: demand };
+  s.energy = { prod, use: demand, ...(laserUse > 0 ? { laser: laserUse } : {}) };
 }
 
 // ---------------------------------------------------------------- 유지보수
@@ -361,10 +370,12 @@ const UPKEEP_FIRST = ['n2col', 'icemine', 'mine', 'raremine', 'partsfab', 'chipf
 
 export function upkeepStep(s: SimState, net: Net): void {
   const control = new Set(s.bases.filter((b) => b.fac.control).map((b) => systemOf(s, b)));
+  const elev = elevatorSystems(s);
   const items: { b: Base; f: Facility; a: number; p: number; c: number; pri: number }[] = [];
   for (const base of s.bases) {
     // 궤도 관제 센터(8-12)와 용암 동굴(탐사 발견) 같은 유지보수 모디파이어
-    const ctl = ((base.env === 'E6' || base.env === 'E7') && control.has(systemOf(s, base)) ? 0.8 : 1) * modMul(s, 'upkeep', base.body);
+    // 우주 엘리베이터(v0.16.2): 그 천체계 우주 거점 유지보수 −15%
+    const ctl = ((base.env === 'E6' || base.env === 'E7') && control.has(systemOf(s, base)) ? 0.8 : 1) * (isSpaceBase(base) && elev.has(systemOf(s, base)) ? 0.85 : 1) * modMul(s, 'upkeep', base.body);
     for (const f of Object.values(base.fac)) {
       const u = upkeepOf(FAC[f.type], base);
       const i = UPKEEP_FIRST.indexOf(f.type);
@@ -529,6 +540,8 @@ export function liveWeight(s: SimState, b: Base): number {
   if (b.kind === 'ship') live = 1.5;
   if (b.kind === 'habitat') live = 1.0;
   if (s.world.bodies[b.body]?.radiation && b.loc === 'surface') live += 0.5;
+  // 우주 엘리베이터(v0.16.2): 그 천체계 우주 거점은 −0.1(자재·사람이 오가기 쉬워 생활이 편하다)
+  if (isSpaceBase(b) && elevatorSystems(s).has(systemOf(s, b))) live -= 0.1;
   return live;
 }
 
@@ -586,7 +599,8 @@ export function transportStep(s: SimState, net: Net): void {
     if (b.loc !== 'surface') continue;
     const arr = lift.get(b.body) ?? [];
     if (b.fac.massdriver && !launch.has(b.body)) arr.push({ cap: MASSDRIVER_CAP * b.fac.massdriver.cap, e: 1.1 });
-    if (b.fac.elevator) arr.push({ cap: ELEVATOR_CAP, e: 23 });
+    // 케이블 사고(v0.16.2)로 운용이 줄면 그만큼만 올린다
+    if (b.fac.elevator) arr.push({ cap: ELEVATOR_CAP * (1 - (b.fac.elevator.outage?.frac ?? 0)), e: 23 });
     lift.set(b.body, arr);
   }
   for (const body of launch) (lift.get(body) ?? lift.set(body, []).get(body)!).push({ cap: LAUNCHER_CAP, e: 1.1 });

@@ -1,7 +1,8 @@
 // 위험 사건(13장)과 지구 링크(15-2). 월마다 시드로 굴린다(용도별 스트림).
 
 import { FAC, FLARE, FLARE_DMG, FLARE_TUNE, LOSS, RESEARCH, RES_NAME, flareDist, type ResId, type Sev } from './data';
-import { addMod, capOf, event, fmt, modMul, popSplit } from './model';
+import { addMod, capOf, event, fmt, isSpaceBase, modMul, popSplit, shadeMul as shadeMulOf, systemOf } from './model';
+import { OP } from './tuning';
 import { addResearch, guardChance, labLoss, totalLabCap } from './research';
 import { riskMul } from './story/directive';
 import { overworkEffect } from './overwork';
@@ -14,6 +15,22 @@ const SEV_NAME: Record<Sev, string> = { minor: '경미', major: '중대', fatal:
 export function pickSev(r: () => number, p: [number, number, number]): Sev {
   const x = r();
   return x < p[0] ? 'minor' : x < p[0] + p[1] ? 'major' : 'fatal';
+}
+
+/** 거점 규모 기준 인구(v0.16.3, 20-5 ②): 이보다 큰 거점은 재해 피해 비율이 줄어든다 */
+export const DISASTER_SIZE_REF = 5000;
+/** 지표·우주 거점을 모두 치는 재해(항성 플레어, 생명유지 사고): 최종 비율에 지표 ×0.9, 우주 ×1.1 */
+const BOTH_KINDS = ['flare', 'lifesupport'];
+
+/**
+ * 재해 피해 배율(v0.16.3, 20-5 ②): 큰 거점일수록 대비할 인프라·인력이 넉넉해 피해 비율(인구·시설·드론)이 준다.
+ * size = min(1, √(5,000 ÷ 거점 인구)). 예: 2만 명 ×0.5, 9만 명 ×0.24.
+ * 지표·우주를 모두 치는 재해는 거기에 지표 ×0.9·우주 ×1.1. 질병(정착지 전체)은 이 배율을 쓰지 않는다
+ */
+export function disasterScale(base: Base, kind: string): { size: number; env: number; mul: number } {
+  const size = base.residents > DISASTER_SIZE_REF ? Math.sqrt(DISASTER_SIZE_REF / base.residents) : 1;
+  const env = BOTH_KINDS.includes(kind) ? (base.loc === 'surface' ? 0.9 : 1.1) : 1;
+  return { size, env, mul: size * env };
 }
 
 /** 결속의 피해 낮춤(v0.11.1: (결속 − 50)%, 최대 40%). 위험 사건은 resolveDisaster를 거친다 */
@@ -228,7 +245,7 @@ export function risksStep(s: SimState): void {
       const ctl = arr.some((b) => b.fac.control) ? 0.3 : 1;
       if (r() < P(0.02 * (arr.length - 5) * ctl)) {
         const base = arr[Math.floor(r() * arr.length)];
-        const res = lossAt(s, r, base, 'minor', {});
+        const res = lossAt(s, r, base, 'minor', { mul: disasterScale(base, 'debris').mul });
         event(s, 'risk', `궤도 쓰레기 충돌 — ${base.name}: ${res.join(', ') || '경미'}`, { ref: base.id, trace: { factors: [{ name: '천체계', value: sys }, { name: '궤도 구조물', value: arr.length }] } });
       }
     }
@@ -283,6 +300,67 @@ export function risksStep(s: SimState): void {
       const tr: Trace = { base: rate, factors: [{ name: '환경', value: base.env }] };
       const { sev, out: res } = resolveDisaster(s, r, base, pickSev(r, [0.8, 0.2, 0]), tr, 'lifesupport', { facs: (t) => (t === 'housing' ? 0.2 : 0), people: 1 });
       event(s, 'risk', `생명유지 사고(${SEV_NAME[sev]}) — ${base.name}: ${res.join(', ') || '경미'}`, { ref: base.id, trace: tr });
+    }
+  }
+
+  // 8. 발사 궤도 사고(v0.16.2, 13-2): 가속 발사대마다 연 0.003. 같은 천체계 우주 거점의 시설 경미·중대
+  {
+    const r = rng(s.seed, '발사사고', m);
+    for (const d of s.proj?.done ?? []) {
+      if (d.kind !== 'launcher' || r() >= P(0.003)) continue;
+      const name = w.bodies[d.body]?.name ?? d.body;
+      const sys = w.bodies[d.body]?.system;
+      const cands = s.bases.filter((b) => isSpaceBase(b) && systemOf(s, b) === sys);
+      const tr: Trace = { base: 0.003, factors: [{ name: '가속 발사대', value: name }, { name: '궤도 거점', value: cands.length }] };
+      if (!cands.length) {
+        event(s, 'risk', `발사 궤도 사고 — ${name} 가속 발사대의 화물이 궤도에서 빗나갔다. 피해를 입은 거점은 없다`, { trace: tr });
+        continue;
+      }
+      const base = cands[Math.floor(r() * cands.length)];
+      const { sev, out } = resolveDisaster(s, r, base, pickSev(r, [0.8, 0.2, 0]), tr, 'launch', {});
+      event(s, 'risk', `발사 궤도 사고(${SEV_NAME[sev]}) — ${name} 가속 발사대의 화물이 ${base.name}을 덮쳤다: ${out.join(', ') || '피해 경미'}`, { ref: base.id, trace: tr });
+    }
+  }
+
+  // 9. 케이블 사고(v0.16.2, 13-2): 우주 엘리베이터마다 연 0.002. 중대·치명
+  //    리본이 상하면 운용 중단(중대 6~18개월, 치명 36~72개월에 걸쳐 복구), 치명은 리본 일부가 사라져 보강 단계 자재의 30%가 든다.
+  //    지상 앵커 거점도 피해를 입는다
+  {
+    const r = rng(s.seed, '케이블', m);
+    for (const d of s.proj?.done ?? []) {
+      if (d.kind !== 'elevator' || r() >= P(0.002)) continue;
+      const host = s.bases.find((b) => b.id === d.base);
+      const el = host?.fac.elevator;
+      if (!host || !el) continue;
+      const name = w.bodies[d.body]?.name ?? d.body;
+      const tr: Trace = { base: 0.002, factors: [{ name: '우주 엘리베이터', value: name }] };
+      const { sev, out } = resolveDisaster(s, r, host, pickSev(r, [0, 0.8, 0.2]), tr, 'cable', (sv) => ({ people: sv === 'fatal' ? 1 : 0.3, facs: (t) => (t === 'elevator' ? 0 : r() < 0.5 ? 1 : 0) }));
+      const frac = sev === 'fatal' ? 1 : sev === 'major' ? between(r, 0.4, 0.8) : 0.2;
+      const months = sev === 'fatal' ? Math.round(between(r, 36, 72)) : sev === 'major' ? Math.round(between(r, 6, 18)) : 3;
+      if (!out.some((x) => x.includes('대비해 피해 없음')) && frac > (el.outage?.frac ?? 0)) el.outage = { frac, step: frac / months };
+      let lostText = '';
+      if (sev === 'fatal' && !out.some((x) => x.includes('대비해 피해 없음'))) {
+        const g = 0.3 + 0.7 * Math.min(1.5, Math.max(0, w.bodies[d.body]?.gravity ?? 1));
+        const k = 0.3 * g * OP.projCostMul;
+        for (const [res, v] of [['vol', 60000], ['alloy', 8000], ['chip', 2000]] as [ResId, number][]) s.stock[res] = Math.max(0, s.stock[res] - v * k);
+        lostText = ', 리본 일부 손실';
+      }
+      event(s, 'risk', `케이블 사고(${SEV_NAME[sev]}) — ${name} 우주 엘리베이터: 운용 ${Math.round(frac * 100)}% 중단(${months}개월에 걸쳐 복구)${lostText}. 지상 앵커 ${host.name}: ${out.join(', ') || '피해 경미'}`, { ref: host.id, trace: tr });
+    }
+  }
+
+  // 10. 행성 차광(v0.16.2, 13-2): 스웜 4단계(집광 띠)부터, 구획 수에 비례(연 0.00001 × 구획 수). 모항 지표 태양광·온실·개방 농지 −2~5%, 1~3년에 걸쳐 회복
+  {
+    const r = rng(s.seed, '차광', m);
+    const ps = s.proj;
+    const segs = s.bases.find((b) => b.kind === 'swarm')?.fac.swarm?.cap ?? 0;
+    if (ps?.laser && segs > 0 && r() < P(0.00001 * segs)) {
+      const frac = between(r, 0.02, 0.05);
+      const months = Math.round(between(r, 12, 36));
+      const cur = ps.shade ? (1 - shadeMulOf(s)) : 0;
+      if (frac > cur) ps.shade = { frac, startM: m, months };
+      const home = w.bodies[w.home]?.name ?? w.home;
+      event(s, 'risk', `행성 차광 — 스웜 구획 ${Math.round(segs)}개가 ${home}의 햇빛 일부를 가렸다. 지표 태양광·온실 산출 −${(frac * 100).toFixed(0)}%(${months}개월에 걸쳐 회복)`, { trace: { base: 0.00001 * segs, factors: [{ name: '스웜 구획', value: Math.round(segs) }] } });
     }
   }
 
