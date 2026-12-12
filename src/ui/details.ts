@@ -2,7 +2,8 @@
 // 모두 '보기 상태'(재생 커서 달의 상태)를 읽기만 한다. 계산식은 엔진과 같은 함수를 부른다.
 
 import { BASES, BASIC, DERIVED, ENV, FAC, RES_IDS, RES_NAME, type FacDef, type ResId } from '../sim/data';
-import { capOf, chipPressure, extractCoef, facEff, gestating, modActive, popSplit, researchBonus, researchNeed, solarFactor, spaceUsed, thawingCount, tierCoef, modMul } from '../sim/model';
+import { aiTotalCap, capOf, chipPressure, extractCoef, facEff, gestating, modActive, popSplit, researchBonus, researchNeed, solarFactor, spaceUsed, thawingCount, tierCoef, modMul } from '../sim/model';
+import { OP } from '../sim/tuning';
 import { labInputMul } from '../sim/research';
 import { maxPopNow } from '../sim/capacity';
 import { AXIS_NAME, axisBase, cohesionSoftChance, comfortOf, humanShare, moraleMul, moraleOut, activeMemories, type Axis } from '../sim/social';
@@ -216,14 +217,13 @@ export function laborDetail(v: SimState): string {
     byJob.set(k, cur);
   }
   const siteL = v.sites.reduce((a, x) => a + x.labor * x.laborGot, 0);
-  const ai = Object.values(v.aiBase).reduce((a, b) => a + b, 0);
   const rows = [...byJob].filter(([, x]) => x.h + x.d + x.a + x.ai > 0.05).sort((a, b) => b[1].h + b[1].d * 4 - (a[1].h + a[1].d * 4)).map(([k, x]) => row([esc(k), num(x.h), num(x.d), num(x.a), num(x.ai)]));
   return `<b>관리력(일손)</b>${table(['', '쓴 양 / 있는 양'], [
     row(['사람(성인 1, 노년 0.5)', `${num(L.human)} / ${num(L.human + L.humanAvail)}`]),
     row(['드론(1대 = 4, 1차 일만)', `${num(L.drone)} / ${num(L.drone + L.droneAvail)}대`]),
     row(['안드로이드(1기 = 4)', `${num(L.android)} / ${num(L.android + L.androidAvail)}기`]),
-    row(['관리 AI 용량', `${num(L.ai)} / ${num(ai)}${L.aiIdle ? ` · 남은 ${num(L.aiIdle)}은 연구` : ''}`]),
-    row(['드론 감독', `감독 1이 ${v.world.era.droneSpan}대`]),
+    row(['AI 용량(안드로이드 투입 한도)', `${num(L.ai)} / ${num(aiTotalCap(v))} · 안드로이드 1기당 ${OP.aiPerAndroid}${L.aiIdle ? ` · 남은 ${num(L.aiIdle)}은 연구` : ''}`]),
+    row(['드론 감독(사람만)', `감독 1이 ${v.world.era.droneSpan}대`]),
     row(['공사에 쓴 일손', num(siteL)]),
     row(['총량 / 사용량', `${num(laborInfo(v).total)} / ${num(laborInfo(v).used)}(드론·안드로이드 1대 = 4)`]),
     row(['여유(쓰지 않은 몫)', pct(laborInfo(v).free)]),

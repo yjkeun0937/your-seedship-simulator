@@ -14,7 +14,11 @@ export function resetResearchMonth(s: SimState): void {
 export function researchStep(s: SimState): void {
   const idle = s.laborUse.aiIdle ?? 0;
   if (idle <= 0) return;
-  const v = idle * RESEARCH.aiPerUnit * s.world.era.e;
+  let v = idle * RESEARCH.aiPerUnit * s.world.era.e * RESEARCH.aiTier[s.tech.level as 1 | 2 | 3];
+  // 연구의 주된 공급처가 되지 않도록(기획자 결정, v0.16.4): AI 몫은 이달 연구의 aiShareMax(10% 미만)까지만
+  const lab = s.researchMonth.lab;
+  v = Math.min(v, (lab * RESEARCH.aiShareMax) / (1 - RESEARCH.aiShareMax));
+  if (v <= 0) return;
   s.research += v;
   s.researchMonth.ai += v;
 }

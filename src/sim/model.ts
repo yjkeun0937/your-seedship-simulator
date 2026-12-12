@@ -286,6 +286,13 @@ export function capOf(s: SimState, key: 'housing' | 'childcare' | 'medical' | 'w
   return v;
 }
 
+/** 모든 천체계의 AI 용량 합(운영자 계획용 어림) */
+export function aiTotalCap(s: SimState): number {
+  let v = 0;
+  for (const k of new Set([...Object.keys(s.aiBase), ...s.bases.map((b) => systemOf(s, b))])) v += aiCap(s, k);
+  return v;
+}
+
 export function aiCap(s: SimState, system: string): number {
   // 카드(AI 자기 개선·AI 목표 표류, v0.14)는 개척선 AI 용량에 곱한다
   let v = (s.aiBase[system] ?? 0) * modMul(s, 'aiCap');
