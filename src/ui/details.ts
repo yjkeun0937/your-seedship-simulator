@@ -223,7 +223,7 @@ export function laborDetail(v: SimState): string {
     row(['드론(1대 = 4, 1차 일만)', `${num(L.drone)} / ${num(L.drone + L.droneAvail)}대`]),
     row(['안드로이드(1기 = 4)', `${num(L.android)} / ${num(L.android + L.androidAvail)}기`]),
     row(['AI 용량(안드로이드 투입 한도)', `${num(L.ai)} / ${num(aiTotalCap(v))} · 안드로이드 1기당 ${OP.aiPerAndroid}${L.aiIdle ? ` · 남은 ${num(L.aiIdle)}은 연구` : ''}`]),
-    row(['드론 감독(사람만)', `감독 1이 ${v.world.era.droneSpan}대`]),
+    row(['드론 감독(AI 먼저, 모자라면 사람)', `감독 1자리가 ${v.world.era.droneSpan}대 · AI는 1자리에 용량 ${OP.aiPerSup}`]),
     row(['공사에 쓴 일손', num(siteL)]),
     row(['총량 / 사용량', `${num(laborInfo(v).total)} / ${num(laborInfo(v).used)}(드론·안드로이드 1대 = 4)`]),
     row(['여유(쓰지 않은 몫)', pct(laborInfo(v).free)]),

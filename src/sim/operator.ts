@@ -645,7 +645,7 @@ export function operate(s: SimState): void {
   // 비상 근무(v0.14)로 메운 일손도 모자란 일손이다. 시설이 '일손 부족'으로 멈추지 않아 보이지 않을 뿐이다
   firstShort += s.op.otExtraUsed ?? 0;
   // 드론 감독은 사람만 한다(v0.16.4 안 A). 성인의 30%까지가 감독으로 나설 수 있다고 어림한다
-  const supCap = sp.adults * 0.3 * s.world.era.droneSpan;
+  const supCap = (sp.adults * 0.3 + (OP.aiSupervise > 0 ? aiTotalCap(s) / OP.aiPerSup : 0)) * s.world.era.droneSpan;
   // 기계의 첨단 부품·부품 유지비는 각 생산(또는 비축)의 60%까지만 쓴다(부품 분리 뒤 드론은 주로 부품을 쓴다)
   const otherChip = bal.demand.chip - s.drones * PARTS.droneChip - s.androids * 3;
   const chipForMachines = Math.max(bal.supply.chip * OP.machineChipShare, s.stock.chip / 120) - Math.max(0, otherChip - bal.supply.chip * (1 - OP.machineChipShare));
@@ -675,11 +675,14 @@ export function operate(s: SimState): void {
   const androidCeil = Math.max(0, Math.min(upperNeed / 4, chipForMachines * 0.1));
   const aiFriend = Math.max(0, Math.min(1, so.axes.ai / 100));
   const androidAim = Math.min(androidCeil, Math.max(s.androids + upperShort / 4, aiFriend * aiFriend * androidCeil));
-  const androidRoom = aiTotal / OP.aiPerAndroid - s.androids;
+  // AI는 드론 감독에 먼저 쓰이므로(안 B) 안드로이드 한도는 그 나머지다
+  const aiSup = OP.aiSupervise > 0 ? Math.min(aiTotal, (s.drones / Math.max(1, s.world.era.droneSpan)) * OP.aiPerSup) : 0;
+  const androidRoom = (aiTotal - aiSup) / OP.aiPerAndroid - s.androids;
   s.op.aiGap = 0;
   if (s.tech.level >= 2 || so.axes.ai > 20) {
     const wantMore = androidAim - s.androids;
     if (wantMore > 0.5) {
+      // 연산 센터 수요는 안드로이드 목표만 센다(감독이 쓰는 몫까지 세면 2050 초반에 연산 센터·전력을 과하게 짓는다)
       s.op.aiGap = Math.max(0, (androidAim - aiTotal / OP.aiPerAndroid) * OP.aiPerAndroid);
       if (idleA < OP_IDLE_BUILD && androidRoom > 0) s.op.wantAndroids = Math.min(wantMore + 1, 20 + 0.05 * s.androids, androidRoom);
       else s.op.wantAndroids = 0;

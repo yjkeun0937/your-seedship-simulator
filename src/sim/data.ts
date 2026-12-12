@@ -162,7 +162,7 @@ export const FAC: Record<string, FacDef> = Object.fromEntries(
     F({ id: 'partsfab', name: '부품 공장', cat: 'industry', tier: 1, cost: [80, 60, 50], months: 3, labor: 4, job: 2, energy: 300, inputs: { base: 100, alloy: 20, rare: 5 }, outputs: { parts: 400 }, where: 'any' }),
     F({ id: 'dronefab', name: '드론 공장', cat: 'industry', tier: 1, cost: [80, 80, 300], months: 6, labor: 5, job: 2, energy: 400, inputs: { alloy: 50, parts: 300, chip: 20 }, drones: 10, where: 'any' }),
     F({ id: 'androidfab', name: '안드로이드 공장', cat: 'industry', tier: 2, adv: true, cost: [80, 80, 300], months: 6, labor: 5, job: 2, energy: 400, inputs: { alloy: 20, chip: 300 }, androids: 1, where: 'any' }),
-    F({ id: 'compute', name: '연산 센터', cat: 'industry', tier: 1, adv: true, cost: [0, 50, 1000], months: 6, labor: 2, job: 2, energy: 2000, ai: 50, where: 'any' }),
+    F({ id: 'compute', name: '연산 센터', cat: 'industry', tier: 1, adv: true, cost: [0, 50, 1000], months: 6, labor: 2, job: 2, energy: 2000, ai: 20, where: 'any' }),
     F({ id: 'plasma', name: '플라즈마 정련소', cat: 'industry', tier: 3, adv: true, cost: [0, 500, 1000], months: 16, labor: 4, job: 2, energy: 20000, inputs: { base: 2000 }, outputs: { rare: 400, vol: 100 }, where: 'any', commission: true }),
     // 8-4 생물
     F({ id: 'greenhouse', name: '온실 농장', cat: 'bio', tier: 1, cost: [100, 20, 20], months: 2, labor: 2, job: 1, energy: 20, inputs: { vol: 5, n2: 1 }, outputs: { food: 500 }, where: 'greenhouse' }),

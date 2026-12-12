@@ -12,10 +12,12 @@ describe('v0.16.4 AI 용량 개편', () => {
     try {
       for (const c of [2, 10]) {
         OP.aiPerAndroid = c;
-        let worst = 0;
+        let worst = 0, prevCap = 0;
         runSim({ seed: 2, year: 2070, system: 'keiron', months: 12 * 40, onMonth: (s) => {
-          worst = Math.max(worst, s.laborUse.android * c - aiTotalCap(s));
-          expect(s.laborUse.ai).toBeCloseTo(s.laborUse.android * c, 4);
+          // 같은 달에 재해로 연산 센터를 잃을 수 있어 전달·이번 달 용량 중 큰 쪽과 견준다
+          worst = Math.max(worst, s.laborUse.android * c - Math.max(prevCap, aiTotalCap(s)));
+          prevCap = aiTotalCap(s);
+          expect(s.laborUse.ai).toBeGreaterThanOrEqual(s.laborUse.android * c - 1e-6);
         } });
         expect(worst).toBeLessThan(1e-6);
       }
@@ -32,16 +34,27 @@ describe('v0.16.4 AI 용량 개편', () => {
     expect(aiLabor).toBe(0);
   });
 
-  it('드론은 사람이 감독한다: AI 용량을 아무리 늘려도 일하는 드론 수가 같다', () => {
-    const run = (ai: number) => {
-      const s = initState({ seed: 1, year: 2050, system: 'keiron' });
-      s.aiBase[s.world.homeSystem] = ai;
-      for (let i = 0; i < 6; i++) stepMonth(s);
-      return s.laborUse.drone;
+  it('드론 감독(안 B): 끄면 사람만 감독해 AI 용량과 무관하고, 켜면 AI가 먼저 맡아 사람이 덜 든다', () => {
+    const run = (ai: number, sup: number) => {
+      const keep = OP.aiSupervise;
+      OP.aiSupervise = sup;
+      try {
+        const s = initState({ seed: 1, year: 2050, system: 'keiron' });
+        s.aiBase[s.world.homeSystem] = ai;
+        for (let i = 0; i < 6; i++) stepMonth(s);
+        return { drone: s.laborUse.drone, human: s.laborUse.human, ai: s.laborUse.ai };
+      } finally {
+        OP.aiSupervise = keep;
+      }
     };
-    const a = run(20);
-    expect(a).toBeGreaterThan(0);
-    expect(run(100000)).toBeCloseTo(a, 6);
+    const off20 = run(20, 0);
+    expect(off20.drone).toBeGreaterThan(0);
+    expect(run(100000, 0).drone).toBeCloseTo(off20.drone, 6);
+    expect(off20.ai).toBe(0);
+    const on = run(20, 1);
+    expect(on.ai).toBeGreaterThan(0);
+    expect(on.drone).toBeGreaterThanOrEqual(off20.drone - 1e-6);
+    expect(on.human).toBeLessThanOrEqual(off20.human + 1e-6);
   });
 
   it('남는 AI 용량의 연구는 연구소 연구의 10% 미만이다', () => {
@@ -63,12 +76,15 @@ describe('v0.16.4 AI 용량 개편', () => {
 
   it('AI에 호의적인 사회는 안드로이드를 더 많이 두고 연산 센터를 짓는다', () => {
     const run = (axis: number) => {
-      let comp = 0;
-      const r = runSim({ seed: 4, year: 2070, system: 'keiron', months: 12 * 90, onMonth: (s) => {
-        s.society.axes.ai = axis;
-        comp = Math.max(comp, s.bases.reduce((a, b) => a + (b.fac.compute?.cap ?? 0), 0));
-      } });
-      return { androids: r.state.androids, comp, ai: aiTotalCap(r.state) };
+      let androids = 0, ai = 0;
+      for (const seed of [4, 5, 6]) {
+        const r = runSim({ seed, year: 2070, system: 'keiron', months: 12 * 90, onMonth: (s) => {
+          s.society.axes.ai = axis;
+        } });
+        androids += r.state.androids;
+        ai += aiTotalCap(r.state);
+      }
+      return { androids, ai };
     };
     const friendly = run(100);
     const averse = run(-100);
@@ -76,7 +92,7 @@ describe('v0.16.4 AI 용량 개편', () => {
     expect(friendly.ai).toBeGreaterThanOrEqual(averse.ai);
   });
 
-  it('aiCap은 개척선 기본값(시대값)과 연산 센터(+50)의 합이다', () => {
+  it('aiCap은 개척선 기본값(시대값)과 연산 센터의 합이다', () => {
     const s = initState({ seed: 1, year: 2070, system: 'keiron' });
     expect(aiCap(s, s.world.homeSystem)).toBe(100);
   });

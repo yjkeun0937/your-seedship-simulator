@@ -141,8 +141,14 @@ export function allocateLabor(s: SimState): void {
 
   const supervise = (dr: number, _sys: string): number => {
     // 드론 dr대를 감독할 감독자를 사람에서 뽑고, 실제 가능한 드론 수를 돌려준다.
-    // v0.16.4(기획자 결정 안 A): AI 용량은 안드로이드 투입 한도 전용이다. 안드로이드는 감독하지 않는다(안 B에서 AI 감독을 다시 연다).
+    // v0.16.5(기획자 결정 안 B): 감독자는 AI 또는 사람이다. AI(그 천체계 용량, 감독 1자리에 aiPerSup)가 먼저 맡고 모자라는 만큼 사람이 맡는다.
+    // 안드로이드는 감독하지 않는다.
     let needSup = dr / span;
+    if (OP.aiSupervise > 0) {
+      const fromAi = Math.min(Math.max(0, pool.ai[_sys] ?? 0) / OP.aiPerSup, needSup);
+      pool.ai[_sys] = (pool.ai[_sys] ?? 0) - fromAi * OP.aiPerSup;
+      needSup -= fromAi;
+    }
     const fromH = Math.min(pool.h, needSup);
     pool.h -= fromH;
     needSup -= fromH;
