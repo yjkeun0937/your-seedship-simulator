@@ -62,7 +62,8 @@ export function siteCost(s: SimState, fac: string, base: { env: Base['env'] }, n
   for (const r of Object.keys(def.outputs ?? {}) as ResId[]) {
     const sub = SUBST[r];
     const amt = need[r] ?? 0;
-    if (!sub || amt <= 0 || s.stock[r] >= amt || hasProducer(s, r)) continue;
+    // v0.15.3: 생산자가 있어도 생산이 사용보다 적으면 켠다(부품 공장 일부가 남아 대체가 막히던 교착)
+    if (!sub || amt <= 0 || s.stock[r] >= amt || (hasProducer(s, r) && s.lastFlow[r].prod >= s.lastFlow[r].use)) continue;
     need[r] = 0;
     for (const [k, v] of Object.entries(sub) as [ResId, number][]) need[k] = (need[k] ?? 0) + amt * v;
     boot.push(r);
@@ -90,6 +91,29 @@ export function startBuild(s: SimState, base: Base, fac: string, n: number, reas
     monthsTotal: buildMonths(def.months * (boot.length ? BOOT_MONTHS : 1), base.env), monthsLeft: buildMonths(def.months * (boot.length ? BOOT_MONTHS : 1), base.env),
     labor: buildLabor(def.cost) * n, laborGot: 0, crew: empty(), reason: kit > 0 ? `${reason}(꾸러미 ${kit})` : reason, startM: s.m,
     kit: kit > 0 ? kit : undefined, pri: kit > 0 ? 3 : undefined,
+  };
+  s.sites.push(st);
+  return st;
+}
+
+/** 복구(v0.15.3): 건설비의 30%, 기간·일손 절반. 부품·첨단 몫은 기반 광물·합금으로(잔해 회수와 수작업 수리) */
+export const REPAIR = { time: 0.5 };
+export function startRepair(s: SimState, base: Base, fac: string, n: number): Site | undefined {
+  const def = FAC[fac];
+  if (!def || n <= 0) return undefined;
+  const full = buildCost(def, base, n);
+  const need: Res = {};
+  const add = (r: ResId, v: number) => (need[r] = (need[r] ?? 0) + v);
+  for (const [r, v] of Object.entries(full) as [ResId, number][]) {
+    const a = v * OP.repairCost;
+    if (r === 'parts') { add('base', a); add('alloy', a * 0.5); }
+    else if (r === 'chip') { add('base', a * 4); add('alloy', a * 2); }
+    else add(r, a);
+  }
+  const months = buildMonths(def.months * REPAIR.time, base.env);
+  const st: Site = {
+    id: `s${s.nextId++}`, kind: 'build', base: base.id, fac, cap: n, need, got: {}, phase: 'gather', travelLeft: 0, monthsTotal: months, monthsLeft: months,
+    labor: buildLabor(def.cost) * n * REPAIR.time, laborGot: 0, crew: empty(), reason: '재해로 파손된 용량 복구', startM: s.m, pri: 3, repair: true,
   };
   s.sites.push(st);
   return st;
@@ -292,6 +316,11 @@ function complete(s: SimState, st: Site): void {
     const def = FAC[st.fac];
     const f = (base.fac[st.fac] ??= { type: st.fac, cap: 0, active: 1, labor: { h: 0, d: 0, a: 0, ai: 0 } });
     f.cap += st.cap;
+    if (st.repair) {
+      f.broken = Math.max(0, (f.broken ?? 0) - st.cap);
+      event(s, 'complete', `${base.name}: ${facName(st.fac)} +${fmtCap(st.cap)} 복구`, { ref: base.id, data: { fac: st.fac, cap: st.cap } });
+      return;
+    }
     if (def.commission) f.commission = 3;
     if (st.kind === 'relocate') event(s, 'relocate', `${facName(st.fac)} 이전 완료: ${base.name}`, { ref: base.id });
     else event(s, 'complete', `${base.name}: ${facName(st.fac)} +${fmtCap(st.cap)} 완공`, { ref: base.id, data: { fac: st.fac, cap: st.cap } });

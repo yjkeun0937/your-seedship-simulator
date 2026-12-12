@@ -99,10 +99,61 @@ const SIDE_KEEP = 8;
 const KEEP_K = 14;
 const SMOOTH_S = 0.35;
 
-export function drawArrows(layer: SVGGElement, arrows: ArrowSpec[], nodes: Map<string, ScreenNode>, center: P): void {
+/**
+ * 전이궤도 모양(v0.15.3, 통합 기획서 19-4): `arcs`가 경로(화면 점 목록, from → to)를 주는 화살표는
+ * 그 호를 그대로 쓰고 방향마다 따로 묶는다(같은 두 천체의 양방향 흐름은 서로 다른 호가 된다).
+ * 여러 자원 묶음은 같은 호를 항성 바깥쪽으로 나란히 옮겨 그린다.
+ */
+export function drawArrows(layer: SVGGElement, arrows: ArrowSpec[], nodes: Map<string, ScreenNode>, center: P, arcs?: (from: string, to: string) => P[] | null): void {
   const placed: P[][] = [];
   const maxBy = new Map<string, number>();
   for (const a of arrows) maxBy.set(a.group, Math.max(maxBy.get(a.group) ?? 0, a.weight));
+  const now0 = performance.now();
+  const phase0 = -((now0 / 1000) % 1.2);
+
+  // 전이궤도 호
+  const arcGroups = new Map<string, { pts: P[]; list: ArrowSpec[]; from: string; to: string }>();
+  const rest: ArrowSpec[] = [];
+  for (const ar of arrows) {
+    if (!nodes.has(ar.from) || !nodes.has(ar.to)) continue;
+    const key = `${ar.from}>${ar.to}`;
+    const g0 = arcGroups.get(key);
+    if (g0) {
+      g0.list.push(ar);
+      continue;
+    }
+    const pts = arcs?.(ar.from, ar.to);
+    if (pts && pts.length >= 3) arcGroups.set(key, { pts, list: [ar], from: ar.from, to: ar.to });
+    else rest.push(ar);
+  }
+  for (const g of [...arcGroups.values()].sort((p, q) => (p.from + p.to < q.from + q.to ? -1 : 1))) {
+    const A = nodes.get(g.from)!;
+    const B = nodes.get(g.to)!;
+    const mid = g.pts[Math.floor(g.pts.length / 2)];
+    const mid2 = g.pts[Math.min(g.pts.length - 1, Math.floor(g.pts.length / 2) + 1)];
+    // 항성 바깥쪽 = 호 법선 가운데 중심에서 먼 쪽
+    const L0 = Math.hypot(mid2[0] - mid[0], mid2[1] - mid[1]) || 1;
+    const nx = -(mid2[1] - mid[1]) / L0;
+    const ny = (mid2[0] - mid[0]) / L0;
+    const out = nx * (mid[0] - center[0]) + ny * (mid[1] - center[1]) >= 0 ? -1 : 1;
+    const list = [...g.list].sort((p, q) => KIND_ORDER.indexOf(p.group) - KIND_ORDER.indexOf(q.group));
+    let cursor = 0;
+    for (const ar of list) {
+      const w = widthOf(ar, maxBy);
+      const off = (cursor + w / 2) * out;
+      cursor += w + 5;
+      let pts = offsetCurve(g.pts, off);
+      placed.push(pts);
+      pts = trim(pts, A, B);
+      if (pts.length < 2) continue;
+      const d = 'M' + pts.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' L');
+      layer.append(s('path', { d, class: 'flow', stroke: ar.color, 'stroke-width': w.toFixed(2), 'marker-end': 'url(#m-arrow3d)', style: `animation-delay:${phase0.toFixed(3)}s` }));
+      const hit = s('path', { d, class: 'flow-hit' });
+      attachTip(hit, ar.tip);
+      layer.append(hit);
+    }
+  }
+  arrows = rest;
 
   // 같은 두 점을 잇는 화살표(방향·종류가 달라도)는 한 묶음으로 나란히 그린다
   const pairs = new Map<string, { a: string; b: string; list: ArrowSpec[] }>();

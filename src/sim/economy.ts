@@ -424,8 +424,12 @@ export function upkeepStep(s: SimState, net: Net): void {
     if (own.chip && gc < it.c) debt.chip = it.c - gc;
     if (Object.keys(debt).length) it.f.selfDebt = debt;
     const r = Math.min(it.a > 0 && !debt.alloy ? ga / it.a : 1, it.c > 0 && !debt.chip ? gc / it.c : 1, it.p > 0 && !debt.parts ? gp / it.p : 1);
+    // v0.15.3: 유지보수 부족은 '가동 절반'으로 갑자기 떨어뜨리지 않고, 부족 비율의 절반을 목표로 마모가 서서히 쌓이고 풀린다
+    const wt = 0.5 * (1 - r);
+    it.f.wear = (it.f.wear ?? 0) + (wt - (it.f.wear ?? 0)) * 0.1;
+    if (it.f.wear < 0.002) it.f.wear = 0;
+    if (it.f.wear > 0) it.f.active *= 1 - it.f.wear;
     if (r < 0.999) {
-      it.f.active *= 0.5 + 0.5 * r;
       it.f.limit = 'upkeep';
       shortN++;
       worst = Math.min(worst, r);
