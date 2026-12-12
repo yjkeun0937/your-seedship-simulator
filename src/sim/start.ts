@@ -97,7 +97,7 @@ export const D_CENTER = 0.679;
 const EM_D: Record<number, number> = { 1: 10, 3: 6, 5: 3 };
 const EM_SIT: Record<number, number> = { 1: 0.2, 3: 0.3, 5: 0.4 };
 const ERA_SHIP: Record<EraYear, number> = { 2050: 0.25, 2070: 0.55, 2090: 0.85 };
-const EM_SURV: Record<number, number> = { 1: 0.8, 3: 0.88, 5: 0.94 };
+export const EM_SURV: Record<number, number> = { 1: 0.8, 3: 0.88, 5: 0.94 };
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const ENV_HAB: Record<string, number> = { E1: 1, E2: 0.85, E3: 0.6, E5: 0.4, E4: 0.25, E6: 0.3, E7: 0.3, E8: 0.2 };

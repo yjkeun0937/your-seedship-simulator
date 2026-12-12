@@ -1,6 +1,6 @@
 // 시작 상태(16-2). 개척선 거점, 시설 꾸러미, 비축, 사람, 사회.
 
-import { keironSystem, generateSystem, type SystemSpec } from './starsystem';
+import { keironSystem, generateSystem, type GenOptions, type SystemSpec } from './starsystem';
 import { RESEARCH, RES_IDS, type BaseKind, type EraYear, type ResId } from './data';
 import { resZero } from './model';
 import { rng, between } from './rng';
@@ -17,6 +17,10 @@ export interface SimOptions {
   year: EraYear;
   /** 'keiron' 또는 무작위 항성계 시드 */
   system: 'keiron' | number;
+  /** 무작위 항성계의 조건(v0.16.1: 별 종류·거주 영역 행성). 없으면 조건 없음 */
+  systemOpts?: GenOptions;
+  /** 개척선 이름(v0.16.1). 없으면 '개척선'. 이름 글자만 바뀌고 계산에는 쓰지 않는다 */
+  shipName?: string;
   /** 긴급 출발 준비 기간 */
   emergency?: 1 | 3 | 5;
   /** 이야기 엔진(v0.11): 구간·선택지·방침. 없으면 선택 없이 진행(비교 기준) */
@@ -28,7 +32,7 @@ export interface SimOptions {
 const fac = (type: string, cap: number): Facility => ({ type, cap, active: 1, labor: { h: 0, d: 0, a: 0, ai: 0 } });
 
 export function initState(opt: SimOptions): SimState {
-  const spec: SystemSpec = opt.system === 'keiron' ? keironSystem() : generateSystem(opt.system);
+  const spec: SystemSpec = opt.system === 'keiron' ? keironSystem() : generateSystem(opt.system, opt.systemOpts);
   const world = buildWorld(spec, opt.year);
   // 항목 배수(v0.14): 판마다 시대 값을 복사해 고친다(원자로 출력)
   const mult = normMult(opt.start?.mult);
@@ -45,7 +49,7 @@ export function initState(opt: SimOptions): SimState {
   const awake = Math.min(survivors, era.shipHousing * 20);
 
   const ship: Base = {
-    id: 'ship', name: '개척선', kind: 'ship', body: world.home, loc: 'orbit', env: 'E6',
+    id: 'ship', name: opt.shipName || '개척선', kind: 'ship', body: world.home, loc: 'orbit', env: 'E6',
     space: SHIP_SPACE_OF(opt.year, mult), maxSpace: SHIP_SPACE_OF(opt.year, mult), residents: awake, gravity: era.shipSpinG, createdM: 0,
     fac: {
       shipreactor: fac('shipreactor', 2),
