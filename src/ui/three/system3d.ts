@@ -1231,7 +1231,41 @@ export class SystemView3D {
       });
     }
     const [sx, sy] = mode === 'far' ? this.project(new THREE.Vector3()) : sys ? this.project(sys.center) : [this.W / 2, this.H / 2];
-    drawArrows(this.arrowLayer, specs, nodes, [sx, sy]);
+    // 천체계 사이 흐름(멀리 보기)은 전이궤도 닮은 호(19-4). 같은 천체계 안은 지금처럼 짧은 곡선
+    const arcs = mode === 'far' ? (a: string, b: string) => this.transferArc(a.slice(a.indexOf(':') + 1), b.slice(b.indexOf(':') + 1)) : undefined;
+    drawArrows(this.arrowLayer, specs, nodes, [sx, sy], arcs);
+  }
+
+  /**
+   * 전이궤도 닮은 호(v0.15.3, 통합 기획서 19-4): 궤도면(xz)에서 항성을 중심으로 출발 천체의 (r₁, θ₁)에서 도착 천체의 (r₂, θ₂)까지
+   * 반지름이 매끄럽게 바뀌며 **늘 공전 방향**(각이 줄어드는 쪽)으로 돈다(기획자 결정: 270°를 넘어도 반대로 돌지 않는다).
+   * 진짜 호만 전이는 '도착할 때의 자리'로 가므로 쓰지 않는다. 위치로만 정해져 흔들리지 않는다. 항성 둘레(스웜)는 null.
+   */
+  private transferArc(fromId: string, toId: string): [number, number][] | null {
+    if (fromId === STAR || toId === STAR) return null;
+    const p1 = this.bodyPos.get(fromId);
+    const p2 = this.bodyPos.get(toId);
+    if (!p1 || !p2) return null;
+    const r1 = Math.hypot(p1.x, p1.z);
+    const r2 = Math.hypot(p2.x, p2.z);
+    if (r1 < 1e-6 || r2 < 1e-6) return null;
+    const t1 = Math.atan2(p1.z, p1.x);
+    const t2 = Math.atan2(p2.z, p2.x);
+    let sweep = t1 - t2;
+    while (sweep <= 0) sweep += 2 * Math.PI;
+    while (sweep > 2 * Math.PI) sweep -= 2 * Math.PI;
+    const n = Math.max(24, Math.round((sweep / Math.PI) * 48));
+    const out: [number, number][] = [];
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const e = (1 - Math.cos(Math.PI * t)) / 2;
+      const r = r1 + (r2 - r1) * e;
+      const th = t1 - sweep * t;
+      const [x, y, ok] = this.project(new THREE.Vector3(Math.cos(th) * r, p1.y + (p2.y - p1.y) * t, Math.sin(th) * r));
+      if (!ok) return null;
+      out.push([x, y]);
+    }
+    return out;
   }
 }
 
