@@ -162,7 +162,7 @@ export const FAC: Record<string, FacDef> = Object.fromEntries(
     F({ id: 'partsfab', name: '부품 공장', cat: 'industry', tier: 1, cost: [80, 60, 50], months: 3, labor: 4, job: 2, energy: 300, inputs: { base: 100, alloy: 20, rare: 5 }, outputs: { parts: 400 }, where: 'any' }),
     F({ id: 'dronefab', name: '드론 공장', cat: 'industry', tier: 1, cost: [80, 80, 300], months: 6, labor: 5, job: 2, energy: 400, inputs: { alloy: 50, parts: 300, chip: 20 }, drones: 10, where: 'any' }),
     F({ id: 'androidfab', name: '안드로이드 공장', cat: 'industry', tier: 2, adv: true, cost: [80, 80, 300], months: 6, labor: 5, job: 2, energy: 400, inputs: { alloy: 20, chip: 300 }, androids: 1, where: 'any' }),
-    F({ id: 'compute', name: '연산 센터', cat: 'industry', tier: 1, adv: true, cost: [0, 50, 1000], months: 6, labor: 2, job: 2, energy: 2000, ai: 20, where: 'any' }),
+    F({ id: 'compute', name: '연산 센터', cat: 'industry', tier: 1, adv: true, cost: [0, 50, 1000], months: 6, labor: 2, job: 2, energy: 1000, ai: 20, where: 'any' }),
     F({ id: 'plasma', name: '플라즈마 정련소', cat: 'industry', tier: 3, adv: true, cost: [0, 500, 1000], months: 16, labor: 4, job: 2, energy: 20000, inputs: { base: 2000 }, outputs: { rare: 400, vol: 100 }, where: 'any', commission: true }),
     // 8-4 생물
     F({ id: 'greenhouse', name: '온실 농장', cat: 'bio', tier: 1, cost: [100, 20, 20], months: 2, labor: 2, job: 1, energy: 20, inputs: { vol: 5, n2: 1 }, outputs: { food: 500 }, where: 'greenhouse' }),
@@ -280,7 +280,7 @@ export interface Era {
 export const ERAS: Record<EraYear, Era> = {
   2050: {
     year: 2050, e: 1.0, level: 1, ve: [4.4, 20], droneSpan: 5, ai: 20, thawLimit: 30, birthBase: 0.95, shipSpinG: 0, link: 1, lifeExp: 85,
-    dormant: 150, embryos: 5000, dormantSurvival: 0.9, shipSpace: 1500, reactorE: 1000, reactorFuel: 'fuel', shipHousing: 2, shipHydro: 8, wombs: 4,
+    dormant: 150, embryos: 5000, dormantSurvival: 0.9, shipSpace: 1900, /* 1500 + 인공자궁 장치 16대(4실)가 더 차지하는 공간 400. 2050 장치 수를 4에서 20으로 올렸다(v0.16.6) */ reactorE: 1000, reactorFuel: 'fuel', shipHousing: 2, shipHydro: 8, wombs: 20,
     drones: 60, androids: 0, kit: { greenhouse: 6, housing: 4, mine: 2, icemine: 1, solar: 4, smelter: 1, goodsplant: 1, partsfab: 1, chipfab: 1, raremine: 1, lab: 1 }, kitBases: ['outpost'], probes: 2,
     stock: { alloy: 200, parts: 3000, chip: 600, prop: 100, fuel: 400, rare: 100 }, goodsMonths: 12, foodMonths: 12,
   },

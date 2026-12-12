@@ -129,7 +129,7 @@ export function balance(s: SimState): Balance {
     demand.parts += uk.parts * f.cap;
   }
   demand.base += s.drones * 0.05 + s.androids * 0.2;
-  demand.chip += s.drones * PARTS.droneChip + s.androids * 3;
+  demand.chip += s.drones * PARTS.droneChip + s.androids * OP.androidChip;
   demand.parts += s.drones * PARTS.droneParts;
   // 사람
   const sp = popSplit(s);
@@ -645,13 +645,13 @@ export function operate(s: SimState): void {
   // 비상 근무(v0.14)로 메운 일손도 모자란 일손이다. 시설이 '일손 부족'으로 멈추지 않아 보이지 않을 뿐이다
   firstShort += s.op.otExtraUsed ?? 0;
   // 드론 감독은 사람만 한다(v0.16.4 안 A). 성인의 30%까지가 감독으로 나설 수 있다고 어림한다
-  const supCap = (sp.adults * 0.3 + (OP.aiSupervise > 0 ? aiTotalCap(s) / OP.aiPerSup : 0)) * s.world.era.droneSpan;
+  const supCap = (sp.adults * 0.3 + (OP.aiSupervise > 0 ? (OP.aiPerSup > 0 ? Math.max(0, aiTotalCap(s) - (OP.aiAndroidFirst > 0 ? s.androids * OP.aiPerAndroid : 0)) / OP.aiPerSup : (aiTotalCap(s) > 0 ? 1e6 : 0)) : 0)) * s.world.era.droneSpan;
   // 기계의 첨단 부품·부품 유지비는 각 생산(또는 비축)의 60%까지만 쓴다(부품 분리 뒤 드론은 주로 부품을 쓴다)
-  const otherChip = bal.demand.chip - s.drones * PARTS.droneChip - s.androids * 3;
+  const otherChip = bal.demand.chip - s.drones * PARTS.droneChip - s.androids * OP.androidChip;
   const chipForMachines = Math.max(bal.supply.chip * OP.machineChipShare, s.stock.chip / 120) - Math.max(0, otherChip - bal.supply.chip * (1 - OP.machineChipShare));
   const otherParts = bal.demand.parts - s.drones * PARTS.droneParts;
   const partsForMachines = Math.max(bal.supply.parts * OP.machineChipShare, s.stock.parts / 120) - Math.max(0, otherParts - bal.supply.parts * (1 - OP.machineChipShare));
-  const chipCapDrones = Math.min(Math.max(0, chipForMachines - s.androids * 3) / PARTS.droneChip, Math.max(0, partsForMachines) / PARTS.droneParts);
+  const chipCapDrones = Math.min(Math.max(0, chipForMachines - s.androids * OP.androidChip) / PARTS.droneChip, Math.max(0, partsForMachines) / PARTS.droneParts);
   const chipOk = s.drones < chipCapDrones;
   // 노는 기계 비율(지난달 배치 뒤 남은 수 ÷ 전체). 감독자가 모자라 일하지 못하는 드론도 '노는' 쪽이다
   const idleD = s.drones > 0 ? s.laborUse.droneAvail / s.drones : 0;
@@ -676,7 +676,7 @@ export function operate(s: SimState): void {
   const aiFriend = Math.max(0, Math.min(1, so.axes.ai / 100));
   const androidAim = Math.min(androidCeil, Math.max(s.androids + upperShort / 4, aiFriend * aiFriend * androidCeil));
   // AI는 드론 감독에 먼저 쓰이므로(안 B) 안드로이드 한도는 그 나머지다
-  const aiSup = OP.aiSupervise > 0 ? Math.min(aiTotal, (s.drones / Math.max(1, s.world.era.droneSpan)) * OP.aiPerSup) : 0;
+  const aiSup = OP.aiSupervise > 0 && OP.aiAndroidFirst <= 0 ? Math.min(aiTotal, (s.drones / Math.max(1, s.world.era.droneSpan)) * OP.aiPerSup) : 0;
   const androidRoom = (aiTotal - aiSup) / OP.aiPerAndroid - s.androids;
   s.op.aiGap = 0;
   if (s.tech.level >= 2 || so.axes.ai > 20) {
