@@ -139,18 +139,13 @@ export function allocateLabor(s: SimState): void {
   });
   jobs.sort((a, b) => a.pri - b.pri || (a.base.id === 'ship' ? -1 : 0));
 
-  const supervise = (dr: number, sys: string): number => {
-    // 드론 dr대를 감독할 감독자를 AI → 인간 → 안드로이드 순서로 뽑고, 실제 가능한 드론 수를 돌려준다
+  const supervise = (dr: number, _sys: string): number => {
+    // 드론 dr대를 감독할 감독자를 사람에서 뽑고, 실제 가능한 드론 수를 돌려준다.
+    // v0.16.4(기획자 결정 안 A): AI 용량은 안드로이드 투입 한도 전용이다. 안드로이드는 감독하지 않는다(안 B에서 AI 감독을 다시 연다).
     let needSup = dr / span;
-    const fromAi = Math.min(pool.ai[sys] ?? 0, needSup);
-    pool.ai[sys] = (pool.ai[sys] ?? 0) - fromAi;
-    needSup -= fromAi;
     const fromH = Math.min(pool.h, needSup);
     pool.h -= fromH;
     needSup -= fromH;
-    const fromA = Math.min(pool.a, needSup);
-    pool.a -= fromA;
-    needSup -= fromA;
     return dr - needSup * span;
   };
 
@@ -173,9 +168,12 @@ export function allocateLabor(s: SimState): void {
       L.ai += v;
       return v;
     };
+    // 안드로이드 1대를 투입하려면 그 천체계 AI 용량이 aiPerAndroid만큼 든다(v0.16.4). 모자라면 안드로이드는 놀고 일하지 못한다
     const useA = (max: number, eff: number) => {
-      const v = Math.min(pool.a, max / eff);
+      const c = OP.aiPerAndroid;
+      const v = Math.min(pool.a, max / eff, Math.max(0, (pool.ai[j.sys] ?? 0) / c));
       pool.a -= v;
+      pool.ai[j.sys] = (pool.ai[j.sys] ?? 0) - v * c;
       L.a += v;
       return v * eff;
     };
@@ -197,7 +195,7 @@ export function allocateLabor(s: SimState): void {
       rem -= useA(rem, 4);
       rem -= useH(rem);
     } else if (j.job === 2) {
-      rem -= useAi(rem);
+      if (OP.aiWork > 0) rem -= useAi(rem);
       rem -= useA(rem, 4);
       rem -= useH(rem);
     } else if ((j.f.type === 'lab' || j.f.type === 'childcare') && s.society.axes.ai > 20) {
@@ -253,7 +251,7 @@ export function allocateLabor(s: SimState): void {
   s.laborUse = {
     aiIdle: aiLeft, need: needAll, short: shortAll,
     human: startH - pool.h, drone: startD - pool.d, android: startA - pool.a, ai: aiStart - aiLeft,
-    idle: startH > 0 ? pool.h / startH : 0, humanAvail: Math.max(0, pool.h + projUsed.h - extra), droneAvail: pool.d + projUsed.d, androidAvail: pool.a + projUsed.a,
+    idle: startH > 0 ? pool.h / startH : 0, humanAvail: Math.max(0, pool.h + projUsed.h - extra), droneAvail: pool.d + projUsed.d, androidAvail: Math.min(pool.a + projUsed.a, aiLeft / OP.aiPerAndroid + projUsed.a),
   };
 }
 

@@ -294,7 +294,7 @@ export interface SimState {
   ended?: { kind: string; m: number };
   /** 자동 운영자 내부 기억 */
   op: {
-    surplusMonths: Partial<Record<ResId, number>>; lastExploreM: number; thawPlan: number; wantDrones: number; wantAndroids: number; transportPenalty: number; droneIdle: number; idleDroneMonths?: number;
+    surplusMonths: Partial<Record<ResId, number>>; lastExploreM: number; thawPlan: number; wantDrones: number; wantAndroids: number; aiGap?: number; transportPenalty: number; droneIdle: number; idleDroneMonths?: number;
     /** 위기 상태: 정전량, 유지보수 부족, 위기 지속 개월 */
     energyCut: number; upkeepShort: number; crisisMonths: number; crisis: boolean;
     /** 지난달 운영자 필요의 긴급도(이야기 엔진의 효과 여지·상황 표시) */

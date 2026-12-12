@@ -3,7 +3,7 @@
 
 import { BASES, ENV, FAC, FLARE, PARTS, RESEARCH, RES_IDS, RES_MASS, flareDist, type BaseKind, type FacDef, type ResId } from './data';
 import {
-  bodySpaceUsed, buildCost, splitElec, capOf, modMul, chipPressure, event, extractCoef, facEff, facName, fmt, gestating, gravityOf, housingAt, popSplit, resZero, solarFactor,
+  aiTotalCap, bodySpaceUsed, buildCost, splitElec, capOf, modMul, chipPressure, event, extractCoef, facEff, facName, fmt, gestating, gravityOf, housingAt, popSplit, resZero, solarFactor,
   researchNeed, spaceFree, thawingCount, upkeepOf,
 } from './model';
 import { leapMul, leapPlan, startLeap, startThaw, startWombs } from './people';
@@ -18,7 +18,7 @@ import { gravityBirthMult } from './data';
 import type { Base, Loc, Pledge, Site, SimState, TraceFactor } from './types';
 import type { SimBody } from './world';
 
-type Need = ResId | 'energy' | 'housing' | 'childcare' | 'medical' | 'amenity' | 'drones' | 'androids' | 'observatory' | 'habitat' | 'wombs';
+type Need = ResId | 'energy' | 'housing' | 'childcare' | 'medical' | 'amenity' | 'drones' | 'androids' | 'observatory' | 'habitat' | 'wombs' | 'compute';
 
 const PRODUCERS: Record<Need, string[]> = {
   food: ['greenhouse', 'hydro', 'openfarm', 'synth'],
@@ -45,13 +45,14 @@ const PRODUCERS: Record<Need, string[]> = {
   observatory: ['observatory'],
   habitat: [],
   wombs: ['womb'],
+  compute: ['compute'],
 };
 
 const CAT_OF: Record<Need, keyof SimState['policy']> = {
   food: 'welfare', goods: 'derived', parts: 'derived', housing: 'welfare', childcare: 'welfare', medical: 'welfare', amenity: 'welfare',
   vol: 'basic', n2: 'basic', base: 'basic', rare: 'basic', fis: 'basic',
   alloy: 'derived', prop: 'derived', fuel: 'derived', ffuel: 'derived', chip: 'derived',
-  energy: 'energy', drones: 'derived', androids: 'derived', observatory: 'project', habitat: 'project', wombs: 'welfare',
+  energy: 'energy', drones: 'derived', androids: 'derived', observatory: 'project', habitat: 'project', wombs: 'welfare', compute: 'derived',
 };
 
 // ---------------------------------------------------------------- 설계 수요·공급
@@ -428,6 +429,7 @@ function scoreCand(s: SimState, need: Need, fac: string, l: Loc2, gap: number, b
     quality = gravityBirthMult(g) ** 8 * (l.base && l.base.residents > 0 ? 1 : 0.3);
     factors.push({ name: '중력', value: g.toFixed(2) });
   } else if (need === 'drones' || need === 'androids' || need === 'observatory') outPer = 1;
+  else if (need === 'compute') outPer = def.ai ?? 0;
   else {
     outPer = (def.outputs?.[need as ResId] ?? 0) * eff * extractCoef(s, fakeBase, def);
     if (def.extract) factors.push({ name: '채취 등급', value: body?.grades[def.extract as 'base'] ?? '-' });
@@ -642,7 +644,8 @@ export function operate(s: SimState): void {
   for (const st of s.sites) if (st.phase === 'build' && st.laborGot < 1) firstShort += st.labor * (1 - st.laborGot);
   // 비상 근무(v0.14)로 메운 일손도 모자란 일손이다. 시설이 '일손 부족'으로 멈추지 않아 보이지 않을 뿐이다
   firstShort += s.op.otExtraUsed ?? 0;
-  const supCap = (Object.values(s.aiBase).reduce((a, b) => a + b, 0) + capOf(s, 'medical') * 0 + sp.adults * 0.3) * s.world.era.droneSpan;
+  // 드론 감독은 사람만 한다(v0.16.4 안 A). 성인의 30%까지가 감독으로 나설 수 있다고 어림한다
+  const supCap = sp.adults * 0.3 * s.world.era.droneSpan;
   // 기계의 첨단 부품·부품 유지비는 각 생산(또는 비축)의 60%까지만 쓴다(부품 분리 뒤 드론은 주로 부품을 쓴다)
   const otherChip = bal.demand.chip - s.drones * PARTS.droneChip - s.androids * 3;
   const chipForMachines = Math.max(bal.supply.chip * OP.machineChipShare, s.stock.chip / 120) - Math.max(0, otherChip - bal.supply.chip * (1 - OP.machineChipShare));
@@ -660,8 +663,28 @@ export function operate(s: SimState): void {
   if (chip.tight) s.op.wantDrones = 0;
   // 부품 자립 방침: 드론 증산을 미룬다
   if (knob(s, 'holdDrones') > 0) s.op.wantDrones = 0;
-  if (upperShort > 0 && idleA < OP_IDLE_BUILD && s.androids * 3 < chipForMachines * 0.3 && (s.tech.level >= 2 || so.axes.ai > 20)) s.op.wantAndroids = Math.min(upperShort / 4 + 1, 20);
-  else s.op.wantAndroids = 0;
+  // 안드로이드(v0.16.4, 기획자 결정 안 A): 투입 한도는 AI 용량 ÷ aiPerAndroid다. 목표 대수는 (가) 2·3차 일손 부족을 메우는 만큼과
+  // (나) AI에 호의적인 사회가 2·3차 일자리를 안드로이드로 바꾸려는 만큼(AI 성향 f의 제곱 × 일자리가 허용하는 대수, f = 1이면 가능한 한 모두) 가운데 큰 쪽이다.
+  // 일자리(2·3차 필요 ÷ 4)와 칩 유지비가 허용하는 대수를 넘지 않는다. 한도(AI 용량)가 모자라면 연산 센터 수요(compute)를 만든다
+  let upperNeed = 0;
+  for (const b of s.bases) for (const f of Object.values(b.fac)) {
+    const d = FAC[f.type];
+    if (d.job >= 2 && f.type !== 'hq') upperNeed += d.labor * f.cap;
+  }
+  const aiTotal = aiTotalCap(s);
+  const androidCeil = Math.max(0, Math.min(upperNeed / 4, chipForMachines * 0.1));
+  const aiFriend = Math.max(0, Math.min(1, so.axes.ai / 100));
+  const androidAim = Math.min(androidCeil, Math.max(s.androids + upperShort / 4, aiFriend * aiFriend * androidCeil));
+  const androidRoom = aiTotal / OP.aiPerAndroid - s.androids;
+  s.op.aiGap = 0;
+  if (s.tech.level >= 2 || so.axes.ai > 20) {
+    const wantMore = androidAim - s.androids;
+    if (wantMore > 0.5) {
+      s.op.aiGap = Math.max(0, (androidAim - aiTotal / OP.aiPerAndroid) * OP.aiPerAndroid);
+      if (idleA < OP_IDLE_BUILD && androidRoom > 0) s.op.wantAndroids = Math.min(wantMore + 1, 20 + 0.05 * s.androids, androidRoom);
+      else s.op.wantAndroids = 0;
+    } else s.op.wantAndroids = 0;
+  } else s.op.wantAndroids = 0;
   // 노는 드론 재활용: 30% 넘게 노는 달이 12개월 이어지면 노는 비율 15%까지, 한 달에 전체의 10%씩 해체해 자재 절반을 돌려받는다
   // (드론 1기 = 합금 5 + 부품 30 + 첨단 2 → 합금 2.5 + 부품 15 + 첨단 1). 부품·첨단이 바닥났을 때 되찾는 길이기도 하다
   // v0.14 처방 ①: 처음 20년(또는 동면자가 남아 있는 동안)은 해체하지 않는다. 도착 직후 공사가 자재를 모으는 동안 노는 드론을
@@ -729,7 +752,15 @@ export function operate(s: SimState): void {
   const droneFabCap = s.bases.reduce((a, b) => a + (b.fac.dronefab?.cap ?? 0), 0);
   // 비상 근무 2단계 이상이면 드론 공장은 생존 공사(긴급 3): 일손을 덜 기계를 지을 일손이 없어 비상 근무가 끝나지 않는 덫을 끊는다
   if ((s.op.wantDrones > 0 || firstShort > 20) && droneFabCap < 1 && !s.sites.some((x) => x.fac === 'dronefab')) pushNeed('drones', 1, (s.overwork?.level ?? 0) >= 2 ? 3 : 2, `1차 관리력 부족 ${Math.round(firstShort)}${s.overwork?.level ? `(비상 근무 ${s.overwork.level}단계)` : ''}`);
-  if (s.op.wantAndroids > 0 && s.bases.reduce((a, b) => a + (b.fac.androidfab?.cap ?? 0), 0) < 1 && !s.sites.some((x) => x.fac === 'androidfab')) pushNeed('androids', 1, 1.5 + 0.3 * Math.max(0, so.axes.ai / 100), `2·3차 관리력 부족 ${Math.round(upperShort)}`);
+  // 안드로이드 공장: 한 해에 목표만큼 만들 수 있게(공장 1기 = 월 1대) 늘린다. AI에 호의적일수록 더 급하다
+  const androidFabCap = s.bases.reduce((a, b) => a + (b.fac.androidfab?.cap ?? 0), 0) + s.sites.reduce((a, x) => a + (x.fac === 'androidfab' ? x.cap : 0), 0);
+  const androidFabAim = s.op.wantAndroids > 0 ? Math.min(20, Math.max(1, Math.ceil(s.op.wantAndroids / 12))) : 0;
+  if (androidFabAim > 0 && androidFabCap < androidFabAim - 0.01) pushNeed('androids', Math.max(1, androidFabAim - androidFabCap), 1.5 + 0.3 * Math.max(0, so.axes.ai / 100), upperShort > 0 ? `2·3차 관리력 부족 ${Math.round(upperShort)}` : `AI 호의 사회가 2·3차 일을 안드로이드로 바꾼다(목표 ${Math.round(androidAim)}기)`);
+  // 연산 센터(AI 용량): 안드로이드를 투입할 한도가 모자라면 짓는다. 센터가 이미 공사 중이면 그만큼 뺀다
+  if (s.op.aiGap > 1 && OP.aiComputeNeed > 0) {
+    const pending = s.sites.reduce((a, x) => a + (x.fac === 'compute' ? x.cap * (FAC.compute.ai ?? 0) : 0), 0);
+    pushNeed('compute', s.op.aiGap - pending, 1.1 + 0.3 * aiFriend, `안드로이드 ${Math.round(s.androids)}기, 목표 ${Math.round(androidAim)}기, AI 용량 ${Math.round(aiTotal)}(1기당 ${OP.aiPerAndroid})`);
+  }
   // 인공자궁실 건설(v0.15, 22-4: 모든 연도 같은 규칙): 기술 T2부터, 비상 근무 중에는 짓지 않는다. 장치 목표 × OP.wombTargetMul
   if (s.tech.level >= 2 && (s.overwork?.level ?? 0) < 1 && s.people.dormant <= 0) {
     const devices = s.bases.reduce((a, b) => a + (b.fac.womb?.cap ?? 0) * 4, 0) + s.sites.reduce((a, x) => a + (x.fac === 'womb' ? x.cap * 4 : 0), 0);
@@ -764,7 +795,7 @@ export function operate(s: SimState): void {
   const outstanding = resZero();
   for (const st of s.sites) for (const r of Object.keys(st.need) as ResId[]) outstanding[r] += Math.max(0, (st.need[r] ?? 0) - (st.got[r] ?? 0));
   const siteLabor = s.sites.filter((x) => x.kind !== 'newbase').reduce((a, x) => a + x.labor, 0);
-  const spare = s.laborUse.humanAvail + Math.min(s.laborUse.droneAvail, (Object.values(s.aiBase).reduce((a, b) => a + b, 0) + s.laborUse.humanAvail) * s.world.era.droneSpan) * 4 + s.laborUse.androidAvail * 4;
+  const spare = s.laborUse.humanAvail + Math.min(s.laborUse.droneAvail, s.laborUse.humanAvail * s.world.era.droneSpan) * 4 + s.laborUse.androidAvail * 4;
   let laborBudget = spare + s.sites.reduce((a, x) => a + (x.phase === 'build' ? x.labor * x.laborGot : 0), 0) - siteLabor * 0.5;
   let started = 0;
   // 확장 다면 검토용: 남는 운영 관리력(사람 + 감독 가능한 드론 × 4 + 안드로이드 × 4)과 이번 달 새로 약속한 전력

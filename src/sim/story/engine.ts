@@ -590,7 +590,7 @@ const KIND_SCORE: Partial<Record<CodeEvent['kind'], number>> = {
 export const METRIC_NAME: Record<string, string> = {
   explored: '탐사 완료 수', foodMonths: '식량 비축(개월)', partsMonths: '부품·첨단 비축(개월)', energyMargin: '전력 여유율(%)', morale: '사기',
   fgMonths: '식량·소비재 비축(개월)', births: '월 출생', childShort: '보육 부족률', researchRate: '연구 속도(월)', polarization: '양극화',
-  comfort: '쾌적함 비율', accidents: '사고 건수', projStages: '대사업 완공 단계 수', newbaseStarts: '새 거점 착공 수', leap: '기술 도약', crisis: '위기 개월', targetBase: '지정 거점 착공', targetExplored: '지정 천체 탐사',
+  comfort: '쾌적함 비율', accidents: '사고 건수', projStages: '대사업 완공 단계 수', newbaseStarts: '새 거점 착공 수', leap: '기술 도약', crisis: '위기 개월', targetBase: '지정 거점 착공', targetExplored: '지정 천체 탐사', overwork: '비상 근무 부담',
 };
 export const metricName = (k: string) => METRIC_NAME[k] ?? k;
 

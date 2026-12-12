@@ -8,7 +8,7 @@
 import { writeFileSync } from 'node:fs';
 import { runSim } from '../src/sim/sim';
 import { FAC } from '../src/sim/data';
-import { facEff, extractCoef, popSplit } from '../src/sim/model';
+import { aiTotalCap, facEff, extractCoef, popSplit } from '../src/sim/model';
 import { projectStats } from '../src/sim/projects';
 import type { SimState } from '../src/sim/types';
 import { OP } from '../src/sim/tuning';
@@ -46,6 +46,8 @@ function offHome(s: SimState): { alloy: number; chip: number } {
 const rows: Record<string, unknown>[] = [];
 for (let i = 0; i < runs; i++) {
   const seed = seed0 + i;
+  const andr: number[] = [], aiT: number[] = [], compC: number[] = [];
+  let resAi = 0, resLab = 0, aiUsed300 = 0;
   let idleSum = 0, idleN = 0, off300 = { alloy: 0, chip: 0 }, pop200 = 0, pop100 = 0, starveM = 0;
   const { state: s } = runSim({
     seed, year, system: system === 'keiron' ? 'keiron' : Number(system), months: yearsLen * 12, start: { luck: '카드 없음', mult: {} }, story: { chooser: 'recommend' },
@@ -54,6 +56,14 @@ for (let i = 0; i < runs; i++) {
         idleSum += st.laborUse.idle;
         idleN += 1;
       }
+      resAi += st.researchMonth.ai;
+      resLab += st.researchMonth.lab;
+      if ((st.m + 1) % (100 * 12) === 0) {
+        andr.push(Math.round(st.androids));
+        aiT.push(Math.round(aiTotalCap(st)));
+        compC.push(Math.round(st.bases.reduce((a, b) => a + (b.fac.compute?.cap ?? 0), 0)));
+      }
+      if (st.m === 300 * 12 - 1) { aiUsed300 = st.laborUse.ai; }
       if (st.m === 300 * 12 - 1) off300 = offHome(st);
       if (st.m === 200 * 12 - 1) pop200 = popSplit(st).awake;
       if (st.m === 100 * 12 - 1) pop100 = popSplit(st).awake;
@@ -74,6 +84,7 @@ for (let i = 0; i < runs; i++) {
     seeds: ps.seeds, firstSeedY: ps.firstSeed !== undefined ? Math.round(ps.firstSeed / 12) : null, probes: ps.probes, data: ps.data, votes: `${ps.votesPassed}/${ps.votes}`,
     off300: `${Math.round(off300.alloy * 100)}/${Math.round(off300.chip * 100)}`, idle200: idleN ? Math.round((idleSum / idleN) * 100) : null,
     peace200: late.length ? Math.round((peace / late.length) * 100) : null, megaAg: (topics.mega ?? 0) + (topics.megaSpeed ?? 0) + (topics.probe ?? 0),
+    andr: andr.join('/'), aiCap: aiT.join('/'), compute: compC.join('/'), aiUsed300: Math.round(aiUsed300), aiRes: resAi + resLab > 0 ? Math.round((resAi / (resAi + resLab)) * 1000) / 10 : 0,
     swarm: Math.round(s.bases.find((b) => b.kind === 'swarm')?.fac.swarm?.cap ?? 0),
     repairs: s.events.filter((e) => e.kind === 'complete' && e.text.endsWith('복구')).length,
     seedYs: s.events.filter((e) => e.kind === 'project' && e.text.startsWith('★ 씨앗선 출항')).map((e) => Math.round(e.m / 12)),

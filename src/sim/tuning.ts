@@ -51,6 +51,15 @@ export interface OpParams {
   capMode: 'final' | 'start';
   /** 인공자궁 장치 목표 배율(v0.15, 모든 연도 같은 규칙) */
   wombTargetMul: number;
+  /**
+   * AI 용량 개편(v0.16.4, 기획자 결정 안 A): 안드로이드 1대를 일에 투입하는 데 드는 AI 용량. 일하는 안드로이드 수 ≤ (그 천체계 AI 용량) ÷ 이 값.
+   * 넘는 안드로이드는 놀고(유지비 20%) 일하지 않는다. 시험 후보 2·5·10.
+   */
+  aiPerAndroid: number;
+  /** 운영자가 안드로이드 투입 한도를 늘리려 연산 센터를 지을지(1) 말지(0). 시험용 손잡이 */
+  aiComputeNeed: number;
+  /** AI 용량이 2차 일손으로 직접 일할지(1) 말지(0). v0.16.4에서 0 — 시험용 손잡이 */
+  aiWork: number;
   /** 대사업 일손의 직무 등급(1: 드론 먼저, 2: AI·안드로이드·사람) — 시험용 */
   projJob: number;
   /** 씨앗선 건조(1~4단계) 자재·기간 추가 배율. v0.15.2 기획자 결정: 모든 대사업 ×3에 씨앗선 건조만 ×6(= 3 × 2) */
@@ -96,6 +105,9 @@ export const OP_DEFAULT: OpParams = {
   capacityDynamic: 0,
   capMode: 'final',
   wombTargetMul: 1,
+  aiPerAndroid: 5,
+  aiWork: 0,
+  aiComputeNeed: 1,
   projJob: 1,
   seedCostMul: 2,
   projCostMul: 3,
